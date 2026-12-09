@@ -42,6 +42,19 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Upload new runs automatically", isOn: $uploadStore.autoUpload)
+                    LabeledContent("Last automatic upload") {
+                        if let date = uploadStore.lastAutoUpload {
+                            Text(date, format: .relative(presentation: .named))
+                        } else {
+                            Text("Not yet")
+                        }
+                    }
+                } footer: {
+                    Text("After a run on your Apple Watch, the run reaches this iPhone and RunSync uploads it in the background, even when the app is closed. Runs from the last 7 days are sent automatically; use Sync New for older ones. If you swipe RunSync away in the app switcher, iOS won't wake it until you open it again.")
+                }
+
+                Section {
                     LabeledContent("Uploaded runs", value: uploadStore.uploadedIDs.count.formatted())
                     LabeledContent("Status", value: uploadStore.configurationProblem ?? "Ready")
                 }

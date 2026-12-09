@@ -11,7 +11,18 @@ final class UploadStore {
         didSet { KeychainStore.set(token, for: Keys.token) }
     }
 
+    /// Upload new runs automatically when HealthKit reports a new workout (on by default).
+    var autoUpload: Bool {
+        didSet { UserDefaults.standard.set(autoUpload, forKey: Keys.autoUpload) }
+    }
+    /// When an automatic upload last sent at least one run.
+    private(set) var lastAutoUpload: Date? {
+        didSet { UserDefaults.standard.set(lastAutoUpload, forKey: Keys.lastAutoUpload) }
+    }
+
     private(set) var uploadedIDs: Set<UUID>
+    /// Runs sent before their GPS route was in HealthKit; re-sent (the server replaces by id) when it arrives.
+    private var uploadedWithoutRoute: Set<UUID>
     private(set) var inFlight: Set<UUID> = []
     private(set) var isSyncing = false
     var lastError: String?
@@ -20,13 +31,23 @@ final class UploadStore {
         static let serverURL = "kelEngageServerURL"
         static let token = "kelEngageToken"
         static let uploadedIDs = "uploadedRunIDs"
+        static let autoUpload = "autoUploadRuns"
+        static let lastAutoUpload = "lastAutoUpload"
+        static let uploadedWithoutRoute = "uploadedWithoutRoute"
     }
+
+    /// Only recent runs are sent automatically; older ones still go with Sync New.
+    private static let autoUploadWindow: TimeInterval = 7 * 24 * 3600
 
     init() {
         serverURL = UserDefaults.standard.string(forKey: Keys.serverURL) ?? ""
         token = KeychainStore.string(for: Keys.token) ?? ""
+        autoUpload = UserDefaults.standard.object(forKey: Keys.autoUpload) as? Bool ?? true
+        lastAutoUpload = UserDefaults.standard.object(forKey: Keys.lastAutoUpload) as? Date
         let stored = UserDefaults.standard.stringArray(forKey: Keys.uploadedIDs) ?? []
         uploadedIDs = Set(stored.compactMap(UUID.init(uuidString:)))
+        let noRoute = UserDefaults.standard.stringArray(forKey: Keys.uploadedWithoutRoute) ?? []
+        uploadedWithoutRoute = Set(noRoute.compactMap(UUID.init(uuidString:)))
     }
 
     /// The server URL with pasted whitespace removed and `https://` added when no scheme was typed.
@@ -91,6 +112,8 @@ final class UploadStore {
             try await client.upload(detailed)
             uploadedIDs.insert(run.id)
             UserDefaults.standard.set(uploadedIDs.map(\.uuidString), forKey: Keys.uploadedIDs)
+            if detailed.route.isEmpty { uploadedWithoutRoute.insert(run.id) } else { uploadedWithoutRoute.remove(run.id) }
+            UserDefaults.standard.set(uploadedWithoutRoute.map(\.uuidString), forKey: Keys.uploadedWithoutRoute)
             return true
         } catch let error as URLError where error.code == .cannotFindHost || error.code == .dnsLookupFailed {
             lastError = "Couldn't find \(client.baseURL.host() ?? serverURL). Check the URL in Settings, or try another network."
@@ -103,11 +126,32 @@ final class UploadStore {
 
     /// Uploads every run that hasn't been uploaded yet, oldest first. Stops at the first failure.
     func syncNew(_ runs: [Run], healthStore: HealthStore) async {
-        guard !isSyncing else { return }
+        await send(runs.filter { !isUploaded($0) }, healthStore: healthStore)
+    }
+
+    /// Uploads the given runs oldest first, stopping at the first failure. Returns how many were sent.
+    @discardableResult
+    private func send(_ runs: [Run], healthStore: HealthStore) async -> Int {
+        guard !isSyncing else { return 0 }
         isSyncing = true
         defer { isSyncing = false }
-        for run in runs.reversed() where !isUploaded(run) {
-            guard await upload(run, healthStore: healthStore) else { return }
+        var sent = 0
+        for run in runs.sorted(by: { $0.start < $1.start }) {
+            guard await upload(run, healthStore: healthStore) else { break }
+            sent += 1
         }
+        return sent
+    }
+
+    /// Called when HealthKit reports a workout change (including in the background after a Watch run syncs):
+    /// reloads the run list and uploads recent runs that haven't been sent yet.
+    func autoSync(healthStore: HealthStore) async {
+        guard autoUpload, isConfigured else { return }
+        try? await healthStore.loadRuns()
+        let cutoff = Date.now.addingTimeInterval(-Self.autoUploadWindow)
+        // New runs, plus recent ones sent before their route was saved (a treadmill run simply never gets one).
+        let pending = healthStore.runs.filter { $0.end >= cutoff && (!isUploaded($0) || uploadedWithoutRoute.contains($0.id)) }
+        guard !pending.isEmpty else { return }
+        if await send(pending, healthStore: healthStore) > 0 { lastAutoUpload = .now }
     }
 }
