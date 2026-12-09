@@ -75,6 +75,7 @@ final class WatchStore {
         queue = []
         saveQueue()
         Files.remove("cache.json")
+        publishComplication()
     }
 
     func switchServer(to newServer: Server) {
@@ -107,6 +108,7 @@ final class WatchStore {
             queue.removeAll { $0.isSent && !waiting.contains($0.serverID ?? "") }
             saveQueue()
             Files.write(Cache(server: server, snapshot: snapshot, inbox: inbox, fetchedAt: fetchedAt), to: "cache.json")
+            publishComplication()
         } catch CompanionAPI.APIError.unauthorized {
             unpair()
             lastError = CompanionAPI.APIError.unauthorized.errorDescription
@@ -123,6 +125,7 @@ final class WatchStore {
         let pending = Pending(cid: UUID().uuidString, change: change, created: .now, nextTry: .now)
         queue.append(pending)
         saveQueue()
+        publishComplication()
         Task { await flush() }
         return pending.cid
     }
@@ -162,6 +165,7 @@ final class WatchStore {
         }
         queue.removeAll { $0.cid == cid }
         saveQueue()
+        publishComplication()
     }
 
     // MARK: - What the screens ask
@@ -206,6 +210,11 @@ final class WatchStore {
     }
 
     private func saveQueue() { Files.write(queue, to: "queue.json") }
+
+    /// Keeps the watch-face complications in step with what the app shows.
+    private func publishComplication() {
+        ComplicationSummary(snapshot: snapshot, isCheckedOff: isCheckedOff).publish()
+    }
 
     private struct Cache: Codable {
         let server: Server
