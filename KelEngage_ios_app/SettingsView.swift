@@ -4,6 +4,9 @@ struct SettingsView: View {
     @Environment(UploadStore.self) private var uploadStore
     @Environment(\.dismiss) private var dismiss
     @State private var showKey = false
+    @State private var pairingCode = ""
+    @State private var pairingMessage: String?
+    @State private var isPairing = false
 
     var body: some View {
         @Bindable var uploadStore = uploadStore
@@ -38,7 +41,34 @@ struct SettingsView: View {
                 } header: {
                     Text("Kel Engage Companion")
                 } footer: {
-                    Text("Key: \(uploadStore.keyCharacterCount) characters. Runs are sent as JSON to POST /api/runs on the Companion Worker. The key is stored in the iPhone's keychain.")
+                    Text("\(uploadStore.usesDeviceToken ? "Paired device token" : "Key"): \(uploadStore.keyCharacterCount) characters. Runs are sent as JSON to POST /api/runs on the Companion Worker. The key is stored in the iPhone's keychain.")
+                }
+
+                Section {
+                    TextField("6-digit code", text: $pairingCode)
+                        #if os(iOS)
+                        .keyboardType(.numberPad)
+                        #endif
+                        .textContentType(.oneTimeCode)
+                    Button {
+                        Task {
+                            isPairing = true
+                            let problem = await uploadStore.pair(code: pairingCode)
+                            isPairing = false
+                            pairingMessage = problem ?? "Paired. RunSync now uses its own key, which you can revoke on the work page."
+                            if problem == nil { pairingCode = "" }
+                        }
+                    } label: {
+                        if isPairing { ProgressView() } else { Text("Pair") }
+                    }
+                    .disabled(isPairing || pairingCode.filter(\.isNumber).count != 6)
+                    if let pairingMessage {
+                        Text(pairingMessage).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Pair with a code")
+                } footer: {
+                    Text("Instead of the master Companion key: on the work page tap Pair a watch, then enter its code here within 5 minutes. A lost phone can then be revoked without changing the key everywhere.")
                 }
 
                 Section {

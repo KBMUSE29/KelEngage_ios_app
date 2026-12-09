@@ -93,6 +93,23 @@ final class UploadStore {
 
     var isConfigured: Bool { client != nil }
 
+    /// True when the saved key is this phone's own device token (from pairing) rather than the master key.
+    var usesDeviceToken: Bool { trimmedToken.hasPrefix("kew_") }
+
+    /// Pairs this phone with a 6-digit code from the work page and replaces the saved key with the device token.
+    /// Returns nil on success, or what went wrong.
+    func pair(code: String) async -> String? {
+        guard let url = normalizedURL else { return "Enter the Companion URL first." }
+        let digits = code.filter(\.isNumber)
+        guard digits.count == 6 else { return "Enter the 6-digit code from the work page." }
+        do {
+            token = try await KelEngageClient.claimPairing(baseURL: url, code: digits, name: "Kel's iPhone (RunSync)")
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     func isUploaded(_ run: Run) -> Bool { uploadedIDs.contains(run.id) }
     func isUploading(_ run: Run) -> Bool { inFlight.contains(run.id) }
 
