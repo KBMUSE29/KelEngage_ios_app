@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var pairingCode = ""
     @State private var pairingMessage: String?
     @State private var isPairing = false
+    @AppStorage(HeartRateZones.storageKey) private var maxHeartRate = HeartRateZones.defaultMaxHeartRate
 
     var body: some View {
         @Bindable var uploadStore = uploadStore
@@ -69,6 +70,16 @@ struct SettingsView: View {
                     Text("Pair with a code")
                 } footer: {
                     Text("Instead of the master Companion key: on the work page tap Pair a watch, then enter its code here within 5 minutes. A lost phone can then be revoked without changing the key everywhere.")
+                }
+
+                Section {
+                    Stepper(value: $maxHeartRate, in: 140...220, step: 1) {
+                        LabeledContent("Maximum heart rate", value: "\(Int(maxHeartRate)) bpm")
+                    }
+                } header: {
+                    Text("Heart-rate zones")
+                } footer: {
+                    Text("Zones 1–5 start at 60, 70, 80 and 90 % of this. 177 is the age estimate; change it after a tested maximum.")
                 }
 
                 Section {
