@@ -126,7 +126,9 @@ final class UploadStore {
 
         do {
             let detailed = try await healthStore.loadDetails(for: run)
-            try await client.upload(detailed)
+            let zones = HeartRateZones.current
+            let map = await RunMapSnapshot.dataURI(route: detailed.route, samples: detailed.heartRateSamples, zones: zones)
+            try await client.upload(detailed, mapImage: map, zoneMaxHeartRate: zones.maxHeartRate)
             uploadedIDs.insert(run.id)
             UserDefaults.standard.set(uploadedIDs.map(\.uuidString), forKey: Keys.uploadedIDs)
             if detailed.route.isEmpty { uploadedWithoutRoute.insert(run.id) } else { uploadedWithoutRoute.remove(run.id) }

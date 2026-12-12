@@ -8,6 +8,9 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   route `[t, lat, lon, alt]`, heart-rate samples `[t, bpm]`.
 - `HeartRateZones.swift` — five zones as a share of maximum heart rate (Settings, default 177): the run's map route is
   colored by zone, with a heart-rate chart (minutes × bpm) and time in each zone on the run's screen.
+- `RunMapSnapshot.swift` — draws the route on an Apple Maps snapshot (780×520 px JPEG, ~100 KB), colored by zone; sent
+  as `mapImage` (data URI) with `zoneMaxHeartRate` on each upload, since the Kel Engage artifact can't load map tiles.
+  No map (no route, snapshot failed) never blocks an upload.
 - `KelEngageClient.swift`, `UploadStore.swift` — `POST {companion}/api/runs` (Bearer companion key; JSON, ISO 8601 dates).
   The server upserts by id. Server code: [KBMUSE29/KelEngage](https://github.com/KBMUSE29/KelEngage) `companion/src/runs.ts`.
 - `KeychainStore.swift` — the companion key lives only in the iPhone's keychain; it is never in this repo.

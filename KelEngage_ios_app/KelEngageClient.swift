@@ -66,13 +66,30 @@ struct KelEngageClient {
         }
     }
 
-    func upload(_ run: Run) async throws {
+    /// What's sent: the run's own fields, plus the zone-colored map picture and the zones' maximum heart rate.
+    /// A Companion without map support ignores the two extra fields.
+    struct RunUpload: Encodable {
+        let run: Run
+        let mapImage: String?
+        let zoneMaxHeartRate: Double
+
+        enum Keys: String, CodingKey { case mapImage, zoneMaxHeartRate }
+
+        func encode(to encoder: Encoder) throws {
+            try run.encode(to: encoder)
+            var container = encoder.container(keyedBy: Keys.self)
+            try container.encodeIfPresent(mapImage, forKey: .mapImage)
+            try container.encode(zoneMaxHeartRate, forKey: .zoneMaxHeartRate)
+        }
+    }
+
+    func upload(_ run: Run, mapImage: String?, zoneMaxHeartRate: Double) async throws {
         var request = URLRequest(url: baseURL.appending(path: "api/runs"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try Self.encoder.encode(run)
+        request.httpBody = try Self.encoder.encode(RunUpload(run: run, mapImage: mapImage, zoneMaxHeartRate: zoneMaxHeartRate))
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw UploadError.invalidResponse }

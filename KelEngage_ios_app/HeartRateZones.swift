@@ -9,6 +9,12 @@ struct HeartRateZones: Hashable {
 
     let maxHeartRate: Double
 
+    /// The zones from Settings (the same value the run screen's @AppStorage reads).
+    static var current: HeartRateZones {
+        let stored = UserDefaults.standard.double(forKey: storageKey)
+        return HeartRateZones(maxHeartRate: stored >= 100 ? stored : defaultMaxHeartRate)
+    }
+
     /// Lower bound of zones 2…5, as a share of maximum.
     static let thresholds: [Double] = [0.6, 0.7, 0.8, 0.9]
 
