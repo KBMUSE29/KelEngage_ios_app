@@ -43,3 +43,8 @@ Kel's Apple apps for Kel Engage. Read README.md first.
   build session; verify Body › Trends shows "From Apple Watch".
 - RunSync can switch from the master key to a device token: Settings → Pair with a code (code from the work page's Pair a watch).
 - Next reinstall due before 2026-12-16.
+- Run map (2026-12-12): RunSync sends a zone-colored Apple Maps picture (`mapImage`) and `zoneMaxHeartRate` with each run
+  (pushed here). KelEngage branch `feature/run-map` stores it and shows it in Trends › From Apple Watch with chart axes
+  and zones; all checks green, **waiting for Kel's yes to merge** (merging deploys the Companion). After the deploy:
+  Kel refreshes the Companion connector in claude.ai so `run_get` takes `map`; the artifact publish needs a claude.ai
+  session; re-upload a run from the newly installed RunSync (Upload Again) to give it a map.
