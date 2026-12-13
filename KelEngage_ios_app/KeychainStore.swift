@@ -3,6 +3,7 @@ import Security
 
 /// Tiny wrapper for storing a single string (the API token) in the app's keychain.
 enum KeychainStore {
+    /// Kept as RunSync's id (the app is shown as Kel Engage since M-1) so the stored key and token stay readable.
     private static let service = "com.kellin.RunSync"
 
     static func string(for account: String) -> String? {

@@ -103,7 +103,7 @@ final class UploadStore {
         let digits = code.filter(\.isNumber)
         guard digits.count == 6 else { return "Enter the 6-digit code from the work page." }
         do {
-            token = try await KelEngageClient.claimPairing(baseURL: url, code: digits, name: "Kel's iPhone (RunSync)")
+            token = try await KelEngageClient.claimPairing(baseURL: url, code: digits, name: "Kel's iPhone (Kel Engage)")
             return nil
         } catch {
             return error.localizedDescription

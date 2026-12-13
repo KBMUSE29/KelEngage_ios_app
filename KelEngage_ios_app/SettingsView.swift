@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(UploadStore.self) private var uploadStore
-    @Environment(\.dismiss) private var dismiss
     @State private var showKey = false
     @State private var pairingCode = ""
     @State private var pairingMessage: String?
@@ -56,7 +55,7 @@ struct SettingsView: View {
                             isPairing = true
                             let problem = await uploadStore.pair(code: pairingCode)
                             isPairing = false
-                            pairingMessage = problem ?? "Paired. RunSync now uses its own key, which you can revoke on the work page."
+                            pairingMessage = problem ?? "Paired. Kel Engage now uses its own key, which you can revoke on the work page."
                             if problem == nil { pairingCode = "" }
                         }
                     } label: {
@@ -92,7 +91,7 @@ struct SettingsView: View {
                         }
                     }
                 } footer: {
-                    Text("After a run on your Apple Watch, the run reaches this iPhone and RunSync uploads it in the background, even when the app is closed. Runs from the last 7 days are sent automatically; use Sync New for older ones. If you swipe RunSync away in the app switcher, iOS won't wake it until you open it again.")
+                    Text("After a run on your Apple Watch, the run reaches this iPhone and Kel Engage uploads it in the background, even when the app is closed. Runs from the last 7 days are sent automatically; use Sync New for older ones. If you swipe Kel Engage away in the app switcher, iOS won't wake it until you open it again.")
                 }
 
                 Section {
@@ -101,11 +100,6 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
         }
     }
 }

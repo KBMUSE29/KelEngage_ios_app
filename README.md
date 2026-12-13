@@ -1,7 +1,11 @@
 # RunSync (KelEngage_ios_app)
 
 iPhone app (iOS 27, SwiftUI) that reads Kel's Apple Watch runs from HealthKit — **read only, never writes to Health** —
-shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel Engage.
+shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel Engage. Shown on the phone as **Kel Engage**
+(since M-1): it is growing into the Kel Engage iPhone app (plan: KBMUSE29/KelEngage docs/apps/IPHONE_PLAN.md).
+
+- `ContentView.swift` — the tab bar: Today, Scan, Soul (placeholders until their Companion parts are live), Runs, Settings.
+  Opens on the last tab used (Runs at first).
 
 - `HealthStore.swift` — HealthKit authorization and queries (workouts, routes via `HKWorkoutRouteQueryDescriptor`, heart rate).
 - `Run.swift` — plain `Codable` run model: id (workout UUID), start, end, duration, distance (m), avg/max HR,
@@ -20,7 +24,7 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
 Open `KelEngage_ios_app.xcodeproj` in Xcode 27, pick your team under Signing & Capabilities (HealthKit capability is
 already on), select the iPhone and Run. With a free Apple ID the install expires after 7 days; run again to renew.
 
-In the app: gear → Companion URL and key → Upload on a run, or Sync New for all.
+In the app: Settings tab → Companion URL and key → Upload on a run, or Sync New for all.
 
 # Kel Engage Watch (target `KelEngageWatch Watch App`)
 

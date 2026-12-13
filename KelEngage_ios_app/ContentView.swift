@@ -1,9 +1,78 @@
 import SwiftUI
 
+/// The app's tabs. Today, Scan and Soul fill in as their Companion parts go live (STATUS.md F-006 to F-009).
+enum AppTab: String {
+    case today, scan, soul, runs, settings
+}
+
 struct ContentView: View {
     @Environment(HealthStore.self) private var healthStore
     @Environment(UploadStore.self) private var uploadStore
-    @State private var showingSettings = false
+    /// Opens on Runs (the only tab with content so far) and then on the last tab used.
+    @SceneStorage("tab") private var tab: AppTab = .runs
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("Today", systemImage: "sun.max", value: AppTab.today) {
+                ComingSoonView(
+                    title: "Today",
+                    systemImage: "sun.max",
+                    message: "Calories, today's training and your to-dos from Kel Engage will show here."
+                )
+            }
+            Tab("Scan", systemImage: "barcode.viewfinder", value: AppTab.scan) {
+                ComingSoonView(
+                    title: "Scan",
+                    systemImage: "barcode.viewfinder",
+                    message: "Scan a food's barcode with the camera, check the servings and log it. Coming once the Companion can look foods up for the iPhone."
+                )
+            }
+            Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
+                ComingSoonView(
+                    title: "Soul",
+                    systemImage: "leaf",
+                    message: "Today's lesson, this week's lessons and a journal prompt will show here and in a widget. Writing stays in the web app."
+                )
+            }
+            Tab("Runs", systemImage: "figure.run", value: AppTab.runs) {
+                RunsView()
+            }
+            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                SettingsView()
+            }
+        }
+        // On the tab view (not one tab) so an upload failure shows wherever Kel is.
+        .alert(
+            "Upload Failed",
+            isPresented: Binding(get: { uploadStore.lastError != nil }, set: { if !$0 { uploadStore.lastError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(uploadStore.lastError ?? "")
+        }
+        .task {
+            await healthStore.authorizeAndLoad()
+        }
+    }
+}
+
+/// A tab whose feature isn't built yet: says what will be there.
+struct ComingSoonView: View {
+    let title: String
+    let systemImage: String
+    let message: String
+
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
+                .navigationTitle(title)
+        }
+    }
+}
+
+struct RunsView: View {
+    @Environment(HealthStore.self) private var healthStore
+    @Environment(UploadStore.self) private var uploadStore
 
     var body: some View {
         NavigationStack {
@@ -16,9 +85,6 @@ struct ContentView: View {
                     try? await healthStore.loadRuns()
                 }
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Settings", systemImage: "gearshape") { showingSettings = true }
-                    }
                     ToolbarItem(placement: .primaryAction) {
                         if uploadStore.isSyncing {
                             ProgressView()
@@ -30,21 +96,6 @@ struct ContentView: View {
                         }
                     }
                 }
-                .sheet(isPresented: $showingSettings) {
-                    SettingsView()
-                }
-        }
-        // Attached to the stack (not the list) so it also shows over a pushed run's detail screen.
-        .alert(
-            "Upload Failed",
-            isPresented: Binding(get: { uploadStore.lastError != nil }, set: { if !$0 { uploadStore.lastError = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(uploadStore.lastError ?? "")
-        }
-        .task {
-            await healthStore.authorizeAndLoad()
         }
     }
 
