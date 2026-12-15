@@ -23,12 +23,15 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
 - Bundle ids: `com.kellin.RunSync`, `com.kellin.KelEngageWatch.watchkitapp` (+ `.KelEngageComplications`). Installs expire after
   **7 days** (free account): rebuild and reinstall before then.
 - iPhone: "Kel's iPhone" (iPhone 16 Pro Max, iOS 27.2.1, UDID 00008140-0004548A3ED3001C) on USB.
-- Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E), Developer Mode on.
-  **Install with** `xcrun devicectl device install app --device 00008006-001A63913662802E "<DerivedData>/Build/Products/Debug-watchos/KelEngageWatch Watch App.app"`
-  (clearer errors than Xcode Run). It only connects when: NordVPN quit on the Mac, Mac Ethernet disconnected (Ethernet is
-  192.168.144.x, the Wi-Fi "Spaceship Earth Mesh" is 192.168.68.x), iPhone on that same Wi-Fi with **Bluetooth off**, watch unlocked
-  **on its charger**. Error "Bluetooth connection … invalidated before tunnel could be created" means one of those isn't true.
-  Kel has to set these up in person; ask before installing.
+- Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E). Since 2026-12-14 the watch app
+  (`com.kellin.RunSync.watchkitapp`, independent: `WKRunsIndependentlyOfCompanionApp`) is **embedded in the iPhone app**
+  (`Watch/`), so installing the iPhone app over USB is the whole install: the iPhone copies it to the watch (iPhone Bluetooth
+  on; or Watch app on the iPhone → Available Apps → Install). No Mac-to-watch tunnel, no developer disk image.
+  The old direct route (`devicectl device install app` to the watch over Wi-Fi) kept failing at "developer disk image could
+  not be mounted"; avoid it.
+- **Renewing the 7 days:** reinstalling alone reuses the old profile. Move the app's profiles out of
+  `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, then Run; check
+  `embedded.mobileprovision` › ExpirationDate.
 - Signing broke once after a keychain reset: if `codesign` fails with errSecInternalComponent, check
   `security find-identity -v -p codesigning`; Kel runs `security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db`
   himself (needs his password). Never delete signing keys without asking.
