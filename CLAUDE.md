@@ -25,8 +25,9 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
 - iPhone: "Kel's iPhone" (iPhone 16 Pro Max, iOS 27.2.1, UDID 00008140-0004548A3ED3001C) on USB.
 - Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E). Since 2026-12-14 the watch app
   (`com.kellin.RunSync.watchkitapp`, independent: `WKRunsIndependentlyOfCompanionApp`) is **embedded in the iPhone app**
-  (`Watch/`), so installing the iPhone app over USB is the whole install: the iPhone copies it to the watch (iPhone Bluetooth
-  on; or Watch app on the iPhone → Available Apps → Install). No Mac-to-watch tunnel, no developer disk image.
+  (`Watch/`). **But with the free Personal Team, the iPhone's Available Apps → Install fails silently** (tried 2026-12-14;
+  others report the same on Xcode/iOS 27). Plan: the paid Developer Program + TestFlight, which installs watch apps through
+  the iPhone. Until then the only working route is the direct Wi-Fi install below, which is flaky.
   The old direct route (`devicectl device install app` to the watch over Wi-Fi) kept failing at "developer disk image could
   not be mounted"; avoid it.
 - **Renewing the 7 days:** reinstalling alone reuses the old profile. Move the app's profiles out of
