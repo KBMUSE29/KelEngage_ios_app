@@ -135,7 +135,7 @@
         "DEVELOPMENT_TEAM": "HQ9W7U8AP8",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "INFOPLIST_KEY_CFBundleDisplayName": "Kel Engage",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Engage",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown",
         "INFOPLIST_KEY_WKCompanionAppBundleIdentifier": "com.kellin.RunSync",
         "INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp": "YES",
