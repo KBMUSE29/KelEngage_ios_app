@@ -3,43 +3,49 @@ import SwiftUI
 import MapKit
 import CoreLocation
 
-/// The route being drawn: a list of stretches (one per finger stroke or button), each starting where the last ended.
+/// The route being drawn: one line, with an undo history of earlier versions.
 @Observable final class RouteDraft {
     enum DrawMode: String, CaseIterable { case freehand = "Freehand", snap = "Snap to paths" }
 
-    private(set) var stretches: [[GeoPoint]] = []
+    private(set) var points: [GeoPoint] = []
+    private var history: [[GeoPoint]] = []
     /// The stroke under the finger right now.
     private(set) var stroke: [GeoPoint] = []
     var mode: DrawMode = .snap
     private(set) var snappingCount = 0
     var message: String?
 
+    /// A spot picked on the line (with Draw off): drag it to steer the route, or trim at it.
+    var node: GeoPoint?
+    private var nodeAlong: Double?
+    /// Where the finger is while the node is dragged.
+    private(set) var dragTo: GeoPoint?
+    /// Meters either side of the node that a drag re-routes.
+    static let reshapeSpan = 200.0
+
     var isSnapping: Bool { snappingCount > 0 }
-    var start: GeoPoint? { stretches.first?.first ?? stroke.first }
-    var end: GeoPoint? { stretches.last?.last }
-
-    /// The whole route as one line (stretch joints not repeated).
-    var points: [GeoPoint] {
-        var out = [GeoPoint]()
-        for s in stretches {
-            out.append(contentsOf: out.isEmpty ? s : Array(s.drop(while: { $0 == out.last })))
-        }
-        return out
-    }
-
+    var canUndo: Bool { !history.isEmpty }
+    var start: GeoPoint? { points.first ?? stroke.first }
+    var end: GeoPoint? { points.count > 1 ? points.last : nil }
     var distance: Double { RouteGeometry.length(points) + RouteGeometry.length(stroke) }
 
     init(existing: [GeoPoint]? = nil) {
-        if let existing, existing.count > 1 { stretches = [existing] }
+        if let existing, existing.count > 1 { points = existing }
+    }
+
+    private func remember() {
+        history.append(points)
+        if history.count > 50 { history.removeFirst() }
     }
 
     // MARK: Drawing
 
     func strokeChanged(_ p: GeoPoint) {
         if stroke.isEmpty {
+            node = nil
             // A new stroke continues from the route's end, wherever the finger lands.
-            stroke = [end ?? p]
-            if end != nil { stroke.append(p) }
+            stroke = [points.last ?? p]
+            if !points.isEmpty { stroke.append(p) }
             return
         }
         if let last = stroke.last, RouteGeometry.distance(last, p) >= 3 { stroke.append(p) }
@@ -50,40 +56,132 @@ import CoreLocation
         stroke = []
         guard drawn.count > 1 else {
             // A tap with nothing drawn yet sets the start point.
-            if stretches.isEmpty, let p = drawn.first { stretches = [[p]] }
+            if points.isEmpty, let p = drawn.first { remember(); points = [p] }
             return
         }
-        add(drawn, snap: mode == .snap)
+        append(drawn)
     }
 
     func undo() {
-        guard !stretches.isEmpty else { return }
-        stretches.removeLast()
+        guard let last = history.popLast() else { return }
+        points = last
+        node = nil
     }
 
     func clear() {
-        stretches = []
+        remember()
+        points = []
         stroke = []
+        node = nil
     }
 
     func closeLoop() {
-        guard let s = start, let e = end, RouteGeometry.distance(s, e) > 10 else { return }
-        add(RouteGeometry.resampled([e, s], spacing: 5), snap: mode == .snap)
+        guard let s = start, let e = points.last, points.count > 1, RouteGeometry.distance(s, e) > 10 else { return }
+        node = nil
+        append(RouteGeometry.resampled([e, s], spacing: 5))
     }
 
     func outAndBack() {
-        let pts = points
-        guard pts.count > 1 else { return }
-        stretches.append(Array(pts.reversed()))
+        guard points.count > 1 else { return }
+        remember()
+        node = nil
+        points += points.reversed().dropFirst()
+    }
+
+    // MARK: Node: pick, drag, trim
+
+    /// Puts the node on the line at the spot nearest `p`, if the line is within `tolerance` meters; else clears it.
+    func pick(near p: GeoPoint, tolerance: Double) {
+        guard let m = RouteGeometry.match(p, on: points, cumulative: RouteGeometry.cumulative(points)), m.offset <= tolerance else {
+            node = nil
+            return
+        }
+        node = m.point
+        nodeAlong = m.along
+    }
+
+    func nodeDragged(to p: GeoPoint) { dragTo = p }
+
+    /// The stretch a drag replaces, as meters along the route.
+    private var reshapeRange: (from: Double, to: Double)? {
+        guard let along = nodeAlong, points.count > 1 else { return nil }
+        let total = RouteGeometry.length(points)
+        return (max(0, along - Self.reshapeSpan), min(total, along + Self.reshapeSpan))
+    }
+
+    /// While dragging: the ends of the stretch being reshaped, for a dashed preview through the finger.
+    var dragPreview: [GeoPoint] {
+        guard let to = dragTo, let r = reshapeRange else { return [] }
+        let cum = RouteGeometry.cumulative(points)
+        guard let a = RouteGeometry.point(at: r.from, on: points, cumulative: cum),
+              let b = RouteGeometry.point(at: r.to, on: points, cumulative: cum) else { return [] }
+        return [a, to, b]
+    }
+
+    /// Re-routes the stretch around the node through where it was dropped (on paths with Snap, straight with Freehand).
+    func nodeDropped() {
+        guard let to = dragTo, let r = reshapeRange else { dragTo = nil; return }
+        dragTo = nil
+        let head = RouteGeometry.head(points, upTo: r.from)
+        let tail = RouteGeometry.tail(points, from: r.to)
+        guard let a = head.last, let b = tail.first else { return }
+        remember()
+        // Straight through the drop point first; snapping (if on) then replaces just this middle part.
+        let atEnd = r.to >= RouteGeometry.length(points) - 1
+        let middle = RouteGeometry.resampled(atEnd && RouteGeometry.distance(to, b) > 0 ? [a, to] : [a, to, b], spacing: 5)
+        points = head + middle.dropFirst() + (atEnd ? [] : Array(tail.dropFirst()))
+        node = to
+        nodeAlong = RouteGeometry.length(head) + RouteGeometry.distance(a, to)
+        guard mode == .snap else { return }
+        let ends = atEnd ? [a, to] : [a, to, b]
+        let base = points
+        snappingCount += 1
+        Task {
+            defer { snappingCount -= 1 }
+            var snapped = [GeoPoint]()
+            for (x, y) in zip(ends, ends.dropFirst()) {
+                guard let leg = await Self.walking(from: x, to: y) else {
+                    message = "Couldn't find paths there, so that part is kept straight."
+                    return
+                }
+                snapped.append(contentsOf: snapped.isEmpty ? leg : Array(leg.dropFirst()))
+            }
+            guard points == base, snapped.count > 1 else { return }
+            let joined = [a] + snapped + (atEnd ? [] : [b])
+            let clean = RouteGeometry.withoutSpurs(RouteGeometry.thinned(joined, spacing: 5))
+            points = head + clean.dropFirst() + (atEnd ? [] : Array(tail.dropFirst()))
+            // Keep the node on the new line, nearest to where it was dropped.
+            if let m = RouteGeometry.match(to, on: points, cumulative: RouteGeometry.cumulative(points)) {
+                node = m.point
+                nodeAlong = m.along
+            }
+        }
+    }
+
+    /// Cuts the route after the node (toward the end): the node becomes the end.
+    func trimAhead() {
+        guard let along = nodeAlong else { return }
+        remember()
+        points = RouteGeometry.head(points, upTo: along)
+        node = nil
+    }
+
+    /// Cuts the route before the node: the node becomes the start.
+    func trimBehind() {
+        guard let along = nodeAlong else { return }
+        remember()
+        points = RouteGeometry.tail(points, from: along)
+        node = nil
     }
 
     // MARK: Snapping
 
-    /// Adds a stretch; with snap on it's replaced by walking directions through points about every 250 m of it.
-    private func add(_ line: [GeoPoint], snap: Bool) {
-        let index = stretches.count
-        stretches.append(line)
-        guard snap else { return }
+    /// Adds a stretch at the end; with snap on it's replaced by walking directions through points about every 250 m of it.
+    private func append(_ line: [GeoPoint]) {
+        remember()
+        let offset = points.isEmpty ? 0 : points.count - 1
+        points += points.isEmpty ? line : Array(line.dropFirst())
+        guard mode == .snap else { return }
         let waypoints = Self.waypoints(line)
         snappingCount += 1
         Task {
@@ -96,11 +194,13 @@ import CoreLocation
                 }
                 snapped.append(contentsOf: snapped.isEmpty ? leg : Array(leg.dropFirst()))
             }
-            // Only replace the stretch if it's still there and unchanged (no undo meanwhile).
-            guard index < stretches.count, stretches[index] == line, snapped.count > 1 else { return }
-            // Keep the joint exact so stretches stay connected.
+            // Only replace the stretch if it's still there and unchanged (no undo or edit meanwhile).
+            let range = offset..<(offset + line.count)
+            guard snapped.count > 1, range.upperBound <= points.count, Array(points[range]) == line else { return }
+            // Keep the joint exact so the line stays connected.
             snapped.insert(line[0], at: 0)
-            stretches[index] = RouteGeometry.withoutSpurs(RouteGeometry.thinned(snapped, spacing: 5))
+            let clean = RouteGeometry.withoutSpurs(RouteGeometry.thinned(snapped, spacing: 5))
+            points.replaceSubrange(range, with: clean)
         }
     }
 
@@ -133,7 +233,8 @@ struct RoutePlannerView: View {
     let existing: SavedRoute?
 
     @State private var draft: RouteDraft
-    @State private var drawing = true
+    @State private var drawing = false
+    @State private var cameraTick = 0
     @State private var camera: MapCameraPosition
     @State private var style: MapStyleChoice = .standard
     @State private var search = ""
@@ -168,18 +269,33 @@ struct RoutePlannerView: View {
                     if let s = draft.start {
                         Annotation("Start", coordinate: s.coordinate) { Circle().fill(.green).stroke(.white, lineWidth: 2).frame(width: 14, height: 14) }
                     }
-                    if let e = draft.end, draft.points.count > 1 {
+                    if draft.dragPreview.count > 1 {
+                        MapPolyline(coordinates: draft.dragPreview.map(\.coordinate))
+                            .stroke(.orange, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: [8, 6]))
+                    }
+                    if let e = draft.end {
                         Annotation("End", coordinate: e.coordinate) { Circle().fill(.red).stroke(.white, lineWidth: 2).frame(width: 12, height: 12) }
                     }
                     UserAnnotation()
                 }
                 .mapStyle(style.mapStyle)
+                .onMapCameraChange(frequency: .continuous) { cameraTick &+= 1 }
+                .onTapGesture(coordinateSpace: .global) { spot in
+                    guard !drawing, let c = proxy.convert(spot, from: .global) else { return }
+                    // About 30 points of finger slop, in meters at this zoom.
+                    let side = proxy.convert(CGPoint(x: spot.x + 30, y: spot.y), from: .global)
+                    let slop = side.map { RouteGeometry.distance(GeoPoint(c), GeoPoint($0)) } ?? 30
+                    draft.pick(near: GeoPoint(c), tolerance: slop)
+                }
                 .mapControls {
                     MapUserLocationButton()
                     MapCompass()
                     MapScaleView()
                 }
                 .overlay {
+                    if !drawing, let node = draft.node {
+                        nodeHandle(node, proxy: proxy)
+                    }
                     if drawing {
                         Color.clear
                             .contentShape(Rectangle())
@@ -232,6 +348,33 @@ struct RoutePlannerView: View {
         }
     }
 
+    /// The picked spot on the line: drag it to steer the route there.
+    private func nodeHandle(_ node: GeoPoint, proxy: MapProxy) -> some View {
+        let _ = cameraTick
+        let spot = draft.dragTo.flatMap { proxy.convert($0.coordinate, to: .global) }
+            ?? proxy.convert(node.coordinate, to: .global)
+        return GeometryReader { geo in
+            if let spot {
+                Circle()
+                    .fill(.white)
+                    .stroke(.blue, lineWidth: 4)
+                    .frame(width: 26, height: 26)
+                    .shadow(radius: 2)
+                    .frame(width: 60, height: 60)
+                    .contentShape(Circle())
+                    .position(x: spot.x - geo.frame(in: .global).minX, y: spot.y - geo.frame(in: .global).minY)
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { v in
+                                if let c = proxy.convert(v.location, from: .global) { draft.nodeDragged(to: GeoPoint(c)) }
+                            }
+                            .onEnded { _ in draft.nodeDropped() }
+                    )
+                    .accessibilityLabel("Route point. Drag to move the route here.")
+            }
+        }
+    }
+
     private var distanceBar: some View {
         HStack {
             Text(RouteFormat.miles(draft.distance))
@@ -270,13 +413,24 @@ struct RoutePlannerView: View {
                     ForEach(RouteDraft.DrawMode.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                Toggle(isOn: $drawing) { Label("Draw", systemImage: "hand.draw") }
+                Toggle(isOn: $drawing.animation()) { Label("Draw", systemImage: "hand.draw") }
                     .toggleStyle(.button)
                     .help("On: one finger draws. Off: move and zoom the map.")
             }
+            if draft.node != nil && !drawing {
+                HStack {
+                    Button("Trim Ahead", systemImage: "scissors") { draft.trimAhead() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Trim Behind", systemImage: "scissors") { draft.trimBehind() }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Done") { draft.node = nil }
+                }
+                .font(.subheadline)
+            }
             HStack {
                 Button("Undo", systemImage: "arrow.uturn.backward") { draft.undo() }
-                    .disabled(draft.stretches.isEmpty)
+                    .disabled(!draft.canUndo)
                 Spacer()
                 Button("Close Loop", systemImage: "arrow.triangle.2.circlepath") { draft.closeLoop() }
                     .disabled(draft.points.count < 2)
@@ -285,16 +439,23 @@ struct RoutePlannerView: View {
                     .disabled(draft.points.count < 2)
                 Spacer()
                 Button("Clear", systemImage: "trash", role: .destructive) { confirmClear = true }
-                    .disabled(draft.stretches.isEmpty)
+                    .disabled(draft.points.isEmpty)
             }
             .labelStyle(.iconOnly)
             .font(.title3)
-            Text(drawing ? "Trace the route with one finger. Turn Draw off to move or zoom the map." : "Move and zoom the map, then turn Draw on.")
+            Text(hint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .padding()
         .background(.bar)
+    }
+
+    private var hint: String {
+        if drawing { return "Trace the route with one finger. Turn Draw off to move or zoom the map." }
+        if draft.node != nil { return "Drag the point to steer the route through there, or trim the route at it. Trim Ahead cuts toward the end." }
+        if draft.points.count > 1 { return "Move and zoom the map. Tap the line to pick a point to drag or trim at. Turn Draw on to add more." }
+        return "Move and zoom the map to where you'll run, then turn Draw on."
     }
 
     private func save() {

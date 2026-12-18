@@ -113,6 +113,36 @@ enum RouteGeometry {
         return out
     }
 
+    /// The spot `along` meters from the start (clamped to the route).
+    static func point(at along: Double, on points: [GeoPoint], cumulative cum: [Double]) -> GeoPoint? {
+        guard let first = points.first else { return nil }
+        guard points.count > 1, along > 0 else { return first }
+        guard along < cum[cum.count - 1] else { return points[points.count - 1] }
+        var i = 0
+        while i < points.count - 2, cum[i + 1] < along { i += 1 }
+        let seg = cum[i + 1] - cum[i]
+        let t = seg > 0 ? (along - cum[i]) / seg : 0
+        let a = points[i], b = points[i + 1]
+        return GeoPoint(lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t)
+    }
+
+    /// The route from its start up to `along` meters, ending exactly there.
+    static func head(_ points: [GeoPoint], upTo along: Double) -> [GeoPoint] {
+        let cum = cumulative(points)
+        guard let cut = point(at: along, on: points, cumulative: cum) else { return [] }
+        var out = Array(zip(points, cum).prefix(while: { $0.1 < along }).map(\.0))
+        if out.last.map({ distance($0, cut) > 0.5 }) ?? true { out.append(cut) }
+        return out
+    }
+
+    /// The route from `along` meters to its end, starting exactly there.
+    static func tail(_ points: [GeoPoint], from along: Double) -> [GeoPoint] {
+        let cum = cumulative(points)
+        guard let cut = point(at: along, on: points, cumulative: cum) else { return [] }
+        let rest = zip(points, cum).filter { $0.1 > along }.map(\.0)
+        return rest.first.map({ distance($0, cut) > 0.5 }) ?? true ? [cut] + rest : rest
+    }
+
     /// Where a position falls on the route.
     struct Match: Equatable {
         /// Segment index: the match lies between points[segment] and points[segment + 1].
