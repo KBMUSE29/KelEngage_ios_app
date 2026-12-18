@@ -12,7 +12,7 @@ struct ComplicationSummary: Codable, Equatable {
     var todosLeft: Int
     var asOf: Date?
 
-    static let appGroup = "group.com.kellin.kelengage"
+    static let appGroup = "group.com.lucidape.kelengage"
     static let fileName = "complication.json"
 
     /// Built from the snapshot, skipping what was checked off on the watch but not yet applied on the phone.

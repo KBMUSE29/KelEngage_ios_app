@@ -10,7 +10,7 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   uploads each run to the Kel Engage Companion `POST /api/runs`, automatically after a Watch run (HealthKit background delivery).
 - **Kel Engage Watch** (target `KelEngageWatch Watch App`, **watchOS 10.0** for Kel's Series 5, `arm64_32`): standalone client of the
   Companion (pairing code → device token, `/api/state`, `/api/inbox` with `cid`), plus WidgetKit complications
-  (`KelEngageComplicationsExtension`) fed through the App Group `group.com.kellin.kelengage`.
+  (`KelEngageComplicationsExtension`) fed through the App Group `group.com.lucidape.kelengage`.
 - Server side lives in **KBMUSE29/KelEngage** (`~/Documents/repos/KelEngage`): `companion/` is a Cloudflare Worker at
   `https://kel-engage-companion.kellin-bershinsky.workers.dev`. Read that repo's CLAUDE.md and README never-happen list before
   touching it. **A push to its `main` that touches `companion/` deploys to production** — work on a branch, run `npm test` and
@@ -18,10 +18,15 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   The Kel Engage app itself is a claude.ai artifact: only a claude.ai session with the Artifact tool can publish it, and changing
   its capabilities needs Kel's yes in an attended session.
 
-## Building and installing (free Personal Team HQ9W7U8AP8)
+## Building and installing (paid team LucidApe LLC. G2AZVQUD29 since 2026-12-18)
 
-- Bundle ids: `com.kellin.RunSync`, `com.kellin.KelEngageWatch.watchkitapp` (+ `.KelEngageComplications`). Installs expire after
-  **7 days** (free account): rebuild and reinstall before then.
+- Bundle ids: `com.lucidape.kelengage`, `com.lucidape.kelengage.watchkitapp` (+ `.complications`); App Group
+  `group.com.lucidape.kelengage`. Development profiles last a year (to 2027-12-18). Build for the phone with
+  `xcodebuild … -destination 'id=00008140-0004548A3ED3001C' -allowProvisioningUpdates`, then
+  `xcrun devicectl device install app --device 00008140-0004548A3ED3001C <app>`.
+- The old free-team app (`com.kellin.RunSync`, HQ9W7U8AP8) is a separate app on the phone that expires 2026-12-21; the new
+  app has its own keychain and Health permission, so the Companion key is entered again in its Settings. The notes below on the
+  free account and the 7 days are history.
 - iPhone: "Kel's iPhone" (iPhone 16 Pro Max, iOS 27.2.1, UDID 00008140-0004548A3ED3001C) on USB.
 - Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E). Since 2026-12-14 the watch app
   (`com.kellin.RunSync.watchkitapp`, independent: `WKRunsIndependentlyOfCompanionApp`) is **embedded in the iPhone app**
