@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import MapKit
+import UIKit.UIGestureRecognizerSubclass
 import CoreLocation
 
 /// The route being drawn: one line, with an undo history of earlier versions.
@@ -257,7 +258,7 @@ struct RoutePlannerView: View {
     var body: some View {
         NavigationStack {
             MapReader { proxy in
-                Map(position: $camera, interactionModes: drawing ? [] : .all) {
+                Map(position: $camera) {
                     if draft.points.count > 1 {
                         MapPolyline(coordinates: draft.points.map(\.coordinate))
                             .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
@@ -280,8 +281,21 @@ struct RoutePlannerView: View {
                 }
                 .mapStyle(style.mapStyle)
                 .onMapCameraChange(frequency: .continuous) { cameraTick &+= 1 }
+                .gesture(OneFingerDraw(enabled: drawing) { spot in
+                    if let c = proxy.convert(spot, from: .global) { draft.strokeChanged(GeoPoint(c)) }
+                } ended: {
+                    draft.strokeEnded()
+                })
                 .onTapGesture(coordinateSpace: .global) { spot in
-                    guard !drawing, let c = proxy.convert(spot, from: .global) else { return }
+                    guard let c = proxy.convert(spot, from: .global) else { return }
+                    if drawing {
+                        // A tap with nothing drawn yet sets the start point.
+                        if draft.points.isEmpty {
+                            draft.strokeChanged(GeoPoint(c))
+                            draft.strokeEnded()
+                        }
+                        return
+                    }
                     // About 30 points of finger slop, in meters at this zoom.
                     let side = proxy.convert(CGPoint(x: spot.x + 30, y: spot.y), from: .global)
                     let slop = side.map { RouteGeometry.distance(GeoPoint(c), GeoPoint($0)) } ?? 30
@@ -295,17 +309,6 @@ struct RoutePlannerView: View {
                 .overlay {
                     if !drawing, let node = draft.node {
                         nodeHandle(node, proxy: proxy)
-                    }
-                    if drawing {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .gesture(
-                                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                                    .onChanged { v in
-                                        if let c = proxy.convert(v.location, from: .local) { draft.strokeChanged(GeoPoint(c)) }
-                                    }
-                                    .onEnded { _ in draft.strokeEnded() }
-                            )
                     }
                 }
             }
@@ -452,7 +455,7 @@ struct RoutePlannerView: View {
     }
 
     private var hint: String {
-        if drawing { return "Trace the route with one finger. Turn Draw off to move or zoom the map." }
+        if drawing { return "One finger draws; two fingers move, zoom and turn the map. Turn Draw off to tap the line and edit it." }
         if draft.node != nil { return "Drag the point to steer the route through there, or trim the route at it. Trim Ahead cuts toward the end." }
         if draft.points.count > 1 { return "Move and zoom the map. Tap the line to pick a point to drag or trim at. Turn Draw on to add more." }
         return "Move and zoom the map to where you'll run, then turn Draw on."
@@ -488,6 +491,60 @@ struct RoutePlannerView: View {
     static func rect(_ pts: [GeoPoint]) -> MKMapRect {
         let r = pts.map { MKMapPoint($0.coordinate) }.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: $1, size: .init(width: 1, height: 1))) }
         return r.insetBy(dx: -r.width * 0.2 - 200, dy: -r.height * 0.2 - 200)
+    }
+}
+
+/// One finger draws on the map; two fingers go to the map (move, zoom, turn). The map's own one-finger pan waits
+/// for this to fail, which it does as soon as a second finger lands.
+struct OneFingerDraw: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var changed: (CGPoint) -> Void
+    var ended: () -> Void
+
+    final class Recognizer: UIPanGestureRecognizer {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            if (event.allTouches?.count ?? touches.count) > 1 {
+                state = state == .possible ? .failed : .cancelled
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> Recognizer {
+        let g = Recognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        g.isEnabled = enabled
+        return g
+    }
+
+    func updateUIGestureRecognizer(_ g: Recognizer, context: Context) {
+        g.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ g: Recognizer, context: Context) {
+        let here = context.converter.location(in: .global)
+        switch g.state {
+        case .began:
+            // The pan starts after a few points of movement: begin the stroke where the finger first touched.
+            let moved = g.translation(in: g.view)
+            changed(CGPoint(x: here.x - moved.x, y: here.y - moved.y))
+            changed(here)
+        case .changed:
+            changed(here)
+        case .ended, .cancelled, .failed:
+            ended()
+        default:
+            break
+        }
     }
 }
 

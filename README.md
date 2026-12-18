@@ -11,7 +11,8 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
     dead-end spur removal, GPX read/write. Plain Foundation, so it can be checked with `swiftc` on a Mac.
   - `RoutePlannerView.swift` — draw with a finger on Apple Maps (Freehand, or Snap to paths with `MKDirections`
     walking directions every ~250 m), live distance, Undo, Close Loop, Out & Back, Clear, jump to a place. Opens
-    with Draw off; tap the line for a point you can drag to steer the route (re-snaps 200 m each side) or trim at.
+    with Draw off; with Draw on one finger draws and two fingers move/zoom/turn the map (`OneFingerDraw`). Draw off: tap
+    the line for a point you can drag to steer the route (re-snaps 200 m each side) or trim at.
   - `RouteStore.swift` — saved routes as JSON in Application Support (`routes.json`); GPX import.
   - `RoutesView.swift` — list, detail (Start Run, Edit, Rename, Export GPX, Delete).
   - `RunGuide.swift`, `RunGuideView.swift` — run mode: background location (`UIBackgroundModes` location in
