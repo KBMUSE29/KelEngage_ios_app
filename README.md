@@ -4,8 +4,18 @@ iPhone app (iOS 27, SwiftUI) that reads Kel's Apple Watch runs from HealthKit �
 shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel Engage. Shown on the phone as **Kel Engage**
 (since M-1): it is growing into the Kel Engage iPhone app (plan: KBMUSE29/KelEngage docs/apps/IPHONE_PLAN.md).
 
-- `ContentView.swift` — the tab bar: Today, Scan, Soul (placeholders until their Companion parts are live), Runs, Settings.
-  Opens on the last tab used (Runs at first).
+- `ContentView.swift` — the tab bar: Today, Routes, Runs, Soul, Settings (Today and Soul are placeholders until their
+  Companion parts are live; Scan returns with the barcode scanner). Opens on the last tab used (Runs at first).
+- `Routes/` — route planner and run guide (F-014 Phase 1, all on the phone, nothing to the Companion or Health):
+  - `RouteGeometry.swift` — distances, matching a GPS fix to the route, turn finding (40 m headings, jogs merged),
+    dead-end spur removal, GPX read/write. Plain Foundation, so it can be checked with `swiftc` on a Mac.
+  - `RoutePlannerView.swift` — draw with a finger on Apple Maps (Freehand, or Snap to paths with `MKDirections`
+    walking directions every ~250 m), live distance, Undo, Close Loop, Out & Back, Clear, jump to a place.
+  - `RouteStore.swift` — saved routes as JSON in Application Support (`routes.json`); GPX import.
+  - `RoutesView.swift` — list, detail (Start Run, Edit, Rename, Export GPX, Delete).
+  - `RunGuide.swift`, `RunGuideView.swift` — run mode: background location (`UIBackgroundModes` location in
+    `Info.plist`), done/left/time/pace, off route (> 30 m for 10 s, again every 2 min) and turn cues (35 m before
+    turns over 45°) as a haptic in the app and a local notification when locked; summary at the end.
 
 - `HealthStore.swift` — HealthKit authorization and queries (workouts, routes via `HKWorkoutRouteQueryDescriptor`, heart rate).
 - `Run.swift` — plain `Codable` run model: id (workout UUID), start, end, duration, distance (m), avg/max HR,

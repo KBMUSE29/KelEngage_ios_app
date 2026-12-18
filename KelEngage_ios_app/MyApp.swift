@@ -4,6 +4,7 @@ import SwiftUI
 enum AppServices {
     static let healthStore = HealthStore()
     static let uploadStore = UploadStore()
+    static let routeStore = RouteStore()
 
     /// Watches for new runs (and their routes) and uploads them. Safe to call more than once.
     static func startAutoSync() {
@@ -36,6 +37,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             ContentView()
                 .environment(AppServices.healthStore)
                 .environment(AppServices.uploadStore)
+                .environment(AppServices.routeStore)
         }
     }
 }

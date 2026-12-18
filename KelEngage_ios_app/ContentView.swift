@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The app's tabs. Today, Scan and Soul fill in as their Companion parts go live (STATUS.md F-006 to F-009).
+/// The app's tabs. Today and Soul fill in as their Companion parts go live (STATUS.md F-006 to F-009).
+/// Scan comes back with the barcode scanner (M-2); five tabs is the most the iPhone shows without "More".
 enum AppTab: String {
-    case today, scan, soul, runs, settings
+    case today, routes, soul, runs, settings
 }
 
 struct ContentView: View {
@@ -20,12 +21,11 @@ struct ContentView: View {
                     message: "Calories, today's training and your to-dos from Kel Engage will show here."
                 )
             }
-            Tab("Scan", systemImage: "barcode.viewfinder", value: AppTab.scan) {
-                ComingSoonView(
-                    title: "Scan",
-                    systemImage: "barcode.viewfinder",
-                    message: "Scan a food's barcode with the camera, check the servings and log it. Coming once the Companion can look foods up for the iPhone."
-                )
+            Tab("Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.routes) {
+                RoutesView()
+            }
+            Tab("Runs", systemImage: "figure.run", value: AppTab.runs) {
+                RunsView()
             }
             Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
                 ComingSoonView(
@@ -33,9 +33,6 @@ struct ContentView: View {
                     systemImage: "leaf",
                     message: "Today's lesson, this week's lessons and a journal prompt will show here and in a widget. Writing stays in the web app."
                 )
-            }
-            Tab("Runs", systemImage: "figure.run", value: AppTab.runs) {
-                RunsView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
