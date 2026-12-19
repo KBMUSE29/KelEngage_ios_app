@@ -67,6 +67,7 @@ import CoreLocation
         guard let last = history.popLast() else { return }
         points = last
         node = nil
+        cancelFix()
     }
 
     func clear() {
@@ -74,6 +75,7 @@ import CoreLocation
         points = []
         stroke = []
         node = nil
+        cancelFix()
     }
 
     func closeLoop() {
@@ -175,6 +177,66 @@ import CoreLocation
         node = nil
     }
 
+    // MARK: Fix a section: cut between two points, replace with a straight or drawn line
+
+    /// The first and second spots of a section being fixed (a point and its meters along the route).
+    private(set) var fixFrom: (point: GeoPoint, along: Double)?
+    private(set) var fixTo: (point: GeoPoint, along: Double)?
+    /// The replacement being drawn right now.
+    private(set) var fixStroke: [GeoPoint] = []
+
+    var isFixing: Bool { fixFrom != nil }
+
+    /// Starts fixing at the picked node; the next tap on the line picks the other end.
+    func beginFix() {
+        guard let node, let along = nodeAlong else { return }
+        fixFrom = (node, along)
+        fixTo = nil
+        self.node = nil
+    }
+
+    /// Picks the other end of the section, if the tap is on the line.
+    func pickFixEnd(near p: GeoPoint, tolerance: Double) {
+        guard let m = RouteGeometry.match(p, on: points, cumulative: RouteGeometry.cumulative(points)), m.offset <= tolerance,
+              let from = fixFrom, abs(m.along - from.along) > 5 else { return }
+        fixTo = (m.point, m.along)
+    }
+
+    /// The stretch that will be cut out, for highlighting.
+    var fixSection: [GeoPoint] {
+        guard let a = fixFrom?.along, let b = fixTo?.along else { return [] }
+        let lo = min(a, b), hi = max(a, b)
+        return RouteGeometry.tail(RouteGeometry.head(points, upTo: hi), from: lo)
+    }
+
+    /// Replaces the section with a straight line, or with `drawn` when given. Never snapped: snapping is what
+    /// usually got this stretch wrong.
+    func applyFix(drawn: [GeoPoint]? = nil) {
+        guard let a = fixFrom?.along, let b = fixTo?.along else { return }
+        remember()
+        points = RouteGeometry.splice(points, from: a, to: b, with: drawn)
+        cancelFix()
+    }
+
+    func cancelFix() {
+        fixFrom = nil
+        fixTo = nil
+        fixStroke = []
+    }
+
+    func fixStrokeChanged(_ p: GeoPoint) {
+        if let last = fixStroke.last, RouteGeometry.distance(last, p) < 3 { return }
+        fixStroke.append(p)
+    }
+
+    /// A finished replacement stroke goes straight in; a tap (no line) is ignored.
+    func fixStrokeEnded() {
+        let drawn = RouteGeometry.thinned(fixStroke, spacing: 5)
+        fixStroke = []
+        guard drawn.count > 1 else { return }
+        applyFix(drawn: drawn)
+    }
+
     // MARK: Snapping
 
     /// Adds a stretch at the end; with snap on it's replaced by walking directions through points about every 250 m of it.
@@ -235,6 +297,8 @@ struct RoutePlannerView: View {
 
     @State private var draft: RouteDraft
     @State private var drawing = false
+    /// Drawing the replacement for a section being fixed (one finger draws it; two fingers still move the map).
+    @State private var fixDrawing = false
     @State private var cameraTick = 0
     @State private var camera: MapCameraPosition
     @State private var style: MapStyleChoice = .standard
@@ -263,6 +327,19 @@ struct RoutePlannerView: View {
                         MapPolyline(coordinates: draft.points.map(\.coordinate))
                             .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                     }
+                    if draft.fixSection.count > 1 {
+                        MapPolyline(coordinates: draft.fixSection.map(\.coordinate))
+                            .stroke(.orange, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                    }
+                    if draft.fixStroke.count > 1 {
+                        MapPolyline(coordinates: draft.fixStroke.map(\.coordinate))
+                            .stroke(.orange, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [6, 6]))
+                    }
+                    ForEach(Array([draft.fixFrom?.point, draft.fixTo?.point].compactMap { $0 }.enumerated()), id: \.offset) { _, p in
+                        Annotation("", coordinate: p.coordinate) {
+                            Circle().fill(.white).stroke(.orange, lineWidth: 4).frame(width: 18, height: 18)
+                        }
+                    }
                     if draft.stroke.count > 1 {
                         MapPolyline(coordinates: draft.stroke.map(\.coordinate))
                             .stroke(.blue.opacity(0.6), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [6, 6]))
@@ -281,10 +358,16 @@ struct RoutePlannerView: View {
                 }
                 .mapStyle(style.mapStyle)
                 .onMapCameraChange(frequency: .continuous) { cameraTick &+= 1 }
-                .gesture(OneFingerDraw(enabled: drawing) { spot in
-                    if let c = proxy.convert(spot, from: .global) { draft.strokeChanged(GeoPoint(c)) }
+                .gesture(OneFingerDraw(enabled: drawing || fixDrawing) { spot in
+                    guard let c = proxy.convert(spot, from: .global) else { return }
+                    if fixDrawing { draft.fixStrokeChanged(GeoPoint(c)) } else { draft.strokeChanged(GeoPoint(c)) }
                 } ended: {
-                    draft.strokeEnded()
+                    if fixDrawing {
+                        draft.fixStrokeEnded()
+                        if !draft.isFixing { fixDrawing = false }
+                    } else {
+                        draft.strokeEnded()
+                    }
                 })
                 .onTapGesture(coordinateSpace: .global) { spot in
                     guard let c = proxy.convert(spot, from: .global) else { return }
@@ -299,7 +382,11 @@ struct RoutePlannerView: View {
                     // About 30 points of finger slop, in meters at this zoom.
                     let side = proxy.convert(CGPoint(x: spot.x + 30, y: spot.y), from: .global)
                     let slop = side.map { RouteGeometry.distance(GeoPoint(c), GeoPoint($0)) } ?? 30
-                    draft.pick(near: GeoPoint(c), tolerance: slop)
+                    if draft.isFixing {
+                        if !fixDrawing { draft.pickFixEnd(near: GeoPoint(c), tolerance: slop) }
+                    } else {
+                        draft.pick(near: GeoPoint(c), tolerance: slop)
+                    }
                 }
                 .mapControls {
                     MapUserLocationButton()
@@ -418,6 +505,7 @@ struct RoutePlannerView: View {
                 .pickerStyle(.segmented)
                 Toggle(isOn: $drawing.animation()) { Label("Draw", systemImage: "hand.draw") }
                     .toggleStyle(.button)
+                    .disabled(draft.isFixing)
                     .help("On: one finger draws. Off: move and zoom the map.")
             }
             if draft.node != nil && !drawing {
@@ -426,10 +514,33 @@ struct RoutePlannerView: View {
                         .buttonStyle(.borderedProminent)
                     Button("Trim Behind", systemImage: "scissors") { draft.trimBehind() }
                         .buttonStyle(.bordered)
+                    Button("Fix Section", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { draft.beginFix() }
+                        .buttonStyle(.bordered)
                     Spacer()
                     Button("Done") { draft.node = nil }
                 }
                 .font(.subheadline)
+                .labelStyle(.titleOnly)
+            }
+            if draft.isFixing {
+                HStack {
+                    if draft.fixTo != nil {
+                        Button("Straight Line", systemImage: "line.diagonal") { draft.applyFix() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(fixDrawing)
+                        Toggle(isOn: $fixDrawing) { Label("Draw It", systemImage: "hand.draw") }
+                            .toggleStyle(.button)
+                    } else {
+                        Text("Tap the other end on the line").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Cancel") {
+                        fixDrawing = false
+                        draft.cancelFix()
+                    }
+                }
+                .font(.subheadline)
+                .labelStyle(.titleOnly)
             }
             HStack {
                 Button("Undo", systemImage: "arrow.uturn.backward") { draft.undo() }
@@ -455,8 +566,13 @@ struct RoutePlannerView: View {
     }
 
     private var hint: String {
+        if draft.isFixing {
+            if draft.fixTo == nil { return "Tap a second point on the line. The stretch between the two points is cut out." }
+            if fixDrawing { return "Draw the new line from one orange point to the other with one finger; two fingers move the map." }
+            return "The orange stretch will be replaced. Straight Line joins the two points directly; Draw It lets you trace the right path."
+        }
         if drawing { return "One finger draws; two fingers move, zoom and turn the map. Turn Draw off to tap the line and edit it." }
-        if draft.node != nil { return "Drag the point to steer the route through there, or trim the route at it. Trim Ahead cuts toward the end." }
+        if draft.node != nil { return "Drag the point to steer the route through there, trim the route at it, or Fix Section to cut out a stretch from here to a second point." }
         if draft.points.count > 1 { return "Move and zoom the map. Tap the line to pick a point to drag or trim at. Turn Draw on to add more." }
         return "Move and zoom the map to where you'll run, then turn Draw on."
     }

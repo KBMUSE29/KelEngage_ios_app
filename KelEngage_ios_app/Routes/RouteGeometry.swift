@@ -143,6 +143,23 @@ enum RouteGeometry {
         return rest.first.map({ distance($0, cut) > 0.5 }) ?? true ? [cut] + rest : rest
     }
 
+    /// The route with the stretch between `a` and `b` meters along it cut out and replaced by `middle`, or by a
+    /// straight line when `middle` is nil or too short. `middle` may run either way; it's turned to go from the
+    /// earlier spot to the later one. The two ends of the cut stay exactly where they were, so the line stays joined.
+    /// Used to fix a stretch that snapping got wrong.
+    static func splice(_ points: [GeoPoint], from a: Double, to b: Double, with middle: [GeoPoint]? = nil) -> [GeoPoint] {
+        let lo = min(a, b), hi = max(a, b)
+        guard points.count > 1, hi - lo > 1 else { return points }
+        let head = head(points, upTo: lo), tail = tail(points, from: hi)
+        guard let s = head.last, let e = tail.first else { return points }
+        var mid = (middle?.count ?? 0) > 1 ? middle! : []
+        if let f = mid.first, let l = mid.last, distance(f, e) + distance(l, s) < distance(f, s) + distance(l, e) {
+            mid.reverse()
+        }
+        let line = resampled([s] + mid + [e], spacing: 5)
+        return head + line.dropFirst() + tail.dropFirst()
+    }
+
     /// Where a position falls on the route.
     struct Match: Equatable {
         /// Segment index: the match lies between points[segment] and points[segment + 1].
