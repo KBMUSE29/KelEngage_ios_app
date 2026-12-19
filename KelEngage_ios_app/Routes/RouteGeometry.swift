@@ -94,6 +94,92 @@ enum RouteGeometry {
         return pts
     }
 
+    /// Removes small loops: where the line crosses itself again within `maxLoop` meters, the loop between the two
+    /// crossings is cut out and the line goes straight through the crossing point.
+    static func withoutLoops(_ points: [GeoPoint], maxLoop: Double = 800) -> [GeoPoint] {
+        guard points.count > 3 else { return points }
+        // Flat projection around the route's first point: fine for the few kilometers a route spans.
+        let o = points[0]
+        let kx = cos(o.lat * .pi / 180) * earthRadius * .pi / 180, ky = earthRadius * .pi / 180
+        func xy(_ q: GeoPoint) -> (Double, Double) { ((q.lon - o.lon) * kx, (q.lat - o.lat) * ky) }
+        func geo(_ x: Double, _ y: Double) -> GeoPoint { GeoPoint(lat: o.lat + y / ky, lon: o.lon + x / kx) }
+        /// Where segments p1–p2 and p3–p4 cross (strictly inside both), if they do.
+        func crossing(_ p1: GeoPoint, _ p2: GeoPoint, _ p3: GeoPoint, _ p4: GeoPoint) -> GeoPoint? {
+            let (x1, y1) = xy(p1), (x2, y2) = xy(p2), (x3, y3) = xy(p3), (x4, y4) = xy(p4)
+            let d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3)
+            guard abs(d) > 1e-9 else { return nil }
+            let t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d
+            let u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / d
+            guard t > 0, t < 1, u > 0, u < 1 else { return nil }
+            return geo(x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+        }
+        var pts = points
+        var i = 0
+        while i < pts.count - 3 {
+            // The farthest crossing within reach, so a loop with smaller loops inside goes in one cut.
+            var walked = distance(pts[i], pts[i + 1]), cut: (j: Int, at: GeoPoint)?
+            var j = i + 2
+            while j < pts.count - 1 {
+                walked += distance(pts[j - 1], pts[j])
+                if walked > maxLoop { break }
+                if let x = crossing(pts[i], pts[i + 1], pts[j], pts[j + 1]) { cut = (j, x) }
+                j += 1
+            }
+            if let cut {
+                pts.replaceSubrange((i + 1)...cut.j, with: [cut.at])
+            } else {
+                i += 1
+            }
+        }
+        return pts
+    }
+
+    /// Clean Up: removes small loops and out-and-back jaunts that break up the flow of a run. Each removal is kept
+    /// small (at most 800 m of loop or 500 m of jaunt, and never more than 40% of the route), so the route's
+    /// intended shape, an out-and-back or a lap, stays.
+    static func cleanedUp(_ points: [GeoPoint]) -> [GeoPoint] {
+        let total = length(points)
+        guard total > 0 else { return points }
+        let noLoops = withoutLoops(points, maxLoop: min(800, total * 0.4))
+        return withoutJaunts(noLoops, maxJaunt: min(500, total * 0.4), tolerance: 15)
+    }
+
+    /// Like `withoutSpurs`, but keeps turnarounds: when the line comes back to where the jaunt began and then keeps
+    /// retracing the way it came (an out-and-back), that's the route's shape, not a mistake.
+    static func withoutJaunts(_ points: [GeoPoint], maxJaunt: Double, tolerance: Double) -> [GeoPoint] {
+        var pts = points
+        var i = 0
+        while i < pts.count - 2 {
+            var walked = 0.0, cut: Int?
+            var j = i + 1
+            while j < pts.count {
+                walked += distance(pts[j - 1], pts[j])
+                if walked > maxJaunt { break }
+                if j > i + 1, walked > 3 * tolerance, distance(pts[i], pts[j]) <= tolerance { cut = j }
+                j += 1
+            }
+            if let cut, !retraces(pts, from: cut, before: i, tolerance: tolerance) {
+                pts.removeSubrange((i + 1)...cut)
+            } else {
+                i += 1
+            }
+        }
+        return pts
+    }
+
+    /// True when the line after `index` runs back along the line before `before` (checked 50 m on).
+    private static func retraces(_ pts: [GeoPoint], from index: Int, before: Int, tolerance: Double) -> Bool {
+        var walked = 0.0, k = index
+        while k < pts.count - 1, walked < 50 {
+            walked += distance(pts[k], pts[k + 1])
+            k += 1
+        }
+        guard walked >= 50 else { return true }   // the route ends here: keep it as is
+        let earlier = Array(pts[0...before])
+        guard earlier.count > 1, let m = match(pts[k], on: earlier, cumulative: cumulative(earlier)) else { return false }
+        return m.offset <= 2 * tolerance
+    }
+
     /// Points every `spacing` meters along the line (start and end included).
     static func resampled(_ points: [GeoPoint], spacing: Double) -> [GeoPoint] {
         guard points.count > 1 else { return points }
