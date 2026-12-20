@@ -37,24 +37,30 @@ struct RunGuideView: View {
     private var runMap: some View {
         Map(position: $camera) {
             let split = guide.split
-            if split.done.count > 1 {
-                MapPolyline(coordinates: split.done.map(\.coordinate))
-                    .stroke(.gray.opacity(0.6), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
-            }
-            if split.left.count > 1 {
-                MapPolyline(coordinates: split.left.map(\.coordinate))
-                    .stroke(.blue, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
-            }
+            // Kel's GPS trail sits under the route, so it shows only where he left it.
             if guide.trace.count > 1 {
                 MapPolyline(coordinates: guide.trace.map(\.coordinate))
                     .stroke(.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            }
+            // The whole route stays on the map: dotted blue ahead, filling in solid blue as Kel covers it.
+            if split.left.count > 1 {
+                MapPolyline(coordinates: split.left.map(\.coordinate))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: split.left.map(\.coordinate))
+                    .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [2, 9]))
+            }
+            if split.done.count > 1 {
+                MapPolyline(coordinates: split.done.map(\.coordinate))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: split.done.map(\.coordinate))
+                    .stroke(.blue, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
             }
             if let s = guide.route.points.first {
                 Annotation("Start", coordinate: s.coordinate) { Circle().fill(.green).stroke(.white, lineWidth: 2).frame(width: 14, height: 14) }
             }
             UserAnnotation()
         }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+        .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls {
             MapUserLocationButton()
             MapCompass()

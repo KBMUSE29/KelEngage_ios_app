@@ -74,7 +74,7 @@ import UserNotifications
         return (turns[i], i, turns[i].along - m.along)
     }
 
-    /// The route split at Kel's spot: the part done (drawn dimmed) and the part left.
+    /// The route split at Kel's spot: the part done (drawn solid) and the part left (dotted).
     var split: (done: [GeoPoint], left: [GeoPoint]) {
         guard let m = match else { return ([], points) }
         let done = Array(points[0...m.segment]) + [m.point]
