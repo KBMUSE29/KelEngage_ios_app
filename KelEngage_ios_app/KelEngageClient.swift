@@ -66,30 +66,33 @@ struct KelEngageClient {
         }
     }
 
-    /// What's sent: the run's own fields, plus the zone-colored map picture and the zones' maximum heart rate.
-    /// A Companion without map support ignores the two extra fields.
+    /// What's sent: the run's own fields, plus the zone-colored map picture and the zones: maximum and resting
+    /// heart rate and the bpm where zones 2…5 start (heart rate reserve, as on the Watch).
+    /// The Companion ignores fields it doesn't know (today: zoneRestingHeartRate and zoneLowerBounds).
     struct RunUpload: Encodable {
         let run: Run
         let mapImage: String?
-        let zoneMaxHeartRate: Double
+        let zones: HeartRateZones
 
-        enum Keys: String, CodingKey { case mapImage, zoneMaxHeartRate }
+        enum Keys: String, CodingKey { case mapImage, zoneMaxHeartRate, zoneRestingHeartRate, zoneLowerBounds }
 
         func encode(to encoder: Encoder) throws {
             try run.encode(to: encoder)
             var container = encoder.container(keyedBy: Keys.self)
             try container.encodeIfPresent(mapImage, forKey: .mapImage)
-            try container.encode(zoneMaxHeartRate, forKey: .zoneMaxHeartRate)
+            try container.encode(zones.maxHeartRate, forKey: .zoneMaxHeartRate)
+            try container.encode(zones.restingHeartRate, forKey: .zoneRestingHeartRate)
+            try container.encode(zones.lowerBounds, forKey: .zoneLowerBounds)
         }
     }
 
-    func upload(_ run: Run, mapImage: String?, zoneMaxHeartRate: Double) async throws {
+    func upload(_ run: Run, mapImage: String?, zones: HeartRateZones) async throws {
         var request = URLRequest(url: baseURL.appending(path: "api/runs"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try Self.encoder.encode(RunUpload(run: run, mapImage: mapImage, zoneMaxHeartRate: zoneMaxHeartRate))
+        request.httpBody = try Self.encoder.encode(RunUpload(run: run, mapImage: mapImage, zones: zones))
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw UploadError.invalidResponse }

@@ -22,10 +22,11 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
 - `HealthStore.swift` — HealthKit authorization and queries (workouts, routes via `HKWorkoutRouteQueryDescriptor`, heart rate).
 - `Run.swift` — plain `Codable` run model: id (workout UUID), start, end, duration, distance (m), avg/max HR,
   route `[t, lat, lon, alt]`, heart-rate samples `[t, bpm]`.
-- `HeartRateZones.swift` — five zones as a share of maximum heart rate (Settings, default 177): the run's map route is
+- `HeartRateZones.swift` — five zones by heart rate reserve, as the Apple Watch works them out (Settings: resting 58 and
+  maximum 178, copied from the Watch app › Workout › Heart Rate; zones start 129, 141, 153, 165): the run's map route is
   colored by zone, with a heart-rate chart (minutes × bpm) and time in each zone on the run's screen.
 - `RunMapSnapshot.swift` — draws the route on an Apple Maps snapshot (780×520 px JPEG, ~100 KB), colored by zone; sent
-  as `mapImage` (data URI) with `zoneMaxHeartRate` on each upload, since the Kel Engage artifact can't load map tiles.
+  as `mapImage` (data URI) with `zoneMaxHeartRate`, `zoneRestingHeartRate` and `zoneLowerBounds` on each upload, since the Kel Engage artifact can't load map tiles.
   No map (no route, snapshot failed) never blocks an upload.
 - `KelEngageClient.swift`, `UploadStore.swift` — `POST {companion}/api/runs` (Bearer companion key; JSON, ISO 8601 dates).
   The server upserts by id. Server code: [KBMUSE29/KelEngage](https://github.com/KBMUSE29/KelEngage) `companion/src/runs.ts`.

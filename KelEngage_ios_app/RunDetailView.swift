@@ -10,8 +10,9 @@ struct RunDetailView: View {
     @State private var detailed: Run?
     @State private var errorMessage: String?
     @AppStorage(HeartRateZones.storageKey) private var maxHeartRate = HeartRateZones.defaultMaxHeartRate
+    @AppStorage(HeartRateZones.restingStorageKey) private var restingHeartRate = HeartRateZones.defaultRestingHeartRate
 
-    private var zones: HeartRateZones { HeartRateZones(maxHeartRate: maxHeartRate) }
+    private var zones: HeartRateZones { HeartRateZones(restingHeartRate: restingHeartRate, maxHeartRate: maxHeartRate) }
 
     var body: some View {
         List {
@@ -55,7 +56,7 @@ struct RunDetailView: View {
             } header: {
                 Text("Heart Rate")
             } footer: {
-                Text("Zones are shares of a maximum heart rate of \(Int(maxHeartRate)) bpm; change it in Settings.")
+                Text("Zones as on your Apple Watch: heart rate reserve, resting \(Int(restingHeartRate)) and maximum \(Int(maxHeartRate)) bpm; change them in Settings.")
             }
         }
         .navigationTitle(Text(run.start, format: .dateTime.month().day().year()))

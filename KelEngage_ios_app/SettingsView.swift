@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var pairingMessage: String?
     @State private var isPairing = false
     @AppStorage(HeartRateZones.storageKey) private var maxHeartRate = HeartRateZones.defaultMaxHeartRate
+    @AppStorage(HeartRateZones.restingStorageKey) private var restingHeartRate = HeartRateZones.defaultRestingHeartRate
 
     var body: some View {
         @Bindable var uploadStore = uploadStore
@@ -72,13 +73,20 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Stepper(value: $restingHeartRate, in: 30...100, step: 1) {
+                        LabeledContent("Resting", value: "\(Int(restingHeartRate)) bpm")
+                    }
                     Stepper(value: $maxHeartRate, in: 140...220, step: 1) {
-                        LabeledContent("Maximum heart rate", value: "\(Int(maxHeartRate)) bpm")
+                        LabeledContent("Maximum", value: "\(Int(maxHeartRate)) bpm")
+                    }
+                    let zones = HeartRateZones(restingHeartRate: restingHeartRate, maxHeartRate: maxHeartRate)
+                    ForEach(1...5, id: \.self) { zone in
+                        LabeledContent("Zone \(zone)", value: Self.zoneRange(zones, zone))
                     }
                 } header: {
                     Text("Heart-rate zones")
                 } footer: {
-                    Text("Zones 1–5 start at 60, 70, 80 and 90 % of this. 177 is the age estimate; change it after a tested maximum.")
+                    Text("Worked out like your Apple Watch's (heart rate reserve). Apple updates resting and maximum on the 1st of each month: copy them from the Watch app › Workout › Heart Rate to keep the zones the same.")
                 }
 
                 Section {
@@ -102,4 +110,14 @@ struct SettingsView: View {
             .navigationTitle("Settings")
         }
     }
+
+    private static func zoneRange(_ zones: HeartRateZones, _ zone: Int) -> String {
+        switch zones.range(of: zone) {
+        case let (nil, high?): return "under \(high)"
+        case let (low?, nil): return "\(low)+"
+        case let (low?, high?): return "\(low)–\(high - 1)"
+        default: return ""
+        }
+    }
+
 }
