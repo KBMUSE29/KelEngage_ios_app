@@ -4,8 +4,24 @@ iPhone app (iOS 27, SwiftUI) that reads Kel's Apple Watch runs from HealthKit �
 shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel Engage. Shown on the phone as **Kel Engage**
 (since M-1): it is growing into the Kel Engage iPhone app (plan: KBMUSE29/KelEngage docs/apps/IPHONE_PLAN.md).
 
-- `ContentView.swift` — the tab bar: Today, Routes, Runs, Soul, Settings (Today and Soul are placeholders until their
-  Companion parts are live; Scan returns with the barcode scanner). Opens on the last tab used (Runs at first).
+- `ContentView.swift` — the tab bar: Today, Routes, Runs, Soul, Settings (Soul is a placeholder until its Companion part is
+  live). Opens on the last tab used (Today at first).
+- `Today/` — the Basic Logger (F-006, F-007). Reads the lists Kel Engage last pushed and posts changes to the Companion's
+  inbox; Kel Engage applies them when it is next open:
+  - `TodayStore.swift` — cached lists, the offline queue (5 s → 15 min backoff, Cancel), calories including scanned food
+    still on the way. Lists from an earlier day never show as today's.
+  - `TodayView.swift`, `LogSheets.swift` — calories, today's training, to-dos, meal in words, recent meals, weigh-in.
+  - `ScanFoodView.swift`, `Food.swift` — the built-in scanner (EAN-13, EAN-8, UPC-A, UPC-E) or typed digits →
+    `GET /api/food/<digits>` → servings → Log (`scanned_food`, saved without a Confirm, D-7).
+- `Apple/` — Apple Calendar, Reminders and notifications (F-008, F-013), each off until turned on in Settings:
+  - `AppSync.swift` — runs it all when the app opens, when Calendar or Reminders change, and in the background
+    (`com.lucidape.kelengage.refresh`).
+  - `AppleCalendarStore.swift` — EventKit: the calendar copy (default calendar unless Kel picks others; needs the phone
+    paired with a code), events Kel Engage asks for, and the Kel Engage reminders list.
+  - `ReminderPlan.swift`, `NoticePlan.swift`, `CalendarMirror.swift`, `Days.swift` — the rules, plain and tested.
+  - `NotificationScheduler.swift` — local notifications; birthdays from Contacts never leave the phone.
+- `../Shared/` — the Companion's models and client, used by the iPhone and watch apps (watchOS 10 APIs only).
+- `../KelEngageTests/` — iPhone unit tests (scheme `KelEngage_ios_app`, any iPhone simulator).
 - `Routes/` — route planner and run guide (F-014 Phase 1, all on the phone, nothing to the Companion or Health):
   - `RouteGeometry.swift` — distances, matching a GPS fix to the route, turn finding (40 m headings, jogs merged),
     dead-end spur removal, GPX read/write. Plain Foundation, so it can be checked with `swiftc` on a Mac.

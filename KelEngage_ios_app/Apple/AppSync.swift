@@ -41,23 +41,30 @@ final class AppSync {
         }
     }
 
+    /// The three parts don't hold each other up: the lists always load, and iOS being slow to answer about
+    /// notifications doesn't stop the calendar.
     func run(refreshingLists: Bool = true) async {
+        if refreshingLists { await today.refresh() }
+        await syncApple()
+        await syncNotifications()
+    }
+
+    private func syncApple() async {
         guard !isRunning else { runAgain = true; return }
         isRunning = true
         defer { isRunning = false }
-        if refreshingLists { await today.refresh() }
         repeat {
             runAgain = false
-            await pass()
+            if let api = upload.companion {
+                let failures = await calendar.carryOutRequests(from: api)
+                if !failures.isEmpty { Task { await notifications.tellAboutFailures(failures) } }
+                await calendar.shareCalendar(with: api)
+            }
+            calendar.syncReminders(snapshot: today.snapshot, isCheckedOff: today.isCheckedOff) { today.enqueue(.checkOff(taskID: $0, title: $1)) }
         } while runAgain
     }
 
-    private func pass() async {
-        if let api = upload.companion {
-            await notifications.tellAboutFailures(calendar.carryOutRequests(from: api))
-            await calendar.shareCalendar(with: api)
-        }
-        calendar.syncReminders(snapshot: today.snapshot, isCheckedOff: today.isCheckedOff) { today.enqueue(.checkOff(taskID: $0, title: $1)) }
+    private func syncNotifications() async {
         let dates = notifications.settings.importantDates ? calendar.importantDates(calendarID: notifications.settings.importantCalendarID) : []
         await notifications.reschedule(snapshot: today.snapshot, isCheckedOff: today.isCheckedOff, calendarDates: dates)
     }

@@ -13,7 +13,9 @@ final class NotificationScheduler {
     private(set) var scheduled = 0
     private(set) var isDenied = false
 
-    private static let key = "noticeSettings"
+    private static let key = "noticeSettings", scheduledKey = "noticesScheduled"
+    @ObservationIgnored private var isRescheduling = false
+    @ObservationIgnored private var latest: (() -> [NoticePlan.Notice])?
 
     init() {
         settings = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(NoticeSettings.self, from: $0) } ?? NoticeSettings()
@@ -35,12 +37,25 @@ final class NotificationScheduler {
         return Self.hasContacts
     }
 
-    /// Replaces everything scheduled with the current plan.
-    func reschedule(snapshot: Snapshot?, isCheckedOff: (String) -> Bool, calendarDates: [ImportantDate]) async {
-        let center = UNUserNotificationCenter.current()
-        let dates = settings.importantDates ? await Self.contactDates(today: ISO8601.localDay()) + calendarDates : []
-        let notices = settings.anyOn ? NoticePlan.notices(snapshot: snapshot, isCheckedOff: isCheckedOff, dates: dates, settings: settings, now: .now) : []
+    /// Replaces everything scheduled with the current plan. A call during another one makes that one go round again
+    /// with the newer lists. iOS isn't asked anything until Kel has turned a notification on.
+    func reschedule(snapshot: Snapshot?, isCheckedOff: @escaping (String) -> Bool, calendarDates: [ImportantDate]) async {
+        guard settings.anyOn || UserDefaults.standard.bool(forKey: Self.scheduledKey) else { return }
+        let contacts = settings.importantDates ? await Self.contactDates(today: ISO8601.localDay()) : []
+        latest = { [self] in
+            settings.anyOn ? NoticePlan.notices(snapshot: snapshot, isCheckedOff: isCheckedOff, dates: contacts + calendarDates, settings: settings, now: .now) : []
+        }
+        guard !isRescheduling else { return }
+        isRescheduling = true
+        defer { isRescheduling = false }
+        while let plan = latest {
+            latest = nil
+            await replaceScheduled(with: plan())
+        }
+    }
 
+    private func replaceScheduled(with notices: [NoticePlan.Notice]) async {
+        let center = UNUserNotificationCenter.current()
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(NoticePlan.idPrefix) }
         center.removePendingNotificationRequests(withIdentifiers: old)
         var added = 0
@@ -54,6 +69,7 @@ final class NotificationScheduler {
             if (try? await center.add(request)) != nil { added += 1 }
         }
         scheduled = added
+        UserDefaults.standard.set(added > 0, forKey: Self.scheduledKey)
         let status = await center.notificationSettings().authorizationStatus
         isDenied = settings.anyOn && status == .denied
     }
