@@ -97,6 +97,7 @@
         "INFOPLIST_FILE": "KelEngage_ios_app/Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Kel Engage",
         "INFOPLIST_KEY_NSHealthShareUsageDescription": "Kel Engage reads your running workouts, their GPS routes, heart rate, walking/running distance, and active energy so it can show your runs and upload them to your Kel Engage account. Kel Engage never writes to Health.",
+        "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "Kel Engage only reads your runs from Health. It never adds or changes anything in Health and doesn't ask for permission to.",
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Kel Engage uses your location to show where you are on the map while you plan a route, and to guide you along it during a run, also with the screen locked. Routes and run traces stay on this iPhone.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",

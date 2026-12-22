@@ -35,6 +35,11 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   registered. After adding a device, make new profiles: move the `com.lucidape.kelengage*` ones out of
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, build, and check
   `embedded.mobileprovision` › ProvisionedDevices. "No Accounts" means Kel has to sign in again in Xcode › Settings.
+- **TestFlight** (first build, 1.0 (1), uploaded 2026-12-22): raise `CURRENT_PROJECT_VERSION` for all targets, then
+  `xcodebuild … -configuration Release -destination 'generic/platform=iOS' -archivePath <a> -allowProvisioningUpdates archive`
+  and `xcodebuild -exportArchive -archivePath <a> -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates`
+  (plist: method `app-store-connect`, destination `upload`, teamID G2AZVQUD29). Ask Kel before uploading.
+  `NSHealthUpdateUsageDescription` is there only because Apple requires it; the app still asks for read access only.
 - Signing broke once after a keychain reset: if `codesign` fails with errSecInternalComponent, check
   `security find-identity -v -p codesigning`; Kel runs `security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db`
   himself (needs his password). Never delete signing keys without asking.
