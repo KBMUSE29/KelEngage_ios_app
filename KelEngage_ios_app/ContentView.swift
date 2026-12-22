@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The app's tabs. Today and Soul fill in as their Companion parts go live (STATUS.md F-006 to F-009).
-/// Scan comes back with the barcode scanner (M-2); five tabs is the most the iPhone shows without "More".
+/// The app's tabs. Soul fills in when its Companion part goes live (STATUS.md F-009). Scanning is on Today; five tabs is
+/// the most the iPhone shows without "More".
 enum AppTab: String {
     case today, routes, soul, runs, settings
 }
@@ -9,17 +9,14 @@ enum AppTab: String {
 struct ContentView: View {
     @Environment(HealthStore.self) private var healthStore
     @Environment(UploadStore.self) private var uploadStore
-    /// Opens on Runs (the only tab with content so far) and then on the last tab used.
-    @SceneStorage("tab") private var tab: AppTab = .runs
+    @Environment(\.scenePhase) private var scenePhase
+    /// Opens on Today at first and then on the last tab used.
+    @SceneStorage("tab") private var tab: AppTab = .today
 
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                ComingSoonView(
-                    title: "Today",
-                    systemImage: "sun.max",
-                    message: "Calories, today's training and your to-dos from Kel Engage will show here."
-                )
+                TodayView { tab = .settings }
             }
             Tab("Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.routes) {
                 RoutesView()
@@ -50,6 +47,15 @@ struct ContentView: View {
         .task {
             await healthStore.authorizeAndLoad()
         }
+        #if os(iOS)
+        .onChange(of: scenePhase, initial: true) {
+            switch scenePhase {
+            case .active: Task { await AppServices.sync.run() }
+            case .background: AppServices.sync.scheduleBackgroundRun()
+            default: break
+            }
+        }
+        #endif
     }
 }
 
@@ -167,4 +173,10 @@ enum RunFormat {
     ContentView()
         .environment(HealthStore())
         .environment(UploadStore())
+        .environment(RouteStore())
+        .environment(TodayStore(snapshot: nil))
+        #if os(iOS)
+        .environment(AppleCalendarStore())
+        .environment(NotificationScheduler())
+        #endif
 }

@@ -1,9 +1,12 @@
 import Foundation
 
-/// The Kel Engage Companion routes the watch uses (docs/watch-companion-design.md §2), with its own device token.
+/// The Kel Engage Companion routes the watch and the iPhone use (KelEngage docs/apps/DESIGN.md › Contracts), with the
+/// device's own token.
 struct CompanionAPI {
     let baseURL: URL
     let token: String?
+    /// Sent with Health changes so Kel Engage can say where they came from. nil on the watch.
+    var from: String? = nil
 
     enum APIError: LocalizedError, Equatable {
         /// 401: the token was revoked or never valid; the watch goes back to pairing.
@@ -17,7 +20,12 @@ struct CompanionAPI {
 
         var errorDescription: String? {
             switch self {
-            case .unauthorized: "This watch isn't paired any more. Pair it again."
+            case .unauthorized:
+                #if os(watchOS)
+                "This watch isn't paired any more. Pair it again."
+                #else
+                "Kel Engage didn't accept this iPhone's key. Pair it again in Settings."
+                #endif
             case .wrongCode: "Wrong or expired code. Make a new one on the work page."
             case .pairingNotSupported: "This Companion doesn't support pairing yet."
             case .rejected(let status, let message): "Refused (\(status)) \(message)"
@@ -26,8 +34,8 @@ struct CompanionAPI {
         }
     }
 
-    static let production = URL(string: "https://kel-engage-companion.kellin-bershinsky.workers.dev")!
-    static let staging = URL(string: "https://kel-engage-companion-staging.kellin-bershinsky.workers.dev")!
+    nonisolated static let production = URL(string: "https://kel-engage-companion.kellin-bershinsky.workers.dev")!
+    nonisolated static let staging = URL(string: "https://kel-engage-companion-staging.kellin-bershinsky.workers.dev")!
 
     // MARK: - Routes
 
@@ -52,7 +60,7 @@ struct CompanionAPI {
 
     /// POST /api/inbox. A repeat with the same cid answers with the first change (200), so retries are safe.
     func post(_ change: Change, cid: String) async throws -> InboxItem {
-        let data = try await send("api/inbox", method: "POST", json: change.body(cid: cid))
+        let data = try await send("api/inbox", method: "POST", json: change.body(cid: cid, from: from))
         return try JSONDecoder().decode(InboxItem.self, from: data)
     }
 
@@ -62,7 +70,7 @@ struct CompanionAPI {
 
     // MARK: - Transport
 
-    private func send(
+    func send(
         _ path: String, method: String, json: [String: Any]? = nil, authorized: Bool = true,
         special: (Int, String) throws -> Void = { _, _ in }
     ) async throws -> Data {

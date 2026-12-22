@@ -91,6 +91,12 @@ final class UploadStore {
         return KelEngageClient(baseURL: url, token: trimmedToken)
     }
 
+    /// The lists, inbox, food and calendar routes, with the same address and key as the runs. nil until both are set.
+    var companion: CompanionAPI? {
+        guard let url = normalizedURL, !trimmedToken.isEmpty else { return nil }
+        return CompanionAPI(baseURL: url, token: trimmedToken, from: "iphone")
+    }
+
     var isConfigured: Bool { client != nil }
 
     /// True when the saved key is this phone's own device token (from pairing) rather than the master key.

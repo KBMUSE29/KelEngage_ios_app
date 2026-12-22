@@ -1,10 +1,16 @@
 import SwiftUI
 
-/// The app's two stores, shared by the UI and by background launches (which may have no UI at all).
+/// The app's stores, shared by the UI and by background launches (which may have no UI at all).
 enum AppServices {
     static let healthStore = HealthStore()
     static let uploadStore = UploadStore()
     static let routeStore = RouteStore()
+    static let todayStore = TodayStore { uploadStore.companion }
+    #if os(iOS)
+    static let calendarStore = AppleCalendarStore()
+    static let notifications = NotificationScheduler()
+    static let sync = AppSync(upload: uploadStore, today: todayStore, calendar: calendarStore, notifications: notifications)
+    #endif
 
     /// Watches for new runs (and their routes) and uploads them. Safe to call more than once.
     static func startAutoSync() {
@@ -16,13 +22,26 @@ enum AppServices {
 
 #if os(iOS)
 import UIKit
+import UserNotifications
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// HealthKit delivers background updates to observer queries that exist right after launch,
     /// so the observer is registered here rather than when a view appears.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         AppServices.startAutoSync()
+        AppServices.sync.start()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    /// Kel Engage's own notifications also show while the app is open; the run guide's don't (it taps the wrist instead).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix(NoticePlan.idPrefix) ? [.banner, .list, .sound] : []
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.notification.request.identifier.hasPrefix(NoticePlan.idPrefix) else { return }
+        await UIApplication.shared.open(AppSync.webApp)
     }
 }
 #endif
@@ -38,6 +57,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 .environment(AppServices.healthStore)
                 .environment(AppServices.uploadStore)
                 .environment(AppServices.routeStore)
+                .environment(AppServices.todayStore)
+                #if os(iOS)
+                .environment(AppServices.calendarStore)
+                .environment(AppServices.notifications)
+                #endif
         }
+        #if os(iOS)
+        .backgroundTask(.appRefresh(AppSync.taskID)) {
+            await AppServices.sync.scheduleBackgroundRun()
+            await AppServices.sync.run()
+        }
+        #endif
     }
 }

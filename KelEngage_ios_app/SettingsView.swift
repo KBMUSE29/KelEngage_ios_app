@@ -13,6 +13,16 @@ struct SettingsView: View {
         @Bindable var uploadStore = uploadStore
         NavigationStack {
             Form {
+                #if os(iOS)
+                Section {
+                    NavigationLink { NotificationSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
+                        Label("Notifications", systemImage: "bell")
+                    }
+                    NavigationLink { CalendarSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
+                        Label("Calendar & Reminders", systemImage: "calendar")
+                    }
+                }
+                #endif
                 Section {
                     TextField("https://kel-engage-companion….workers.dev", text: $uploadStore.serverURL)
                         .textContentType(.URL)
@@ -57,7 +67,12 @@ struct SettingsView: View {
                             let problem = await uploadStore.pair(code: pairingCode)
                             isPairing = false
                             pairingMessage = problem ?? "Paired. Kel Engage now uses its own key, which you can revoke on the work page."
-                            if problem == nil { pairingCode = "" }
+                            if problem == nil {
+                                pairingCode = ""
+                                #if os(iOS)
+                                await AppServices.sync.run()
+                                #endif
+                            }
                         }
                     } label: {
                         if isPairing { ProgressView() } else { Text("Pair") }
