@@ -44,6 +44,7 @@ import UserNotifications
     private var lastOffAlert: Date?
     private var announcedTurns = Set<Int>()
     private let manager = CLLocationManager()
+    private let liveActivity = RunActivityController()
 
     init(route: SavedRoute) {
         self.route = route
@@ -94,6 +95,15 @@ import UserNotifications
         startedAt = .now
         resumedAt = .now
         status = .running
+        liveActivity.start(routeName: route.name, total: total, state: activityState)
+    }
+
+    /// What the Lock Screen and Dynamic Island show.
+    private var activityState: RunActivityAttributes.ContentState {
+        let turn = nextTurn.flatMap { $0.meters <= 200 ? "\(Self.turnText($0.turn.angle)) · \(Int(($0.meters / 10).rounded() * 10)) m" : nil }
+        return .init(
+            done: done, left: left, clockStart: status == .running ? Date.now.addingTimeInterval(-elapsed()) : nil, elapsed: elapsed(),
+            offRoute: isOffRoute, hint: isOffRoute ? offRouteHint : nil, nextTurn: turn, finished: finished)
     }
 
     func pause() {
@@ -101,6 +111,7 @@ import UserNotifications
         accumulated = elapsed()
         resumedAt = nil
         status = .paused
+        liveActivity.update(activityState)
     }
 
     func resume() {
@@ -108,6 +119,7 @@ import UserNotifications
         resumedAt = .now
         lastFix = nil  // don't count the distance moved while paused
         status = .running
+        liveActivity.update(activityState)
     }
 
     func end() {
@@ -117,6 +129,7 @@ import UserNotifications
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         status = .ended
+        liveActivity.end(activityState)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["offroute", "turn", "finish"])
     }
 
@@ -153,6 +166,7 @@ import UserNotifications
             haptic(.success)
             notify(id: "finish", title: "Route complete", body: "\(RouteFormat.miles(gpsDistance)) in \(RouteFormat.clock(elapsed())).")
         }
+        liveActivity.update(activityState)
     }
 
     private func checkOffRoute(_ m: RouteGeometry.Match, at loc: CLLocation) {

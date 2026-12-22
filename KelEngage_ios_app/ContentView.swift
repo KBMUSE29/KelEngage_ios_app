@@ -10,6 +10,7 @@ struct ContentView: View {
     @Environment(HealthStore.self) private var healthStore
     @Environment(UploadStore.self) private var uploadStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     /// Opens on Today at first and then on the last tab used.
     @SceneStorage("tab") private var tab: AppTab = .today
 
@@ -48,6 +49,10 @@ struct ContentView: View {
             await healthStore.authorizeAndLoad()
         }
         #if os(iOS)
+        // The Soul widget's Write and Talk it through: Soul's writing and coach are in the web app (D-8).
+        .onOpenURL { url in
+            if url.scheme == "kelengage" { openURL(SoulWidgetState.webApp) }
+        }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {
             case .active: Task { await AppServices.sync.run() }

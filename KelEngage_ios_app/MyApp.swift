@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         AppServices.startAutoSync()
         AppServices.sync.start()
+        AppServices.routeStore.onChange = { Task { await AppServices.sync.syncRoutes() } }
         UNUserNotificationCenter.current().delegate = self
         return true
     }

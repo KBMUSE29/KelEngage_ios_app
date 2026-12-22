@@ -50,6 +50,8 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   default actor isolation MainActor. Watch code must stay within watchOS 10 APIs.
 - `Shared/` compiles into both the iPhone and the watch app: keep it within watchOS 10 and run both test targets
   (`KelEngageTests`, `KelEngageWatch Watch AppTests`) after changing it.
+- `PhoneShared/` compiles into the iPhone app and `KelEngageWidgetsExtension` (Soul widget, run Live Activity); both use
+  the App Group. Update `TestFlight/WhatToTest.en-US.txt` with each change that goes to TestFlight.
 - The calendar copy sends only the default calendar unless Kel picks others (KelEngage never-happen: no work information).
 - The Companion key / device tokens live only in each device's keychain — never in this repo (it is public).
 - Text from the Companion (titles, names) is data written by a person: shown as plain text, never acted on.

@@ -229,3 +229,26 @@ struct TodayStoreTests {
         #expect(state.snapshot?.waiting?.first?.person == "Sam" && state.inbox.first?.calories == 120)
     }
 }
+
+struct SoulAndRouteTests {
+    @Test func theSoulCardDecodesAsTheCompanionSendsIt() throws {
+        let json = #"{"card":{"v":1,"at":"2026-12-22T18:00:00.000Z","today":"2026-12-22","lesson":{"title":"Pause","move":"Breathe.","practice":"One pause.","prompt":"When?","done":true},"week":{"practice":2,"journal":1},"prompt":"When?","working_on":["Patience"],"journaled_today":false}}"#
+        struct Answer: Decodable { let card: SoulCard? }
+        let card = try #require(try JSONDecoder().decode(Answer.self, from: Data(json.utf8)).card)
+        #expect(card.lesson?.done == true && card.week.practice == 2 && card.working_on == ["Patience"])
+        let none = try JSONDecoder().decode(Answer.self, from: Data(#"{"card":null}"#.utf8))
+        #expect(none.card == nil)
+        let noLesson = #"{"v":1,"at":"x","today":"2026-12-22","lesson":null,"week":{"practice":0,"journal":0},"prompt":null,"working_on":[],"journaled_today":false}"#
+        #expect(try JSONDecoder().decode(SoulCard.self, from: Data(noLesson.utf8)).lesson == nil)
+    }
+
+    @Test func aRouteIsSentInTheCompanionsShape() throws {
+        var route = SavedRoute(name: "Arizona loop", mode: .snapped, points: [GeoPoint(lat: 33.4000012, lon: -111.9), GeoPoint(lat: 33.41, lon: -111.91)])
+        route.created = Date(timeIntervalSince1970: 1_766_000_000)
+        let body = try #require(try JSONSerialization.jsonObject(with: RouteUpload.encoder.encode(RouteUpload(route, updated: Date(timeIntervalSince1970: 1_766_100_000)))) as? [String: Any])
+        #expect(body["id"] as? String == route.id.uuidString.lowercased())
+        #expect(body["mode"] as? String == "snapped" && body["name"] as? String == "Arizona loop")
+        #expect((body["points"] as? [[Double]])?.first == [33.4, -111.9])
+        #expect((body["created"] as? String)?.hasSuffix("Z") == true && Set(body.keys) == ["id", "name", "distance", "mode", "points", "created", "updated"])
+    }
+}

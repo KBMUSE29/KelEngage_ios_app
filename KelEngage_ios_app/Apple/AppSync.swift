@@ -47,6 +47,12 @@ final class AppSync {
         if refreshingLists { await today.refresh() }
         await syncApple()
         await syncNotifications()
+        await SoulCardSync.refresh(api: upload.companion, usesDeviceToken: upload.usesDeviceToken)
+        await syncRoutes()
+    }
+
+    func syncRoutes() async {
+        if let api = upload.companion { await AppServices.routeStore.sync(with: api) }
     }
 
     private func syncApple() async {

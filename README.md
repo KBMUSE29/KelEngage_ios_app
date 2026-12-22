@@ -20,6 +20,14 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
     paired with a code), events Kel Engage asks for, and the Kel Engage reminders list.
   - `ReminderPlan.swift`, `NoticePlan.swift`, `CalendarMirror.swift`, `Days.swift` — the rules, plain and tested.
   - `NotificationScheduler.swift` — local notifications; birthdays from Contacts never leave the phone.
+- `Apple/SoulCardSync.swift` — fetches the Soul widget's card (`GET /api/soul-card`, needs the iPhone paired and its Soul
+  widget switch on, on the work page) into the App Group for the widget.
+- `Routes/RouteUpload.swift`, `Routes/RunLiveActivity.swift` — saved routes go to the Companion (`POST /api/routes`,
+  queued while offline) for Kel Engage's Trends › Planned routes; the run guide's Live Activity (Lock Screen and
+  Dynamic Island: distance left, time, next turn, Off route).
+- `../KelEngageWidgets/` — widget extension (`KelEngageWidgetsExtension`, iPhone only): the Soul widget (small, medium,
+  Lock Screen) and the run Live Activity. `../PhoneShared/` compiles into both the app and this extension.
+- `../TestFlight/WhatToTest.en-US.txt` — the note TestFlight shows; Xcode Cloud uploads it with each build.
 - `../Shared/` — the Companion's models and client, used by the iPhone and watch apps (watchOS 10 APIs only).
 - `../KelEngageTests/` — iPhone unit tests (scheme `KelEngage_ios_app`, any iPhone simulator).
 - `Routes/` — route planner and run guide (F-014 Phase 1, all on the phone, nothing to the Companion or Health):
@@ -71,3 +79,15 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
 - `CompanionContractTests` check decoding against the Companion's own fixture and the request field names.
 
 Pairing needs the Companion's device-token routes (KelEngage branch `feature/device-tokens-on-main`; on staging now).
+
+# Xcode Cloud (D-9, F-010)
+
+Builds can come from Xcode Cloud instead of this Mac. The workflow lives in App Store Connect, not in this repo, so Kel sets
+it up once in Xcode: **Integrate › Create Workflow…**, product **Kel Engage**, and allow Xcode Cloud to read
+KBMUSE29/KelEngage_ios_app on GitHub when asked. Then edit the workflow:
+- Start condition: **Branch Changes** on `main`.
+- Actions: **Test** (scheme `KelEngage_ios_app`, any iPhone simulator), **Test** (scheme `KelEngageWatch Watch App`, any
+  watch simulator), **Archive** (scheme `KelEngage_ios_app`, iOS, **TestFlight (Internal Testing Only)**).
+- Post-action: **TestFlight Internal Testing**, Kel's internal group.
+Xcode Cloud numbers the builds itself and reads `TestFlight/WhatToTest.en-US.txt`. Until it is set up, archive and upload
+from the Mac as described in CLAUDE.md.

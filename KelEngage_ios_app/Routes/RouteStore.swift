@@ -25,6 +25,11 @@ struct SavedRoute: Codable, Identifiable, Hashable {
 @Observable final class RouteStore {
     private(set) var routes: [SavedRoute] = []
     var lastError: String?
+    /// Called after every change, so the app can send it to the Companion (`RouteUpload`).
+    @ObservationIgnored var onChange: (() -> Void)?
+    /// Routes to send, and ids to delete, on the Companion (contract 4.7). Kept until it has them.
+    @ObservationIgnored private(set) var toSend: Set<UUID> { get { Self.ids("routesToSend") } set { Self.setIDs(newValue, "routesToSend") } }
+    @ObservationIgnored private(set) var toDelete: Set<UUID> { get { Self.ids("routesToDelete") } set { Self.setIDs(newValue, "routesToDelete") } }
 
     private let url: URL
 
@@ -47,6 +52,7 @@ struct SavedRoute: Codable, Identifiable, Hashable {
     func save(_ route: SavedRoute) {
         if let i = routes.firstIndex(where: { $0.id == route.id }) { routes[i] = route } else { routes.insert(route, at: 0) }
         write()
+        changed(route.id)
     }
 
     func rename(_ id: SavedRoute.ID, to name: String) {
@@ -54,12 +60,36 @@ struct SavedRoute: Codable, Identifiable, Hashable {
         guard !trimmed.isEmpty, let i = routes.firstIndex(where: { $0.id == id }) else { return }
         routes[i].name = String(trimmed.prefix(80))
         write()
+        changed(id)
     }
 
     func delete(_ id: SavedRoute.ID) {
         routes.removeAll { $0.id == id }
         write()
+        toSend.remove(id)
+        toDelete.insert(id)
+        onChange?()
     }
+
+    private func changed(_ id: UUID) {
+        toSend.insert(id)
+        toDelete.remove(id)
+        onChange?()
+    }
+
+    /// The Companion has this one (sent or deleted).
+    func markSynced(sent id: UUID) { toSend.remove(id) }
+    func markSynced(deleted id: UUID) { toDelete.remove(id) }
+
+    /// Routes saved before they were sent anywhere go once, the first time the app can send.
+    func sendAllOnce() {
+        guard !UserDefaults.standard.bool(forKey: "routesSentAll") else { return }
+        UserDefaults.standard.set(true, forKey: "routesSentAll")
+        toSend.formUnion(routes.map(\.id))
+    }
+
+    private static func ids(_ key: String) -> Set<UUID> { Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:))) }
+    private static func setIDs(_ ids: Set<UUID>, _ key: String) { UserDefaults.standard.set(ids.map(\.uuidString), forKey: key) }
 
     /// A route from a GPX file (Strava, Garmin, AllTrails, or one exported here).
     @discardableResult
