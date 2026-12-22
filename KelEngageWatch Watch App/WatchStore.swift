@@ -117,6 +117,15 @@ final class WatchStore {
         }
     }
 
+    /// The lists as the iPhone last fetched them, when newer than the watch's and for the same Companion.
+    func applyFromPhone(_ push: WatchPush) {
+        guard isPaired, push.host == server.url.host(), (push.snapshot.at ?? "") > (snapshot?.at ?? "") else { return }
+        snapshot = push.snapshot
+        inbox = push.inbox
+        Files.write(Cache(server: server, snapshot: snapshot, inbox: inbox, fetchedAt: fetchedAt), to: "cache.json")
+        publishComplication()
+    }
+
     // MARK: - Changes
 
     /// Queues a change and tries to send it straight away. Returns its client id (for Undo).

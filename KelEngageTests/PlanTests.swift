@@ -252,3 +252,20 @@ struct SoulAndRouteTests {
         #expect((body["created"] as? String)?.hasSuffix("Z") == true && Set(body.keys) == ["id", "name", "distance", "mode", "points", "created", "updated"])
     }
 }
+
+struct RunCueTests {
+    @Test func turnsAndOffRouteBecomeSymbolsWithoutWords() {
+        #expect(RunCue.turn(-70) == .left && RunCue.turn(80) == .right)
+        #expect(RunCue.turn(-120) == .sharpLeft && RunCue.turn(150) == .uTurn)
+        #expect(RunCue.offRoute(side: "left") == .offLeft && RunCue.offRoute(side: "behind you") == .offBehind && RunCue.offRoute(side: "") == .off)
+        for cue in RunCue.allCases {
+            #expect(cue.glyph.rangeOfCharacter(from: .letters) == nil, "\(cue) has no words")
+        }
+    }
+
+    @Test func theWatchPushCarriesTheSnapshot() throws {
+        let snap = Snapshot(v: 1, at: "2026-12-22T19:00:00Z", today: "2026-12-22", focus: nil, todos: [], groups: [], waiting: nil, health: nil)
+        let back = try JSONDecoder().decode(WatchPush.self, from: JSONEncoder().encode(WatchPush(host: "c.example", snapshot: snap, inbox: [])))
+        #expect(back.snapshot == snap && back.host == "c.example")
+    }
+}

@@ -164,7 +164,7 @@ import UserNotifications
         if !finished, total > 0, m.along >= total - 15, trace.count > 5 {
             finished = true
             haptic(.success)
-            notify(id: "finish", title: "Route complete", body: "\(RouteFormat.miles(gpsDistance)) in \(RouteFormat.clock(elapsed())).")
+            notify(id: "finish", title: RunCue.finish.glyph, body: "Route complete: \(RouteFormat.miles(gpsDistance)) in \(RouteFormat.clock(elapsed())).", cue: .finish)
         }
         liveActivity.update(activityState)
     }
@@ -174,13 +174,14 @@ import UserNotifications
         if m.offset > Self.offRouteMeters {
             if offSince == nil { offSince = now }
             offRouteHint = hint(m, loc)
+            let offCue = RunCue.offRoute(side: side(m, loc))
             let longEnough = now.timeIntervalSince(offSince!) >= Self.offRouteSeconds
             // Alert once, then again every 2 minutes while still off.
             if longEnough, !isOffRoute || lastOffAlert.map({ now.timeIntervalSince($0) >= 120 }) ?? true {
                 isOffRoute = true
                 lastOffAlert = now
                 haptic(.warning)
-                notify(id: "offroute", title: "Off route", body: offRouteHint)
+                notify(id: "offroute", title: "\(offCue.glyph) \(Self.rounded(m.offset)) m", body: "Off route. \(offRouteHint)", cue: offCue, meters: Self.rounded(m.offset))
             }
         } else {
             offSince = nil
@@ -189,15 +190,20 @@ import UserNotifications
                 lastOffAlert = nil
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["offroute"])
-                notify(id: "offroute", title: "Back on route", body: "\(RouteFormat.miles(left)) to go.", sound: false)
+                notify(id: "offroute", title: RunCue.backOn.glyph, body: "Back on route. \(RouteFormat.miles(left)) to go.", sound: false, cue: .backOn)
             }
         }
     }
 
+    private static func rounded(_ meters: Double) -> Int { Int((meters / 5).rounded() * 5) }
+
+    private func side(_ m: RouteGeometry.Match, _ loc: CLLocation) -> String {
+        RouteGeometry.side(of: m.point, from: GeoPoint(loc.coordinate), course: heading(at: loc))
+    }
+
     private func hint(_ m: RouteGeometry.Match, _ loc: CLLocation) -> String {
-        let meters = Int((m.offset / 5).rounded() * 5)
-        let here = GeoPoint(loc.coordinate)
-        let side = RouteGeometry.side(of: m.point, from: here, course: heading(at: loc))
+        let meters = Self.rounded(m.offset)
+        let side = side(m, loc)
         switch side {
         case "": return "The route is \(meters) m away."
         case "ahead", "behind you": return "The route is \(meters) m \(side)."
@@ -218,7 +224,8 @@ import UserNotifications
         guard let next = nextTurn, next.meters <= Self.turnCueMeters, !announcedTurns.contains(next.index) else { return }
         announcedTurns.insert(next.index)
         haptic(.success)
-        notify(id: "turn", title: Self.turnText(next.turn.angle), body: "In \(Int((next.meters / 5).rounded() * 5)) m.")
+        let cue = RunCue.turn(next.turn.angle), meters = Self.rounded(next.meters)
+        notify(id: "turn", title: "\(cue.glyph) \(meters) m", body: "\(Self.turnText(next.turn.angle)) in \(meters) m.", cue: cue, meters: meters)
     }
 
     static func turnText(_ angle: Double) -> String {
@@ -234,11 +241,14 @@ import UserNotifications
         UINotificationFeedbackGenerator().notificationOccurred(type)
     }
 
-    /// A local notification: it vibrates the locked phone (and the Watch) when the app is in the background.
-    private func notify(id: String, title: String, body: String, sound: Bool = true) {
+    /// A local notification: it vibrates the locked phone and, with the phone locked, the Watch, which draws the cue as a
+    /// big symbol over the Workout app (category `RunCue.category`). Titles are a symbol and a distance, no words.
+    private func notify(id: String, title: String, body: String, sound: Bool = true, cue: RunCue, meters: Int? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        content.categoryIdentifier = RunCue.category
+        content.userInfo = meters.map { ["cue": cue.rawValue, "meters": $0] } ?? ["cue": cue.rawValue]
         if sound { content.sound = .default }
         content.interruptionLevel = .active
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))

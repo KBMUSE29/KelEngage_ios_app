@@ -1,0 +1,81 @@
+import Foundation
+
+/// A run guide cue, sent by the phone as a notification the watch draws as a big symbol with no words
+/// (`RunCueNotification` on the watch): a glance while running, without leaving the Workout app.
+nonisolated enum RunCue: String, Codable, CaseIterable {
+    case left, right, sharpLeft, sharpRight, uTurn
+    /// Off route: which way the route is.
+    case offLeft, offRight, offAhead, offBehind, off
+    case backOn, finish
+
+    /// The notification category the watch app draws.
+    static let category = "runcue"
+
+    /// A turn by its angle (degrees, positive to the right).
+    static func turn(_ angle: Double) -> RunCue {
+        switch abs(angle) {
+        case 135...: .uTurn
+        case 100...: angle > 0 ? .sharpRight : .sharpLeft
+        default: angle > 0 ? .right : .left
+        }
+    }
+
+    /// Off route, from where the route is: "left", "right", "ahead", "behind you" or "".
+    static func offRoute(side: String) -> RunCue {
+        switch side {
+        case "left": .offLeft
+        case "right": .offRight
+        case "ahead": .offAhead
+        case "behind you": .offBehind
+        default: .off
+        }
+    }
+
+    /// The SF Symbol the watch shows.
+    var symbol: String {
+        switch self {
+        case .left: "arrow.turn.up.left"
+        case .right: "arrow.turn.up.right"
+        case .sharpLeft: "arrow.down.left"
+        case .sharpRight: "arrow.down.right"
+        case .uTurn: "arrow.uturn.down"
+        case .offLeft: "arrow.left"
+        case .offRight: "arrow.right"
+        case .offAhead: "arrow.up"
+        case .offBehind: "arrow.down"
+        case .off: "exclamationmark.triangle.fill"
+        case .backOn: "checkmark"
+        case .finish: "flag.checkered"
+        }
+    }
+
+    /// For the notification's title, which the watch shows first (its short look): a symbol, no words.
+    var glyph: String {
+        switch self {
+        case .left: "↰"
+        case .right: "↱"
+        case .sharpLeft: "↙"
+        case .sharpRight: "↘"
+        case .uTurn: "↩"
+        case .offLeft: "⚠ ←"
+        case .offRight: "⚠ →"
+        case .offAhead: "⚠ ↑"
+        case .offBehind: "⚠ ↓"
+        case .off: "⚠"
+        case .backOn: "✓"
+        case .finish: "🏁"
+        }
+    }
+
+    var isOffRoute: Bool { [.offLeft, .offRight, .offAhead, .offBehind, .off].contains(self) }
+}
+
+/// What the phone sends the watch directly (WatchConnectivity) after it refreshes the lists, so the watch face is
+/// current without the watch asking the Companion. The watch uses it only for the same Companion it is paired with.
+nonisolated struct WatchPush: Codable {
+    let host: String
+    let snapshot: Snapshot
+    let inbox: [InboxItem]
+
+    static let key = "push"
+}

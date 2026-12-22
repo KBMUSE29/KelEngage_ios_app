@@ -75,6 +75,10 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
 - **Now** (week focus, top 3 to-dos with check-off and Undo, + To-do, waiting count), **Projects** (each group's next
   action), **Health** (calories vs target, today's training Done, weight by Digital Crown, meal note, recent meals —
   these wait on the phone's Today for Confirm), **More** (what's on the way with Cancel, Refresh, Unpair, staging switch).
+- **Run cues** (`RunCueNotification.swift`): the iPhone's run guide notifications (category `runcue`, `Shared/RunCue.swift`)
+  are drawn on the watch as one big symbol and a distance, no words, over the Workout app, which keeps recording.
+- **From the phone** (`PhoneLink.swift`): the iPhone sends its lists over WatchConnectivity after each refresh
+  (`Apple/WatchLink.swift`), so the complication is current; the watch still fetches on its own when the phone is away.
 - Cached snapshot and an offline queue (5 s → 15 min backoff) in Application Support; "as of" times show staleness.
 - `CompanionContractTests` check decoding against the Companion's own fixture and the request field names.
 

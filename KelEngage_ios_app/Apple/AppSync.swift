@@ -44,7 +44,10 @@ final class AppSync {
     /// The three parts don't hold each other up: the lists always load, and iOS being slow to answer about
     /// notifications doesn't stop the calendar.
     func run(refreshingLists: Bool = true) async {
-        if refreshingLists { await today.refresh() }
+        if refreshingLists {
+            await today.refresh()
+            WatchLink.shared.send(snapshot: today.snapshot, inbox: today.inbox, host: upload.companion?.baseURL.host())
+        }
         await syncApple()
         await syncNotifications()
         await SoulCardSync.refresh(api: upload.companion, usesDeviceToken: upload.usesDeviceToken)
