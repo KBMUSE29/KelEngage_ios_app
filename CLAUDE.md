@@ -21,23 +21,20 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
 ## Building and installing (paid team LucidApe LLC. G2AZVQUD29 since 2026-12-18)
 
 - Bundle ids: `com.lucidape.kelengage`, `com.lucidape.kelengage.watchkitapp` (+ `.complications`); App Group
-  `group.com.lucidape.kelengage`. Development profiles last a year (to 2027-12-18). Build for the phone with
+  `group.com.lucidape.kelengage`. Development profiles last a year (to 2027-12-22). Build for the phone with
   `xcodebuild … -destination 'id=00008140-0004548A3ED3001C' -allowProvisioningUpdates`, then
   `xcrun devicectl device install app --device 00008140-0004548A3ED3001C <app>`.
-- The old free-team app (`com.kellin.RunSync`, HQ9W7U8AP8) is a separate app on the phone that expires 2026-12-21; the new
-  app has its own keychain and Health permission, so the Companion key is entered again in its Settings. The notes below on the
-  free account and the 7 days are history.
+- The old free-team app (`com.kellin.RunSync`) was removed from the iPhone 2026-12-21.
 - iPhone: "Kel's iPhone" (iPhone 16 Pro Max, iOS 27.2.1, UDID 00008140-0004548A3ED3001C) on USB.
-- Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E). Since 2026-12-14 the watch app
-  (`com.kellin.RunSync.watchkitapp`, independent: `WKRunsIndependentlyOfCompanionApp`) is **embedded in the iPhone app**
-  (`Watch/`). **But with the free Personal Team, the iPhone's Available Apps → Install fails silently** (tried 2026-12-14;
-  others report the same on Xcode/iOS 27). Plan: the paid Developer Program + TestFlight, which installs watch apps through
-  the iPhone. Until then the only working route is the direct Wi-Fi install below, which is flaky.
-  The old direct route (`devicectl device install app` to the watch over Wi-Fi) kept failing at "developer disk image could
-  not be mounted"; avoid it.
-- **Renewing the 7 days:** reinstalling alone reuses the old profile. Move the app's profiles out of
-  `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, then Run; check
-  `embedded.mobileprovision` › ExpirationDate.
+- Watch: "Kellin's Apple Watch" (Series 5, watchOS 10.6.2, UDID 00008006-001A63913662802E). The watch app, shown as **Engage**
+  (`com.lucidape.kelengage.watchkitapp`, independent: `WKRunsIndependentlyOfCompanionApp`), is **embedded in the iPhone app**
+  (`Watch/`). **To update it:** install the iPhone app over USB, then on the iPhone Watch app → Available Apps → Install
+  (iPhone Bluetooth on, watch unlocked nearby). Worked 2026-12-21 with the paid team; it failed on the free team. Avoid
+  installing straight from the Mac to the watch: that connection is flaky.
+- **A device must be registered with the team** (developer.apple.com › Devices) or its installs are "not trusted". Both are
+  registered. After adding a device, make new profiles: move the `com.lucidape.kelengage*` ones out of
+  `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, build, and check
+  `embedded.mobileprovision` › ProvisionedDevices. "No Accounts" means Kel has to sign in again in Xcode › Settings.
 - Signing broke once after a keychain reset: if `codesign` fails with errSecInternalComponent, check
   `security find-identity -v -p codesigning`; Kel runs `security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db`
   himself (needs his password). Never delete signing keys without asking.
