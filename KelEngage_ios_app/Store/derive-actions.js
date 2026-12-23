@@ -86,5 +86,32 @@ var KEPhone = {
       };
     }
     return { schema: NA.SCHEMA_VERSION, read_only: NA.isReadOnly(S.meta), soon: v.soon.map(row), later: v.later.map(row) };
+  },
+
+  /* Saving from the phone (S-4, H-20261223-2): the ops a tap makes, worked out by the web app's own rules on the phone's
+   * copy. arg is JSON {kind, id, now, log_id, days}. Returns {ops, switched, schema, note}; ops [] means nothing to do.
+   * The phone adds if_version and commits them; it never builds an op itself. */
+  save: function (S, today, arg) {
+    var NA = this.NA || globalThis.NA, a = JSON.parse(arg), ops = [], note = '';
+    function day(d) { var m = NA.fmtDay(d); return m.charAt(0) + m.slice(1, 3).toLowerCase() + m.slice(3); } // "Dec 30", as the web app writes it
+    var store = S.meta && S.meta.store, switched = !!(store && typeof store.switched === 'string' && store.switched);
+    if (NA.isReadOnly(S.meta)) return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: 'read only' };
+    if (a.kind === 'check_off') {
+      var r = NA.checkOff(S, a.id, a.now, a.log_id); ops = r.ops;
+      if (r.promoted) note = 'Next: ' + (r.promoted.title || '');
+      else if (r.allWaiting) note = 'Waiting on someone';
+      else if (r.planEmpty) note = 'Plan is empty';
+      else if (r.repeatsOn) note = 'Back ' + day(r.repeatsOn);
+    } else if (a.kind === 'received') {
+      ops = NA.byId(S.waiting || [], a.id) ? NA.markReceived(S, a.id, a.now) : [];
+    } else if (a.kind === 'nudged') {
+      ops = NA.nudgedOps(S, a.id, today, a.now);
+      if (ops.length) note = 'Follow up ' + day(NA.addDays(today, NA.NUDGE_DAYS));
+    } else if (a.kind === 'snooze') {
+      ops = NA.byId(S.waiting || [], a.id) ? NA.snooze(S, a.id, a.days || 1, today, a.now) : [];
+    } else {
+      throw new Error('Unknown save ' + a.kind);
+    }
+    return { ops: ops, switched: switched, schema: NA.SCHEMA_VERSION, note: note };
   }
 };

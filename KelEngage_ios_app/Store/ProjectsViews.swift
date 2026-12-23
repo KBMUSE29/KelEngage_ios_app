@@ -182,6 +182,7 @@ struct StepRow: View {
             Spacer(minLength: 4)
             StatusPill(status: step.status)
         }
+        .checkOffSwipe(step.id, isDone: step.status == "done")
     }
 }
 
@@ -205,7 +206,7 @@ struct StatusPill: View {
 }
 
 /// Waiting (IPHONE_PLAN §10, order 1), read only: who Kel is waiting on, soonest follow-up first, as the web app's
-/// Waiting screen shows it. Received, Nudged and Snooze stay in the web app until S-4.
+/// Waiting screen shows it. Received, Nudged and Snooze save from here after the switch (S-4).
 struct WaitingView: View {
     @State private var model = DerivedModel<WaitingLists>("waiting")
     @State private var search = ""
@@ -277,6 +278,7 @@ struct WaitingRow: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        .modifier(WaitingSwipes(id: row.id))
     }
 
     private var followUp: String {
