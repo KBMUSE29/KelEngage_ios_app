@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The app's tabs. Soul fills in when its Companion part goes live (STATUS.md F-009). Scanning is on Today; five tabs is
-/// the most the iPhone shows without "More".
+/// The app's tabs. Scanning is on Today; five tabs is the most the iPhone shows without "More".
 enum AppTab: String {
     case today, routes, soul, runs, settings
 }
@@ -26,11 +25,7 @@ struct ContentView: View {
                 RunsView()
             }
             Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
-                ComingSoonView(
-                    title: "Soul",
-                    systemImage: "leaf",
-                    message: "Today's lesson, this week's lessons and a journal prompt will show here and in a widget. Writing stays in the web app."
-                )
+                SoulView()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
@@ -61,20 +56,6 @@ struct ContentView: View {
             }
         }
         #endif
-    }
-}
-
-/// A tab whose feature isn't built yet: says what will be there.
-struct ComingSoonView: View {
-    let title: String
-    let systemImage: String
-    let message: String
-
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
-                .navigationTitle(title)
-        }
     }
 }
 

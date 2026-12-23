@@ -7,3 +7,5 @@ Planned routes: routes you save, rename or delete here show on Kel Engage › Bo
 Turn cues on the watch: with the phone locked in your pocket and the Workout app running, each turn, off route and the finish tap your wrist and show one big arrow and a distance, no words. The Workout app comes back after it.
 
 Watch face: the Engage complication updates soon after the phone's Kel Engage app refreshes, without opening Engage on the watch.
+
+Soul tab: shows the same lesson, practice, prompt and Working on list as the widget, or why nothing has arrived. Pull down to check again.
