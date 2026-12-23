@@ -197,4 +197,90 @@ struct RulesTests {
         let lists = try Rules.shared.derive("actions", state: state, revision: -101, today: "2026-12-23", as: ActionsLists.self)
         #expect(lists.read_only)
     }
+
+    // MARK: - Saving after the switch (S-4, H-20261223-2)
+
+    /// Records each commit; `answers` scripts what the store says, in order (nil = saved).
+    private final class FakeCommits {
+        var made: [(cid: String, schema: Int, ops: [JSONValue])] = []
+        var answers: [Error?] = []
+        func commit(_ cid: String, _ schema: Int, _ ops: [JSONValue]) async throws -> StoreCommitReply {
+            made.append((cid, schema, ops))
+            if !answers.isEmpty, let error = answers.removeFirst() { throw error }
+            return StoreCommitReply(results: [], seq: 99)
+        }
+    }
+
+    private static func savingCopy(switched: Bool) async -> (StoreCopy, FakeCommits) {
+        var docs = projectDocs
+        var meta: [String: JSONValue] = ["schema_version": .number(2)]
+        if switched { meta["store"] = .object(["on": .bool(true), "switched": .string("2026-12-23T18:00:00.000Z")]) }
+        docs[0] = doc("meta/settings", 4, meta)
+        let fake = FakeStore(), commits = FakeCommits()
+        fake.pages[0] = .success(StoreChanges(docs: docs, seq: 20, more: false))
+        let copy = StoreCopy(file: nil, isOn: { true }, changes: fake.changes)
+        copy.commit = commits.commit
+        await copy.refresh()
+        return (copy, commits)
+    }
+
+    private static func op(_ ops: [JSONValue], _ path: String) -> [String: JSONValue]? {
+        ops.compactMap(\.object).first { $0["path"] == .string(path) }
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func nothingIsSavedBeforeTheSwitch() async {
+        let (copy, commits) = await Self.savingCopy(switched: false)
+        #expect(!copy.isSwitched)
+        await #expect(throws: StoreCopy.SaveError.notSwitched) { try await copy.save(.checkOff("t2"), today: "2026-12-23") }
+        #expect(commits.made.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func checkingOffAStepCommitsTheRulesOpsWithVersions() async throws {
+        let (copy, commits) = await Self.savingCopy(switched: true)
+        #expect(copy.isSwitched)
+        let note = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        #expect(note == "Next: Sweep")                                       // the rules move the next step up
+        let made = try #require(commits.made.first)
+        #expect(made.schema >= 1 && made.cid.hasPrefix("ios-"))
+        let task = try #require(Self.op(made.ops, "tasks/t2"))
+        #expect(task["op"] == .string("update") && task["if_version"] == .number(1))
+        #expect(task["data"]?.object?["status"] == .string("done"))
+        let next = try #require(Self.op(made.ops, "tasks/t3"))
+        #expect(next["data"]?.object?["status"] == .string("next"))
+        let log = try #require(made.ops.compactMap(\.object).first { if case .string(let p)? = $0["path"] { p.hasPrefix("log/") } else { false } })
+        #expect(log["op"] == .string("set") && log["if_version"] == nil)    // a new document carries no version
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aConflictReadsAgainAndTriesOnceMore() async throws {
+        let (copy, commits) = await Self.savingCopy(switched: true)
+        commits.answers = [CompanionAPI.StoreError.conflict, nil]
+        _ = try await copy.save(.received("w1"), today: "2026-12-23")
+        #expect(commits.made.count == 2)
+        #expect(commits.made[0].cid != commits.made[1].cid)                  // a new cid for the second try
+        let ops = commits.made[1].ops
+        #expect(Self.op(ops, "waiting/w1")?["data"]?.object?["received_at"] != nil)
+        #expect(Self.op(ops, "tasks/t6")?["data"]?.object?["status"] == .string("queued"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func twoConflictsInARowGiveUp() async {
+        let (copy, commits) = await Self.savingCopy(switched: true)
+        commits.answers = [CompanionAPI.StoreError.conflict, CompanionAPI.StoreError.conflict]
+        await #expect(throws: CompanionAPI.StoreError.conflict) { try await copy.save(.nudged("w1"), today: "2026-12-23") }
+        #expect(commits.made.count == 2)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func nudgedAndSnoozeMoveTheFollowUp() async throws {
+        let (copy, commits) = await Self.savingCopy(switched: true)
+        let note = try await copy.save(.nudged("w1"), today: "2026-12-23")
+        #expect(note == "Follow up Dec 30")
+        #expect(Self.op(commits.made[0].ops, "waiting/w1")?["data"]?.object?["follow_up"] == .string("2026-12-30"))
+        _ = try await copy.save(.snooze("w2", days: 2), today: "2026-12-23")
+        #expect(Self.op(commits.made[1].ops, "waiting/w2")?["data"]?.object?["follow_up"] == .string("2026-12-25"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func checkingOffSomethingDoneChangesNothing() async throws {
+        let (copy, commits) = await Self.savingCopy(switched: true)
+        let note = try await copy.save(.checkOff("t1"), today: "2026-12-23")
+        #expect(note == nil && commits.made.isEmpty)
+    }
 }

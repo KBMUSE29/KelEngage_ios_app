@@ -1,0 +1,133 @@
+import Foundation
+import Testing
+@testable import KelEngage_ios_app
+
+/// Body, Mind and Briefing from Engage web's rules (derive-body.js), on made-up documents only.
+@MainActor
+struct BodyRulesTests {
+    private static func doc(_ path: String, _ fields: [String: JSONValue]) -> StoreDoc { StoreDoc(path: path, version: 1, data: .object(fields)) }
+    private static func s(_ v: String) -> JSONValue { .string(v) }
+    private static func n(_ v: Double) -> JSONValue { .number(v) }
+
+    private static func entry(_ id: String, _ type: String, _ date: String, _ at: String, _ more: [String: JSONValue]) -> StoreDoc {
+        var f: [String: JSONValue] = ["type": s(type), "date": s(date), "createdAt": s(at), "modifiedAt": s(at), "deviceId": s("kel-engage"),
+                                      "source": s("manual"), "deleted": .bool(false)]
+        f.merge(more) { $1 }
+        return doc("entries/\(id)", f)
+    }
+
+    private static let docs: [StoreDoc] = [
+        doc("meta/settings", ["schema_version": n(2), "health": .object([
+            "dailyCalorieTarget": n(2000), "macroTargets": .object(["p": n(150), "c": n(200), "f": n(60)]), "units": s("imperial"),
+            "goalWeightKg": n(80), "cutover": s("2026-11-01")])]),
+        entry("e1", "meal", "2026-12-23", "2026-12-23T15:10:00.000Z", ["description": s("Oatmeal"), "items": .array([]),
+              "calories": n(400), "protein": n(20), "carbs": n(60), "fat": n(8)]),
+        entry("e2", "meal", "2026-12-23", "2026-12-24T01:30:00.000Z", ["description": s("Chili"), "items": .array([.object(["name": s("Turkey chili")])]),
+              "calories": n(700), "protein": n(50), "carbs": n(60), "fat": n(20), "source": s("recipe"), "recipe_id": s("r1")]),
+        entry("e3", "exercise", "2026-12-23", "2026-12-23T18:00:00.000Z", ["activity": s("Run"), "durationMin": n(30), "caloriesBurned": n(300)]),
+        entry("e4", "weight", "2026-12-23", "2026-12-23T14:00:00.000Z", ["kg": n(85)]),
+        entry("e5", "weight", "2026-12-10", "2026-12-10T14:00:00.000Z", ["kg": n(86)]),
+        entry("e6", "meal", "2026-12-22", "2026-12-22T19:00:00.000Z", ["description": s("Big lunch"), "items": .array([]),
+              "calories": n(2500), "protein": n(90), "carbs": n(300), "fat": n(90)]),
+        entry("e7", "meal", "2026-12-21", "2026-12-21T19:00:00.000Z", ["description": s("Gone"), "items": .array([]),
+              "calories": n(999), "protein": n(1), "carbs": n(1), "fat": n(1), "deleted": .bool(true)]),
+        doc("recipes/r1", ["name": s("Turkey chili"), "servings": n(4), "ingredients": .array([s("2 cups beans"), s("1/2 onion"), s("salt")]),
+            "steps": .array([s("Brown the turkey."), s("Simmer.")]), "per_serving": .object(["calories": n(700), "protein": n(50), "carbs": n(60), "fat": n(20)]),
+            "tags": .array([s("dinner")])]),
+        doc("recipes/r2", ["name": s("Apple salad"), "servings": n(2), "ingredients": .array([s("1 apple")]), "steps": .array([]),
+            "per_serving": .object(["calories": n(200), "protein": n(3), "carbs": n(30), "fat": n(8)]), "tags": .array([s("Lunch")])]),
+        doc("recipes/r3", ["name": s("Old"), "archived": .bool(true), "per_serving": .object(["calories": n(1)])]),
+        doc("mind/mind-2026-12-22-numbers", ["date": s("2026-12-22"), "game": s("numbers"), "score": n(6)]),
+        doc("mind/mind-2026-12-23-numbers", ["date": s("2026-12-23"), "game": s("numbers"), "score": n(7)]),
+        doc("briefings/b-20261223-1", ["created": s("2026-12-23T13:00:00.000Z"), "title": s("Morning"), "summary": s("A quiet day."),
+            "sections": .array([
+                .object(["key": s("attention"), "title": s("Needs attention"), "items": .array([.object(["text": s("Renew the car tag"), "flag": .bool(true)])])]),
+                .object(["key": s("news"), "title": s("News"), "items": .array([.object(["text": s("Made-up headline"), "link": s("javascript:alert(1)")])])]),
+                .object(["key": s("calendar"), "title": s("Calendar"), "items": .array([.object(["text": s("Dropped on the web")])])]),
+            ])]),
+        doc("briefings/b-20261222-3", ["created": s("2026-12-22T04:00:00.000Z"), "title": s("Evening"), "sections": .array([])]),
+    ]
+
+    private static func state() -> [String: JSONValue] { StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) })) }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aDayIsCountedAsLoggerCountsIt() throws {
+        let day = try Rules.shared.derive("day", state: Self.state(), revision: -201, today: "2026-12-23", arg: "2026-12-23", as: DayLog.self)
+        let cal = try #require(day.progress?.first)
+        #expect(cal.name == "Calories" && cal.consumed == 1100)            // exercise is shown apart, as on the web
+        #expect(day.food_count == 2 && day.exercise.first?.name == "Run" && day.exercise_minutes == 30)
+        #expect(day.weights.first?.text.contains("lb") == true)
+        #expect(day.food.flatMap(\.meals).first { $0.name == "Chili" }?.recipe_id == "r1")
+        #expect(day.shares != nil && day.is_today)
+        let future = try Rules.shared.derive("day", state: Self.state(), revision: -201, today: "2026-12-23", arg: "2027-01-01", as: DayLog.self)
+        #expect(future.day == "2026-12-23")                                 // never a day after today
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func trendsLeaveOutDeletedEntriesAndMarkTheGoal() throws {
+        let t = try Rules.shared.derive("trends", state: Self.state(), revision: -202, today: "2026-12-23", arg: "30", as: TrendsData.self)
+        #expect(t.weight.map(\.date) == ["2026-12-10", "2026-12-23"])
+        #expect(t.unit == "lb" && t.goal != nil)
+        #expect(t.calories.map(\.date) == ["2026-12-22", "2026-12-23"])   // the deleted meal isn't counted
+        #expect(t.calories.last?.burned == 300 && t.calorie_target == 2000)
+        #expect(t.weight_month.hasPrefix("Last 30 days: down"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func recipesAreMostLoggedFirstAndScale() throws {
+        let list = try Rules.shared.derive("recipes", state: Self.state(), revision: -203, today: "2026-12-23", as: RecipeList.self)
+        #expect(list.recipes.map(\.name) == ["Turkey chili", "Apple salad"])  // logged once, then by name; archived left out
+        #expect(list.tags == ["dinner", "Lunch"])
+        let az = try Rules.shared.derive("recipes", state: Self.state(), revision: -203, today: "2026-12-23", arg: "az", as: RecipeList.self)
+        #expect(az.recipes.map(\.name) == ["Apple salad", "Turkey chili"])
+        let r = try #require(try Rules.shared.derive("recipe", state: Self.state(), revision: -203, today: "2026-12-23", arg: "r1", as: RecipePage?.self))
+        #expect(r.scaled.first { $0.k == 2 }?.lines == ["4 cups beans", "1 onion", "salt"])
+        #expect(r.logged == 1 && r.steps.count == 2)
+        #expect(try Rules.shared.derive("recipe", state: Self.state(), revision: -203, today: "2026-12-23", arg: "r3", as: RecipePage?.self) == nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func mindShowsTodayAndProgress() throws {
+        let m = try Rules.shared.derive("mind", state: Self.state(), revision: -204, today: "2026-12-23", as: MindData.self)
+        #expect(m.done == 1 && m.total == 3 && m.streak == 0)
+        let numbers = try #require(m.games.first { $0.id == "numbers" })
+        #expect(numbers.today == 7 && numbers.yesterday == 6 && numbers.best_before == 6 && numbers.best == 7 && numbers.plays == 2)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func briefingIsGroupedAsOnTheWebAndLinksAreSafe() throws {
+        let b = try Rules.shared.derive("briefing", state: Self.state(), revision: -205, today: "2026-12-23", as: BriefingData.self)
+        #expect(b.title == "Morning" && b.latest)
+        #expect(b.sections.map(\.key) == ["attention", "news"])            // calendar is dropped, as on the web
+        #expect(b.sections[1].items.first?.link == nil)                     // only https links are kept
+        #expect(b.earlier.map(\.title) == ["Morning", "Evening"])
+        let older = try Rules.shared.derive("briefing", state: Self.state(), revision: -205, today: "2026-12-23", arg: "b-20261222-3", as: BriefingData.self)
+        #expect(older.title == "Evening" && !older.latest)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func noPlanSaysSo() throws {
+        let w = try Rules.shared.derive("training", state: Self.state(), revision: -206, today: "2026-12-23", as: TrainingWeek.self)
+        #expect(!w.has_plan && w.days.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func thisWeeksPlanMarksWhatTheLogDid() throws {
+        var docs = Self.docs
+        docs.append(Self.doc("plan/current", ["schemaVersion": Self.n(1), "updatedAt": Self.s("2026-12-20T12:00:00.000Z"), "weeks": .array([
+            .object(["weekStart": Self.s("2026-12-20"), "generatedAt": Self.s("2026-12-20T12:00:00.000Z"), "feedback": .array([]), "items": .array([
+                .object(["id": Self.s("i1"), "day": Self.s("2026-12-23"), "activity": Self.s("Run"), "durationMin": Self.n(30)]),
+                .object(["id": Self.s("i2"), "day": Self.s("2026-12-24"), "activity": Self.s("Squats"), "sets": Self.n(3), "reps": Self.n(8)]),
+            ])])])]))
+        docs.append(Self.entry("e9", "exercise", "2026-12-23", "2026-12-23T19:00:00.000Z", ["activity": Self.s("Run"), "durationMin": Self.n(30),
+                                                                                          "caloriesBurned": Self.n(300), "source": Self.s("plan")]))
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let w = try Rules.shared.derive("training", state: state, revision: -207, today: "2026-12-23", as: TrainingWeek.self)
+        #expect(w.has_plan && w.days.count == 7 && w.done == 1 && w.total == 2)
+        let today = try #require(w.days.first { $0.is_today })
+        #expect(today.items.first?.done == true && today.items.first?.detail == "30 min")
+        #expect(w.days.first { $0.day == "2026-12-24" }?.items.first?.detail == "3 × 8")
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func theGamesUseTheWebsPuzzlesAndSteps() throws {
+        let digits = try Rules.shared.call(lib: "NA", fn: "mindNumbers", argsJSON: #"["2026-12-23:numbers:1x", 6]"#)
+        #expect(digits.count == 8)                                          // "123456" with its quotes
+        let step = try Rules.shared.call(lib: "NA", fn: "spanStep", argsJSON: #"[{"level":4,"misses":0,"best":0,"trial":1,"done":false}, true]"#)
+        #expect(step.contains(#""level":5"#) && step.contains(#""best":4"#))
+        let words = try Rules.shared.call(lib: "NA", fn: "scoreWords", argsJSON: #"[["apple","boat"], "Apples, kite"]"#)
+        #expect(words.contains(#""score":1"#))
+    }
+}

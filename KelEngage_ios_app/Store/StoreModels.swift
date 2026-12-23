@@ -55,17 +55,23 @@ extension CompanionAPI {
         case notAllowed
         /// 409 reload: the store was restored; everything must be read again.
         case reload
+        /// 409 conflict: a document changed since the phone read it.
+        case conflict
+        /// 409 newer schema: Kel Engage's data is newer than this build's rules.
+        case newerSchema
 
         var errorDescription: String? {
             switch self {
             case .notAllowed: "This iPhone can't open Kel Engage's lists yet. In Kel Engage on claude.ai, open Settings › App and allow this iPhone."
             case .reload: "Kel Engage's store was restored. Loading everything again."
+            case .conflict: "That changed somewhere else first. Here's the latest; try again if it still applies."
+            case .newerSchema: "Kel Engage's data is newer than this app. Update Engage iOS from TestFlight to save again."
             }
         }
     }
 
     /// GET /api/store/changes?since=: documents changed after `since`, each once in its latest state. Soul only reaches a
-    /// phone with the Soul switch on. Read only: the phone doesn't commit until S-4 (IPHONE_PLAN §9.7).
+    /// phone with the Soul switch on.
     func storeChanges(since: Int) async throws -> StoreChanges {
         let data: Data
         do {
@@ -83,4 +89,34 @@ extension CompanionAPI {
             throw APIError.temporary("Couldn't read Kel Engage's lists.")
         }
     }
+
+    /// POST /api/store/commit: all the ops or none (IPHONE_PLAN §9.2). A repeat with the same cid and ops answers as the
+    /// first did, so a retry after a lost answer is safe. Only after the switch (S-4); see StoreCopy.save.
+    func storeCommit(cid: String, schema: Int, ops: [JSONValue]) async throws -> StoreCommitReply {
+        let body: [String: Any] = ["cid": cid, "schema": schema, "ops": try JSONSerialization.jsonObject(with: JSONEncoder().encode(ops))]
+        let data: Data
+        do {
+            data = try await send("api/store/commit", method: "POST", json: body)
+        } catch APIError.unauthorized {
+            throw StoreError.notAllowed
+        } catch APIError.rejected(let status, _) where status == 403 {
+            throw StoreError.notAllowed
+        } catch APIError.rejected(let status, let body) where status == 409 {
+            if body.contains("newer schema") { throw StoreError.newerSchema }
+            if body.contains("reload") { throw StoreError.reload }
+            throw StoreError.conflict
+        }
+        do {
+            return try JSONDecoder().decode(StoreCommitReply.self, from: data)
+        } catch {
+            throw APIError.temporary("The save went through, but its answer couldn't be read.")
+        }
+    }
+}
+
+/// The store's answer to a commit: each document's new version, and the store's place after it.
+struct StoreCommitReply: Decodable, Sendable {
+    struct Result: Decodable, Sendable { let path: String; let version: Int }
+    let results: [Result]
+    let seq: Int
 }

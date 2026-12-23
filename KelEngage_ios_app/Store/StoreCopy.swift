@@ -1,9 +1,10 @@
 import Foundation
 import Observation
 
-/// The phone's copy of Kel's documents in the shared store (IPHONE_PLAN §9, F-015, H-20261223-1). Read only until S-4:
-/// the artifact's database is still the source of truth, so the phone never commits; its changes keep going through the
-/// inbox (TodayStore).
+/// The phone's copy of Kel's documents in the shared store (IPHONE_PLAN §9, F-015, H-20261223-1). Read only until the
+/// switch (S-4): while the artifact's database is the source of truth the phone never commits, and its changes go through
+/// the inbox (TodayStore). Once the web app marks the switch (`meta/settings` › `store.switched`, H-20261223-2), `save`
+/// commits the ops Kel Engage's own rules give for a tap.
 ///
 /// One request does both jobs: `changes since 0` pages through every document the phone may read, and `changes since
 /// seq` brings the copy up to date. The copy is kept in the app's own container (widgets never read it; they get small
@@ -30,6 +31,10 @@ final class StoreCopy {
     /// Goes up with every change to `docs`, so a screen works its lists out again only when something changed.
     private(set) var revision = 0
 
+    /// A save is on its way (the buttons wait for it).
+    private(set) var isSaving = false
+    /// POST /api/store/commit. Nil in previews and read-only tests.
+    @ObservationIgnored var commit: ((_ cid: String, _ schema: Int, _ ops: [JSONValue]) async throws -> StoreCommitReply)?
     @ObservationIgnored private let changes: (Int) async throws -> StoreChanges
     @ObservationIgnored private let isOn: () -> Bool
     @ObservationIgnored private let file: URL?
@@ -128,9 +133,127 @@ final class StoreCopy {
             lists[doc.collection, default: []].append((doc.id, .object(object)))
         }
         var state: [String: JSONValue] = ["meta": meta]
-        for name in ["groups", "projects", "tasks", "waiting", "docs", "changes", "log"] { state[name] = .array([]) }
+        for name in ["groups", "projects", "tasks", "waiting", "docs", "changes", "log", "entries", "plan", "recipes", "mind",
+                     "briefings", "dismissed", "history", "days"] { state[name] = .array([]) }
         for (name, items) in lists { state[name] = .array(items.sorted { $0.0 < $1.0 }.map(\.1)) }
         return state
+    }
+
+    // MARK: - Saving (S-4)
+
+    /// What a tap asks for. The rules decide the ops; the phone never builds one itself.
+    enum Save: Equatable {
+        case checkOff(String), received(String), nudged(String), snooze(String, days: Int)
+        /// The day's first finished play of a Mind game (game id, score); later plays are practice and save nothing.
+        case mindScore(String, score: Int)
+
+        var kind: String {
+            switch self {
+            case .checkOff: "check_off"
+            case .received: "received"
+            case .nudged: "nudged"
+            case .snooze: "snooze"
+            case .mindScore: "mind_score"
+            }
+        }
+        var id: String {
+            switch self {
+            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _): id
+            }
+        }
+    }
+
+    enum SaveError: LocalizedError, Equatable {
+        case notSwitched, readOnly, notLoaded
+        var errorDescription: String? {
+            switch self {
+            case .notSwitched: "Saving from the iPhone starts when Kel Engage switches to the shared store. Until then, change this in Kel Engage."
+            case .readOnly: "Kel Engage is read only right now."
+            case .notLoaded: "Kel Engage's lists haven't loaded yet."
+            }
+        }
+    }
+
+    /// The rules' answer for a save (derive-actions.js › KEPhone.save).
+    struct SavePlan: Decodable {
+        let ops: [JSONValue]
+        let switched: Bool
+        let schema: Int
+        let note: String
+    }
+
+    /// True once the web app has marked the switch: the store is the source of truth and the phone may save.
+    var isSwitched: Bool {
+        if case .string(let at)? = docs["meta/settings"]?.data?.object?["store"]?.object?["switched"] { return !at.isEmpty }
+        return false
+    }
+
+    /// Saves one tap straight to the store: catches up, asks the rules for the ops on the fresh copy, adds each
+    /// document's version, and commits them all or none. If something changed elsewhere first (409), it reads again and
+    /// tries once more: every save here is a tap whose intent still holds on the newer copy (never text Kel typed).
+    /// Returns the rules' note ("Next: …"), or nil when there was nothing to change. Never saves offline.
+    @discardableResult
+    func save(_ request: Save, today: String = ISO8601.localDay(), now: Date = .now) async throws -> String? {
+        guard let commit else { throw SaveError.notSwitched }
+        isSaving = true
+        defer { isSaving = false }
+        await refresh()
+        if let problem, !isComplete { throw CompanionAPI.APIError.temporary(problem) }
+        for attempt in 0..<2 {
+            guard isComplete else { throw SaveError.notLoaded }
+            guard isSwitched else { throw SaveError.notSwitched }
+            let plan = try plan(request, today: today, now: now)
+            guard !plan.ops.isEmpty else { return nil }
+            let ops = withVersions(plan.ops)
+            do {
+                _ = try await commit(Self.newCID(), plan.schema, ops)
+                await refresh()
+                return plan.note
+            } catch CompanionAPI.StoreError.conflict where attempt == 0 {
+                await refresh()
+            } catch CompanionAPI.StoreError.reload {
+                forget()
+                await refresh()
+                throw CompanionAPI.StoreError.reload
+            } catch CompanionAPI.StoreError.notAllowed {
+                handle(CompanionAPI.StoreError.notAllowed)
+                throw CompanionAPI.StoreError.notAllowed
+            }
+        }
+        throw CompanionAPI.StoreError.conflict
+    }
+
+    func plan(_ request: Save, today: String, now: Date) throws -> SavePlan {
+        var arg: [String: JSONValue] = ["kind": .string(request.kind), "id": .string(request.id),
+                                        "now": .string(Self.isoTime(now)), "log_id": .string(Self.newID("l"))]
+        if case .snooze(_, let days) = request { arg["days"] = .number(Double(days)) }
+        if case .mindScore(_, let score) = request { arg["days"] = .number(Double(score)) }
+        let json = String(decoding: try JSONEncoder().encode(arg), as: UTF8.self)
+        let plan = try Rules.shared.derive("save", state: state(), revision: revision, today: today, arg: json, as: SavePlan.self)
+        if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }
+        return plan
+    }
+
+    /// Each op carries the version the phone read (the store refuses a stale one); a new document carries none.
+    func withVersions(_ ops: [JSONValue]) -> [JSONValue] {
+        ops.map { op in
+            guard var o = op.object, case .string(let path)? = o["path"], let version = docs[path]?.version else { return op }
+            o["if_version"] = .number(Double(version))
+            return .object(o)
+        }
+    }
+
+    static func newCID() -> String { "ios-" + UUID().uuidString }
+    /// Ids as the web app makes them (prefix, time in base 36, a few random letters), marked as the iPhone's.
+    static func newID(_ prefix: String) -> String {
+        let time = String(Int(Date.now.timeIntervalSince1970 * 1000), radix: 36)
+        let random = String(UUID().uuidString.lowercased().filter(\.isLetter).prefix(5))
+        return "\(prefix)-i\(time)\(random)"
+    }
+    static func isoTime(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
     }
 
     /// For previews: empty, never asks.

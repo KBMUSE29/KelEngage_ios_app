@@ -1,3 +1,10 @@
-Projects and Waiting On (new, read only): Today has Projects and Waiting On rows next to Snapshot. Projects lists each group's projects with the next action, steps left and progress, with Active, Quiet, Parked and Done filters and search. Tap a project for its page: its plan step by step (Next, Queued, Waiting, Done), with a switch to hide done steps and the time left. Waiting On splits items into Follow Up Soon and Later, with the person, task, project, when you asked and overdue follow-ups marked. In Snapshot, the Waiting row and each project card open these screens too.
+New in build 7, all read from Kel Engage's shared store (allow this iPhone in Kel Engage › Settings › App, Full data):
+- Today has Actions, Body and Mind sections.
+- Briefing: the latest briefing, grouped as in the web app, with earlier ones.
+- Logger: a day against your targets, food by Morning, Midday and Evening, exercise and weigh-ins; step back through earlier days.
+- Trends: weight against your goal and calories against your target, 30 or 90 days.
+- Training: this week's plan and what's done.
+- Recipes: sort, tags, search, and a recipe scaled.
+- Mind: play the three memory games here and see your progress.
 
-Still there from build 5: Snapshot and To-dos. Everything comes from Kel Engage's shared store and matches the web app; the iPhone must be allowed in Kel Engage › Settings › App (Full data). Pull down to refresh. Changes still go through Kel Engage in Claude for now.
+Saving from the iPhone (check off with a swipe; Received, Nudged and Snooze on Waiting; a Mind score) turns on by itself once Kel Engage switches to the shared store. Until then the lists are read only and the footer says so. Meals, weigh-ins and training still log from Today as before.

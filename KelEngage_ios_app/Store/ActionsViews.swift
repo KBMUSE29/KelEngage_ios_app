@@ -30,7 +30,7 @@ final class DerivedModel<T: Decodable> {
 }
 
 /// Snapshot (IPHONE_PLAN §10, order 1), read only: Next Action, the to-dos, and each group's next actions or projects,
-/// as the web app's Snapshot shows them. Changes are still made in the web app (or Today's Add To-do) until S-4.
+/// as the web app's Snapshot shows them. After the switch (S-4) a swipe checks off; before it, changes are made in the web app.
 struct SnapshotView: View {
     @Environment(StoreCopy.self) private var copy
     @State private var model = DerivedModel<ActionsLists>("actions")
@@ -226,6 +226,7 @@ struct StoreGate<T: Decodable, Content: View>: View {
         .refreshable { await copy.refresh() }
         .task { await copy.refresh() }
         .onChange(of: copy.revision, initial: true) { model.update(copy: copy) }
+        .storeSaving()
     }
 }
 
@@ -259,6 +260,7 @@ struct ActionRow: View {
             }
             ActionMeta(item: item)
         }
+        .checkOffSwipe(item.id)
     }
 }
 
@@ -293,12 +295,20 @@ struct ReadOnlyBanner: View {
 
 struct StoreFooter: View {
     @Environment(StoreCopy.self) private var copy
+    /// False on screens with nothing to swipe (Body, Mind, Briefing): they only say when the copy was updated.
+    var saves = true
 
     var body: some View {
         Section {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Read only on iPhone for now: make changes in Kel Engage on claude.ai, or add a to-do from Today.")
+                if !saves {
+                    EmptyView()
+                } else if copy.isSwitched {
+                    Text("Swipe right to check off. Waiting items: swipe for Received, Nudged and Snooze.")
+                } else {
+                    Text("Read only on iPhone for now: make changes in Kel Engage on claude.ai, or add a to-do from Today.")
+                }
                 if let at = copy.updatedAt { Text("Updated \(at, format: .relative(presentation: .named)).") }
                 if let problem = copy.problem { Text(problem).foregroundStyle(.orange) }
             }

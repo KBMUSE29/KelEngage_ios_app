@@ -6,11 +6,19 @@ enum AppServices {
     static let uploadStore = UploadStore()
     static let routeStore = RouteStore()
     static let todayStore = TodayStore { uploadStore.companion }
-    /// The shared store, read only until S-4 (IPHONE_PLAN §9.7). Only a paired device token can open it.
-    static let storeCopy = StoreCopy(isOn: { uploadStore.usesDeviceToken && uploadStore.companion != nil }) { since in
-        guard let api = uploadStore.companion else { throw CompanionAPI.StoreError.notAllowed }
-        return try await api.storeChanges(since: since)
-    }
+    /// The shared store (IPHONE_PLAN §9.7): read, and saved to after the switch (S-4). Only a paired device token can open it.
+    static let storeCopy: StoreCopy = {
+        let copy = StoreCopy(isOn: { uploadStore.usesDeviceToken && uploadStore.companion != nil }) { since in
+            guard let api = uploadStore.companion else { throw CompanionAPI.StoreError.notAllowed }
+            return try await api.storeChanges(since: since)
+        }
+        // Used only once the web app marks the switch (S-4); StoreCopy.save checks.
+        copy.commit = { cid, schema, ops in
+            guard let api = uploadStore.companion, uploadStore.usesDeviceToken else { throw CompanionAPI.StoreError.notAllowed }
+            return try await api.storeCommit(cid: cid, schema: schema, ops: ops)
+        }
+        return copy
+    }()
     #if os(iOS)
     static let calendarStore = AppleCalendarStore()
     static let notifications = NotificationScheduler()

@@ -51,10 +51,20 @@ struct TodayView: View {
                     .foregroundStyle(.secondary)
             }
             if uploadStore.usesDeviceToken {
-                Section {
+                Section("Actions") {
                     NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
+                    NavigationLink { BriefingView() } label: { Label("Briefing", systemImage: "newspaper") }
                     NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
                     NavigationLink { WaitingView() } label: { Label("Waiting On", systemImage: "hourglass") }
+                }
+                Section("Body") {
+                    NavigationLink { DayLogView() } label: { Label("Logger", systemImage: "fork.knife.circle") }
+                    NavigationLink { TrendsView() } label: { Label("Trends", systemImage: "chart.xyaxis.line") }
+                    NavigationLink { TrainingView() } label: { Label("Training", systemImage: "figure.strengthtraining.traditional") }
+                    NavigationLink { RecipesView() } label: { Label("Recipes", systemImage: "book") }
+                }
+                Section("Mind") {
+                    NavigationLink { MindView() } label: { Label("Memory Games", systemImage: "brain.head.profile") }
                 }
             }
             Section { CaloriesCard(calories: store.calories()) }
