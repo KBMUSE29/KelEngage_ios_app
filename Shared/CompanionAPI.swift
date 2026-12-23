@@ -71,10 +71,12 @@ struct CompanionAPI {
     // MARK: - Transport
 
     func send(
-        _ path: String, method: String, json: [String: Any]? = nil, authorized: Bool = true,
+        _ path: String, method: String, query: [URLQueryItem] = [], json: [String: Any]? = nil, authorized: Bool = true,
         special: (Int, String) throws -> Void = { _, _ in }
     ) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: 20)
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let json {

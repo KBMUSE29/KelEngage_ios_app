@@ -1,5 +1,3 @@
-Soul tab: shows this week's lesson, today's practice, the prompt, practice and journal days and your Working on list, or why nothing has arrived yet. Pull down to check again. Write and Talk it through open Kel Engage in Claude.
+Snapshot and To-dos (new, read only): Today has a Snapshot row. It shows this week's focus, Waiting, Next Action and your groups, by Projects or Tasks. All to-dos opens To-dos, with search, a soonest-due-first switch, and repeating to-dos hidden until their day. Lists come straight from Kel Engage's shared store and match the web app.
 
-Soul widget: shows the same once the card has arrived. If it still says to open Kel Engage, open Kel Engage in Claude, then look at Settings › Work page: it now says whether the Soul widget card was sent, or why it was refused.
-
-Wording: Settings and the watch now point to the work page's Devices › Pair a device (it was "Pair a watch").
+To see them: in Kel Engage on claude.ai, Settings › App, allow this iPhone (Full data). Until then the Snapshot says "Not allowed yet". Pull down to refresh. Changes still go through Kel Engage in Claude for now.

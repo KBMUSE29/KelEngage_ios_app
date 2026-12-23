@@ -35,7 +35,8 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   registered. After adding a device, make new profiles: move the `com.lucidape.kelengage*` ones out of
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, build, and check
   `embedded.mobileprovision` › ProvisionedDevices. "No Accounts" means Kel has to sign in again in Xcode › Settings.
-- **TestFlight** (first build, 1.0 (1), uploaded 2026-12-22): raise `CURRENT_PROJECT_VERSION` for all targets, then
+- **TestFlight** (first build, 1.0 (1), uploaded 2026-12-22) comes from this Mac, not Xcode Cloud (Kel, 2026-12-23: it can't
+  read the private rules; `ci_scripts/ci_post_clone.sh` stops its builds). Run `scripts/rules-bundle.sh` first, then raise `CURRENT_PROJECT_VERSION` for all targets, then
   `xcodebuild … -configuration Release -destination 'generic/platform=iOS' -archivePath <a> -allowProvisioningUpdates archive`
   and `xcodebuild -exportArchive -archivePath <a> -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates`
   (plist: method `app-store-connect`, destination `upload`, teamID G2AZVQUD29). Ask Kel before uploading.

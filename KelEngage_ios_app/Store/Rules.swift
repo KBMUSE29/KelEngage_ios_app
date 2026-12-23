@@ -1,0 +1,116 @@
+import Foundation
+import JavaScriptCore
+
+/// Kel Engage's own rules (KBMUSE29/KelEngage `src/rules`, window.NA) running in JavaScriptCore, so the phone works out
+/// its lists exactly as the web app does (IPHONE_PLAN §9.4). One context, made once, on the main actor. The rules are
+/// pure functions: no page, no network, no storage. Both files ship inside the app and are never downloaded.
+///
+/// `engage-rules.js` is made from the KelEngage repo by `scripts/rules-bundle.sh` (never committed: that repo is
+/// private). Without it the screens say so.
+final class Rules {
+    static let shared = Rules()
+
+    private var context: JSContext?
+    private(set) var loadError: String?
+    private var stateRevision: Int?
+
+    var isAvailable: Bool { context != nil }
+
+    private init() {
+        guard let rulesURL = Bundle.main.url(forResource: "engage-rules", withExtension: "js"),
+              let deriveURL = Bundle.main.url(forResource: "derive-actions", withExtension: "js"),
+              let rules = try? String(contentsOf: rulesURL, encoding: .utf8),
+              let derive = try? String(contentsOf: deriveURL, encoding: .utf8) else {
+            loadError = "This build doesn't include Kel Engage's rules."
+            return
+        }
+        guard let ctx = JSContext() else { loadError = "JavaScriptCore isn't available."; return }
+        var thrown: String?
+        ctx.exceptionHandler = { _, value in thrown = value?.toString() }
+        ctx.evaluateScript(rules, withSourceURL: rulesURL)
+        ctx.evaluateScript(derive, withSourceURL: deriveURL)
+        if let thrown { loadError = "The rules didn't load: \(thrown)"; return }
+        context = ctx
+        info = Bundle.main.url(forResource: "engage-rules", withExtension: "json")
+            .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Info.self, from: $0) }
+    }
+
+    /// engage-rules.json: which commit of the rules this build carries.
+    struct Info: Decodable { let commit: String; let schema_version: Int }
+    private(set) var info: Info?
+
+    /// Calls `NA.<fn>` or `KH.<fn>` with JSON arguments and returns its result as JSON text ("null" for nothing).
+    /// For the tests that replay engage-rules-vectors.json.
+    func call(lib: String, fn: String, argsJSON: String) throws -> String {
+        guard let ctx = context else { throw RulesError(message: loadError ?? "No rules.") }
+        var thrown: String?
+        ctx.exceptionHandler = { _, value in thrown = value?.toString() }
+        ctx.setObject(argsJSON, forKeyedSubscript: "__args" as NSString)
+        let out = ctx.evaluateScript("(function(){var r=(\(lib == "KH" ? "KH" : "NA"))[\"\(fn)\"].apply(null,JSON.parse(__args));return r===undefined?'null':JSON.stringify(r)})()")
+        if let thrown { throw RulesError(message: thrown) }
+        stateRevision = nil
+        return out?.toString() ?? "null"
+    }
+
+    /// Calls `KEPhone.<name>(S, today)` on the state of `revision` and decodes what it returns. The state is handed
+    /// over as JSON text and parsed once per revision, so nothing is bridged value by value.
+    func derive<T: Decodable>(_ name: String, state: @autoclosure () -> [String: JSONValue], revision: Int,
+                              today: String, as type: T.Type) throws -> T {
+        guard let ctx = context else { throw RulesError(message: loadError ?? "No rules.") }
+        var thrown: String?
+        ctx.exceptionHandler = { _, value in thrown = value?.toString() }
+        if stateRevision != revision {
+            let json = String(decoding: try JSONEncoder().encode(state()), as: UTF8.self)
+            ctx.setObject(json, forKeyedSubscript: "__state" as NSString)
+            ctx.evaluateScript("var S = JSON.parse(__state); __state = null;")
+            if let thrown { throw RulesError(message: thrown) }
+            stateRevision = revision
+        }
+        ctx.setObject(today, forKeyedSubscript: "__today" as NSString)
+        let out = ctx.evaluateScript("JSON.stringify(KEPhone.\(name)(S, __today))")
+        if let thrown { stateRevision = nil; throw RulesError(message: thrown) }
+        guard let text = out?.toString(), text != "undefined" else { throw RulesError(message: "\(name) returned nothing.") }
+        return try JSONDecoder().decode(T.self, from: Data(text.utf8))
+    }
+
+    struct RulesError: LocalizedError {
+        let message: String
+        var errorDescription: String? { "Kel Engage's rules stopped: \(message)" }
+    }
+}
+
+/// What `KEPhone.actions` returns (derive-actions.js).
+struct ActionsLists: Decodable, Equatable {
+    struct Item: Decodable, Equatable, Identifiable, Hashable {
+        let id: String
+        let title: String
+        let due: String?
+        let minutes: Double?
+        let places: [String]
+        let `repeat`: String?
+        let project: String?
+        let hidden_until: String?
+    }
+    struct Todos: Decodable, Equatable { let top: [Item]; let total: Int }
+    struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let total: Int; let items: [Item] }
+    struct Project: Decodable, Equatable, Identifiable { let id: String; let name: String; let open: Int; let waiting: Bool; let week: Bool; let steps: [Item] }
+    struct ProjectGroup: Decodable, Equatable, Identifiable { let id: String; let name: String; let projects: [Project] }
+
+    let schema: Int
+    let read_only: Bool
+    let focus: String
+    let waiting: Int
+    let follow_ups: Int
+    let next_five: [Item]
+    let todos: Todos
+    let past_due: Int
+    let due_today: Int
+    let done_today: Int
+    let groups: [Group]
+    let projects: [ProjectGroup]
+    let all_todos: [Item]
+    /// The same to-dos' ids with a due day first, soonest on top (NA.dueFirst).
+    let due_first: [String]
+    let later: [Item]
+    let todos_time: String
+}

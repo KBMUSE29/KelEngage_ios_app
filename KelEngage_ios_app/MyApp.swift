@@ -6,6 +6,11 @@ enum AppServices {
     static let uploadStore = UploadStore()
     static let routeStore = RouteStore()
     static let todayStore = TodayStore { uploadStore.companion }
+    /// The shared store, read only until S-4 (IPHONE_PLAN §9.7). Only a paired device token can open it.
+    static let storeCopy = StoreCopy(isOn: { uploadStore.usesDeviceToken && uploadStore.companion != nil }) { since in
+        guard let api = uploadStore.companion else { throw CompanionAPI.StoreError.notAllowed }
+        return try await api.storeChanges(since: since)
+    }
     #if os(iOS)
     static let calendarStore = AppleCalendarStore()
     static let notifications = NotificationScheduler()
@@ -60,6 +65,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 .environment(AppServices.uploadStore)
                 .environment(AppServices.routeStore)
                 .environment(AppServices.todayStore)
+                .environment(AppServices.storeCopy)
                 #if os(iOS)
                 .environment(AppServices.calendarStore)
                 .environment(AppServices.notifications)
