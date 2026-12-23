@@ -39,7 +39,7 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   Dynamic Island: distance left, time, next turn, Off route).
 - `../KelEngageWidgets/` — widget extension (`KelEngageWidgetsExtension`, iPhone only): the Soul widget (small, medium,
   Lock Screen) and the run Live Activity. `../PhoneShared/` compiles into both the app and this extension.
-- `../TestFlight/WhatToTest.en-US.txt` — the note TestFlight shows; Xcode Cloud uploads it with each build.
+- `../TestFlight/WhatToTest.en-US.txt` — the note TestFlight shows; paste it into App Store Connect with each Mac upload.
 - `../Shared/` — the Companion's models and client, used by the iPhone and watch apps (watchOS 10 APIs only).
 - `../KelEngageTests/` — iPhone unit tests (scheme `KelEngage_ios_app`, any iPhone simulator).
 - `Routes/` — route planner and run guide (F-014 Phase 1, all on the phone, nothing to the Companion or Health):
@@ -105,14 +105,13 @@ Pairing needs the Companion's device-token routes (KelEngage branch `feature/dev
 
 # Xcode Cloud (D-9, F-010)
 
-Builds can come from Xcode Cloud instead of this Mac. The workflow lives in App Store Connect, not in this repo, so Kel sets
-it up once in Xcode: **Integrate › Create Workflow…**, product **Kel Engage**, and allow Xcode Cloud to read
-KBMUSE29/KelEngage_ios_app on GitHub when asked. Then edit the workflow:
-- Start condition: **Branch Changes** on `main`.
-- Actions: **Test** (scheme `KelEngage_ios_app`, any iPhone simulator), **Test** (scheme `KelEngageWatch Watch App`, any
-  watch simulator), **Archive** (scheme `KelEngage_ios_app`, iOS, **TestFlight (Internal Testing Only)**).
-- Post-action: **TestFlight Internal Testing**, Kel's internal group.
-Xcode Cloud can't make `Store/Rules/` yet (the rules come from the private KelEngage repo), so its builds would show
-"This build doesn't include Kel Engage's rules" on Snapshot; until that is settled, build TestFlight from the Mac.
-Xcode Cloud numbers the builds itself and reads `TestFlight/WhatToTest.en-US.txt`. Until it is set up, archive and upload
-from the Mac as described in CLAUDE.md.
+**Not used for now (Kel, 2026-12-23): TestFlight builds come from the Mac.** The rules (`Store/Rules/`) come from the
+private KelEngage repo, which Xcode Cloud can't read, so its builds would ship Snapshot and To-dos that can't work.
+`ci_scripts/ci_post_clone.sh` stops any Xcode Cloud build with that reason, so a workflow that exists can't upload one.
+
+To build for TestFlight on the Mac: `scripts/rules-bundle.sh`, raise `CURRENT_PROJECT_VERSION` for all targets, update
+`TestFlight/WhatToTest.en-US.txt`, then archive and upload as described in CLAUDE.md (ask Kel before uploading).
+
+If Xcode Cloud comes back later: a read-only deploy key for KelEngage as a workflow secret, and a `ci_post_clone.sh`
+that clones KelEngage with it and runs `scripts/rules-bundle.sh`. The workflow lives in App Store Connect (Xcode ›
+Integrate › Manage Workflows).
