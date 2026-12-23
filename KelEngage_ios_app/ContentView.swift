@@ -161,6 +161,7 @@ enum RunFormat {
         .environment(UploadStore())
         .environment(RouteStore())
         .environment(TodayStore(snapshot: nil))
+        .environment(StoreCopy.preview)
         #if os(iOS)
         .environment(AppleCalendarStore())
         .environment(NotificationScheduler())

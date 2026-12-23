@@ -13,6 +13,18 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   - `TodayView.swift`, `LogSheets.swift` — calories, today's training, to-dos, meal in words, recent meals, weigh-in.
   - `ScanFoodView.swift`, `Food.swift` — the built-in scanner (EAN-13, EAN-8, UPC-A, UPC-E) or typed digits →
     `GET /api/food/<digits>` → servings → Log (`scanned_food`, saved without a Confirm, D-7).
+- `Store/` — the shared store, read only until S-4 (KelEngage IPHONE_PLAN §9, F-015, F-017; H-20261223-1):
+  - `StoreCopy.swift` — the phone's copy of Kel's documents: `GET /api/store/changes?since=` from 0 pages through all of
+    them, then from `seq` it catches up (one small request when nothing changed). Kept in Application Support, readable
+    after the first unlock, out of iCloud backup; deleted at once on 401/403 (Full data off or the phone revoked); read
+    again from 0 on 409 `reload`. Only a paired device token asks; Soul is left to its own card channel.
+  - `Rules.swift`, `derive-actions.js` — Engage web's rules (`engage-rules.js`) in JavaScriptCore, so the lists match the
+    web app's. One context, made once; the state goes in as JSON text once per change. Never in widgets.
+  - `ActionsViews.swift` — Snapshot (Projects or Tasks, Next Action, focus, Waiting count) and To-dos (search, soonest
+    due first, repeating ones hidden until due), opened from Today. No saves: changes still go through the inbox.
+  - `Rules/` — **not committed** (KelEngage is private): `scripts/rules-bundle.sh` makes it from
+    `~/Documents/repos/KelEngage` (`node tools/ios-rules.js`). Run it before building; without it the screens say the
+    rules are missing. The tests replay `engage-rules-vectors.json`, Engage web's made-up calls, in JavaScriptCore.
 - `Apple/` — Apple Calendar, Reminders and notifications (F-008, F-013), each off until turned on in Settings:
   - `AppSync.swift` — runs it all when the app opens, when Calendar or Reminders change, and in the background
     (`com.lucidape.kelengage.refresh`).
@@ -63,6 +75,13 @@ already on), select the iPhone and Run. With a free Apple ID the install expires
 
 In the app: Settings tab → Companion URL and key → Upload on a run, or Sync New for all.
 
+Before building: `scripts/rules-bundle.sh` (the rules for Snapshot and To-dos, from the private KelEngage repo).
+
+Testing against a Companion on this Mac with made-up data: in `KelEngage/companion`, `npx wrangler dev --port 8799
+--var COMPANION_KEY:<made-up> --var STORE_KEY:<made-up>`; pair from a code (`POST /api/pair`), allow the device
+(`PATCH /api/store/devices/<id> {full: true}` with the store key) and write made-up documents with `POST
+/api/store/commit`. Debug builds accept `http://127.0.0.1:8799` as the Companion URL; Release builds take https only.
+
 # Kel Engage Watch (target `KelEngageWatch Watch App`)
 
 Standalone watchOS app (deployment target **watchOS 10.0**, for a Series 5) built from
@@ -93,5 +112,7 @@ KBMUSE29/KelEngage_ios_app on GitHub when asked. Then edit the workflow:
 - Actions: **Test** (scheme `KelEngage_ios_app`, any iPhone simulator), **Test** (scheme `KelEngageWatch Watch App`, any
   watch simulator), **Archive** (scheme `KelEngage_ios_app`, iOS, **TestFlight (Internal Testing Only)**).
 - Post-action: **TestFlight Internal Testing**, Kel's internal group.
+Xcode Cloud can't make `Store/Rules/` yet (the rules come from the private KelEngage repo), so its builds would show
+"This build doesn't include Kel Engage's rules" on Snapshot; until that is settled, build TestFlight from the Mac.
 Xcode Cloud numbers the builds itself and reads `TestFlight/WhatToTest.en-US.txt`. Until it is set up, archive and upload
 from the Mac as described in CLAUDE.md.

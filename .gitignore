@@ -3,3 +3,5 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
+# Built from the private KelEngage repo by scripts/rules-bundle.sh
+KelEngage_ios_app/Store/Rules/

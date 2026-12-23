@@ -50,6 +50,11 @@ struct TodayView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if uploadStore.usesDeviceToken {
+                Section {
+                    NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
+                }
+            }
             Section { CaloriesCard(calories: store.calories()) }
             logSection
             trainingSection
@@ -231,6 +236,7 @@ struct FreshnessFooter: View {
         ], groups: [], waiting: [], health: health)
     let food = ScannedFood(barcode: "0123456789012", name: "Greek yogurt", quantity: "170 g", servings: 1, calories: 100, protein: 17, carbs: 6, fat: 0, date: ISO8601.localDay())
     TodayView(openSettings: {})
+        .environment(StoreCopy.preview)
         .environment(TodayStore(snapshot: snapshot, queue: [.init(cid: "a", change: .scannedFood(food), created: .now, nextTry: .now, serverID: "w1")]))
         .environment(UploadStore())
 }

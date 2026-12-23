@@ -55,7 +55,12 @@ final class UploadStore {
         var text = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text), url.scheme == "https", url.host() != nil else { return nil }
+        guard let url = URL(string: text), url.host() != nil else { return nil }
+        #if DEBUG
+        // A Companion running on this Mac (wrangler dev) for tests with made-up data; never in a TestFlight build.
+        if url.scheme == "http", ["127.0.0.1", "localhost"].contains(url.host()) { return url }
+        #endif
+        guard url.scheme == "https" else { return nil }
         return url
     }
 

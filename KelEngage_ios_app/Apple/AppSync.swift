@@ -46,6 +46,7 @@ final class AppSync {
     func run(refreshingLists: Bool = true) async {
         if refreshingLists {
             await today.refresh()
+            await AppServices.storeCopy.refresh()
             WatchLink.shared.send(snapshot: today.snapshot, inbox: today.inbox, host: upload.companion?.baseURL.host())
         }
         await syncApple()
