@@ -53,6 +53,8 @@ struct TodayView: View {
             if uploadStore.usesDeviceToken {
                 Section {
                     NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
+                    NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
+                    NavigationLink { WaitingView() } label: { Label("Waiting On", systemImage: "hourglass") }
                 }
             }
             Section { CaloriesCard(calories: store.calories()) }

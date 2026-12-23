@@ -139,6 +139,59 @@ struct RulesTests {
         #expect(!lists.read_only)
     }
 
+    private static let projectDocs: [StoreDoc] = [
+        doc("meta/settings", 1, ["schema_version": .number(2)]),
+        doc("groups/g1", 1, ["name": .string("Home"), "order": .number(1)]),
+        doc("projects/p1", 1, ["name": .string("Garage"), "group_id": .string("g1"), "status": .string("active"), "priority": .number(2)]),
+        doc("projects/p2", 1, ["name": .string("Porch"), "group_id": .string("g1"), "status": .string("active"), "priority": .number(1)]),
+        doc("projects/p3", 1, ["name": .string("Shed"), "group_id": .string("g1"), "status": .string("done"), "priority": .number(3),
+                                "closed_at": .string("2026-12-10T15:00:00Z")]),
+        doc("tasks/t1", 1, ["title": .string("Buy shelves"), "project_id": .string("p1"), "status": .string("done"), "order": .number(1),
+                             "done_at": .string("2026-12-21T15:00:00Z")]),
+        doc("tasks/t2", 1, ["title": .string("Hang shelves"), "project_id": .string("p1"), "status": .string("next"), "order": .number(2), "minutes": .number(45)]),
+        doc("tasks/t3", 1, ["title": .string("Sweep"), "project_id": .string("p1"), "status": .string("queued"), "order": .number(3)]),
+        doc("tasks/t6", 1, ["title": .string("Paint quote"), "project_id": .string("p2"), "status": .string("waiting"), "order": .number(1)]),
+        doc("tasks/t7", 1, ["title": .string("Return library books"), "status": .string("waiting"), "order": .number(1)]),
+        doc("waiting/w1", 1, ["task_id": .string("t6"), "person": .string("Sam"), "since": .string("2026-12-10"), "follow_up": .string("2026-12-20")]),
+        doc("waiting/w2", 1, ["task_id": .string("t7"), "person": .string("Alex"), "since": .string("2026-12-22"), "follow_up": .null]),
+        doc("waiting/w3", 1, ["task_id": .string("t7"), "person": .string("Old"), "since": .string("2026-12-01"), "received_at": .string("2026-12-02T10:00:00Z")]),
+    ]
+
+    private static func projectState() -> [String: JSONValue] {
+        StoreCopy.state(from: Dictionary(uniqueKeysWithValues: projectDocs.map { ($0.path, $0) }))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func projectsAreListedAsOnTheWeb() throws {
+        let lists = try Rules.shared.derive("projects", state: Self.projectState(), revision: -102, today: "2026-12-23", as: ProjectsLists.self)
+        let home = try #require(lists.groups.first)
+        #expect(home.projects.map(\.id) == ["p2", "p1", "p3"])              // by priority
+        let garage = try #require(home.projects.first { $0.id == "p1" })
+        #expect(garage.line == "Hang shelves" && garage.minutes == 45 && garage.left == 2 && garage.done == 1 && garage.total == 3)
+        let porch = try #require(home.projects.first { $0.id == "p2" })
+        #expect(porch.line == "Waiting on someone" && porch.tone == "amber")
+        let shed = try #require(home.projects.first { $0.id == "p3" })
+        #expect(shed.line == "Closed" && shed.closed != nil && shed.pct == nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aProjectPageHasItsPlan() throws {
+        let page = try #require(try Rules.shared.derive("project", state: Self.projectState(), revision: -103, today: "2026-12-23", arg: "p1",
+                                                        as: ProjectPage?.self))
+        #expect(page.group == "Home" && page.done == 1 && page.total == 3)
+        #expect(page.plan.map(\.status) == ["done", "next", "queued"])
+        #expect(page.plan.map(\.n) == [1, 2, 3])
+        #expect(page.last_done == "2026-12-21" && page.last_ago == 2)
+        let missing = try Rules.shared.derive("project", state: Self.projectState(), revision: -103, today: "2026-12-23", arg: "nope", as: ProjectPage?.self)
+        #expect(missing == nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func waitingIsSoonestFollowUpFirst() throws {
+        let lists = try Rules.shared.derive("waiting", state: Self.projectState(), revision: -104, today: "2026-12-23", as: WaitingLists.self)
+        #expect(lists.soon.map(\.person) == ["Sam"])                       // received ones are gone
+        #expect(lists.soon.first?.overdue == true && lists.soon.first?.project == "Porch" && lists.soon.first?.days == 13)
+        #expect(lists.later.map(\.person) == ["Alex"])
+        #expect(lists.later.first?.project == nil && lists.later.first?.follow_up == nil)
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func aNewerSchemaIsReadOnly() throws {
         let state = StoreCopy.state(from: ["meta/settings": doc("meta/settings", 1, ["schema_version": .number(99)])])
         let lists = try Rules.shared.derive("actions", state: state, revision: -101, today: "2026-12-23", as: ActionsLists.self)

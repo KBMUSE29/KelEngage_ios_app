@@ -1,18 +1,26 @@
 import SwiftUI
 
-/// Works out the Actions lists from the store copy with Kel Engage's rules, again only when the copy or the day changes.
+/// Works out one screen's lists from the store copy with Kel Engage's rules (`KEPhone.<name>` in derive-actions.js),
+/// again only when the copy or the day changes.
 @Observable
-final class ActionsModel {
-    private(set) var lists: ActionsLists?
+final class DerivedModel<T: Decodable> {
+    private(set) var lists: T?
     private(set) var error: String?
+    @ObservationIgnored private let name: String
+    @ObservationIgnored private let arg: String?
     @ObservationIgnored private var key: (Int, String)?
+
+    init(_ name: String, arg: String? = nil) {
+        self.name = name
+        self.arg = arg
+    }
 
     func update(copy: StoreCopy, today: String = ISO8601.localDay()) {
         guard key.map({ $0 != (copy.revision, today) }) ?? true else { return }
         key = (copy.revision, today)
         guard copy.isComplete else { lists = nil; return }
         do {
-            lists = try Rules.shared.derive("actions", state: copy.state(), revision: copy.revision, today: today, as: ActionsLists.self)
+            lists = try Rules.shared.derive(name, state: copy.state(), revision: copy.revision, today: today, arg: arg, as: T.self)
             error = nil
         } catch {
             lists = nil
@@ -25,7 +33,7 @@ final class ActionsModel {
 /// as the web app's Snapshot shows them. Changes are still made in the web app (or Today's Add To-do) until S-4.
 struct SnapshotView: View {
     @Environment(StoreCopy.self) private var copy
-    @State private var model = ActionsModel()
+    @State private var model = DerivedModel<ActionsLists>("actions")
     @AppStorage("snapshotView") private var view = SnapshotMode.projects
 
     enum SnapshotMode: String, CaseIterable { case projects = "Projects", tasks = "Tasks" }
@@ -39,8 +47,10 @@ struct SnapshotView: View {
                 }
                 if lists.waiting > 0 {
                     Section {
-                        LabeledContent("Waiting") {
-                            Text("\(lists.waiting)") + (lists.follow_ups > 0 ? Text(" · \(lists.follow_ups) overdue").foregroundStyle(.orange) : Text(""))
+                        NavigationLink { WaitingView() } label: {
+                            LabeledContent("Waiting") {
+                                Text("\(lists.waiting)") + (lists.follow_ups > 0 ? Text(" · \(lists.follow_ups) overdue").foregroundStyle(.orange) : Text(""))
+                            }
                         }
                     }
                 }
@@ -87,12 +97,14 @@ struct SnapshotView: View {
             NavigationLink { TodosView() } label: {
                 LabeledContent("To-dos", value: "\(lists.todos.total)")
             }
+            NavigationLink { ProjectsView() } label: { Text("All Projects") }
         } footer: {
             if lists.past_due + lists.due_today > 0 { TodosHeader(lists: lists, short: true) }
         }
         ForEach(lists.projects) { group in
             Section(group.name) {
                 ForEach(group.projects) { project in
+                    NavigationLink { ProjectView(id: project.id, name: project.name) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(project.name).font(.headline)
@@ -114,6 +126,7 @@ struct SnapshotView: View {
                         }
                     }
                     .padding(.vertical, 2)
+                    }
                 }
             }
         }
@@ -123,7 +136,7 @@ struct SnapshotView: View {
 /// All open to-dos, in Kel's order or soonest due first, with the repeating ones that come back later.
 struct TodosView: View {
     @Environment(StoreCopy.self) private var copy
-    @State private var model = ActionsModel()
+    @State private var model = DerivedModel<ActionsLists>("actions")
     @State private var search = ""
     @State private var showLater = false
     @AppStorage("todosDueFirst") private var dueFirst = false
@@ -175,11 +188,11 @@ struct TodosView: View {
 // MARK: - Pieces
 
 /// Shows the screen once the store copy is loaded and the rules have run; otherwise says why not.
-struct StoreGate<Content: View>: View {
+struct StoreGate<T: Decodable, Content: View>: View {
     @Environment(StoreCopy.self) private var copy
     @Environment(UploadStore.self) private var uploadStore
-    let model: ActionsModel
-    @ViewBuilder let content: (ActionsLists) -> Content
+    let model: DerivedModel<T>
+    @ViewBuilder let content: (T) -> Content
 
     var body: some View {
         Group {
@@ -299,6 +312,12 @@ enum DayText {
         let p = day.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3, let date = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
         return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    /// "3 STEPS LEFT · 1 H" (the web app's capitals) as "3 steps left · 1 h".
+    static func sentence(_ text: String) -> String {
+        let lower = text.lowercased()
+        return lower.prefix(1).uppercased() + lower.dropFirst()
     }
 
     static func minutes(_ m: Double) -> String {
