@@ -52,10 +52,10 @@ final class Rules {
         return out?.toString() ?? "null"
     }
 
-    /// Calls `KEPhone.<name>(S, today)` on the state of `revision` and decodes what it returns. The state is handed
+    /// Calls `KEPhone.<name>(S, today, arg)` on the state of `revision` and decodes what it returns. The state is handed
     /// over as JSON text and parsed once per revision, so nothing is bridged value by value.
     func derive<T: Decodable>(_ name: String, state: @autoclosure () -> [String: JSONValue], revision: Int,
-                              today: String, as type: T.Type) throws -> T {
+                              today: String, arg: String? = nil, as type: T.Type) throws -> T {
         guard let ctx = context else { throw RulesError(message: loadError ?? "No rules.") }
         var thrown: String?
         ctx.exceptionHandler = { _, value in thrown = value?.toString() }
@@ -67,7 +67,8 @@ final class Rules {
             stateRevision = revision
         }
         ctx.setObject(today, forKeyedSubscript: "__today" as NSString)
-        let out = ctx.evaluateScript("JSON.stringify(KEPhone.\(name)(S, __today))")
+        ctx.setObject(arg ?? NSNull(), forKeyedSubscript: "__arg" as NSString)
+        let out = ctx.evaluateScript("JSON.stringify(KEPhone.\(name)(S, __today, __arg))")
         if let thrown { stateRevision = nil; throw RulesError(message: thrown) }
         guard let text = out?.toString(), text != "undefined" else { throw RulesError(message: "\(name) returned nothing.") }
         return try JSONDecoder().decode(T.self, from: Data(text.utf8))
@@ -113,4 +114,74 @@ struct ActionsLists: Decodable, Equatable {
     let due_first: [String]
     let later: [Item]
     let todos_time: String
+}
+
+/// What `KEPhone.projects` returns: every group's projects in priority order (the web app's Projects tab).
+struct ProjectsLists: Decodable, Equatable {
+    struct Project: Decodable, Equatable, Identifiable, Hashable {
+        let id: String
+        let name: String
+        let status: String
+        let priority: Double
+        let closed: String?
+        /// The next action, or "Closed", "Parked", "Waiting on someone", "Plan is empty".
+        let line: String
+        /// "amber" or "muted", as the web app colours the line.
+        let tone: String
+        let minutes: Double?
+        let left: Int
+        let done: Int
+        let total: Int
+        let pct: Double?
+        let quiet: Int
+    }
+    struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let projects: [Project] }
+    let schema: Int
+    let read_only: Bool
+    let groups: [Group]
+}
+
+/// What `KEPhone.project` returns: one project's header and plan.
+struct ProjectPage: Decodable, Equatable {
+    struct Step: Decodable, Equatable, Identifiable {
+        let id: String
+        let n: Int
+        let title: String
+        let status: String
+        let minutes: Double?
+        let places: String
+        let checklist: String
+        let took: String
+    }
+    let id: String
+    let name: String
+    let group: String?
+    let priority: Double
+    let status: String
+    let done: Int
+    let total: Int
+    let last_done: String?
+    let last_ago: Int?
+    let time_left: String
+    let time_done: String
+    let plan: [Step]
+}
+
+/// What `KEPhone.waiting` returns: the web app's Waiting screen.
+struct WaitingLists: Decodable, Equatable {
+    struct Row: Decodable, Equatable, Identifiable {
+        let id: String
+        let person: String
+        let task: String
+        let project: String?
+        let since: String?
+        let ago: String
+        let days: Int
+        let follow_up: String?
+        let overdue: Bool
+    }
+    let schema: Int
+    let read_only: Bool
+    let soon: [Row]
+    let later: [Row]
 }

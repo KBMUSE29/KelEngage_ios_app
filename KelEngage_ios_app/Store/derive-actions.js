@@ -31,5 +31,60 @@ var KEPhone = {
       later: NA.comingBack(S, today).map(function (t) { return slim(t); }),
       todos_time: NA.todosTimeLabel(S, today) || ''
     };
+  },
+
+  /* Projects, as the web app's Projects tab: each group with its projects in priority order, for every filter. */
+  projects: function (S, today) {
+    var NA = this.NA || globalThis.NA;
+    function line(p) {
+      var t = NA.nextActionOf(S, p.id), st = NA.projectState(S, p.id), text, tone = '';
+      if (p.status === 'done') text = 'Closed';
+      else if (p.status === 'parked') text = t ? 'Parked · next: ' + t.title : 'Parked';
+      else if (t) text = t.title;
+      else if (st.allWaiting) { text = 'Waiting on someone'; tone = 'amber'; }
+      else { text = 'Plan is empty'; tone = 'muted'; }
+      return {
+        id: p.id, name: p.name || '', status: p.status || 'active', priority: p.priority || 0, closed: p.closed_at ? NA.localDate(p.closed_at) : null,
+        line: text, tone: tone, minutes: t && p.status === 'active' && t.minutes > 0 ? t.minutes : null,
+        left: p.status === 'active' ? st.open + st.waiting : 0, done: st.done, total: st.total,
+        pct: p.status === 'active' && st.total ? NA.projectPct(S, p.id) : null, quiet: NA.quietWeeks(S, p, today) || 0
+      };
+    }
+    return { schema: NA.SCHEMA_VERSION, read_only: NA.isReadOnly(S.meta), groups: NA.groupsSorted(S).map(function (g) {
+      return { id: g.id, name: g.name || '', projects: NA.projectsIn(S, g.id).map(line) };
+    }) };
+  },
+
+  /* One project's page: the header and the Plan tab. */
+  project: function (S, today, id) {
+    var NA = this.NA || globalThis.NA;
+    var p = NA.byId(S.projects, id); if (!p) return null;
+    var g = NA.byId(S.groups, p.group_id), st = NA.projectState(S, p.id), last = NA.lastStepDone(S, p.id);
+    return {
+      id: p.id, name: p.name || '', group: g ? g.name || '' : null, priority: p.priority || 0, status: p.status || 'active',
+      done: st.done, total: st.total, last_done: last || null, last_ago: last ? NA.daysBetween(last, today) : null,
+      time_left: NA.timeLeftLabel(S, p.id) || '', time_done: NA.timeDoneLabel(S, p.id) || '',
+      plan: NA.planOf(S, p.id).map(function (t, i) {
+        return {
+          id: t.id, n: i + 1, title: t.title || '', status: t.status || 'queued',
+          minutes: t.minutes > 0 ? t.minutes : null, places: NA.fmtPlaces(t) || '', checklist: NA.checkCount(t) || '', took: NA.estTookLabel(t) || ''
+        };
+      })
+    };
+  },
+
+  /* Waiting, as the web app's Waiting screen: Follow up soon, then Later. */
+  waiting: function (S, today) {
+    var NA = this.NA || globalThis.NA;
+    var v = NA.waitingView(S, today);
+    function row(r) {
+      var w = r.waiting, since = w.since || '';
+      return {
+        id: w.id, person: w.person || '', task: r.task.title || '', project: r.project ? r.project.name || '' : null,
+        since: since ? since.slice(0, 10) : null, ago: since ? NA.fmtAgo(since, today) || '' : '',
+        days: since ? NA.daysBetween(since.slice(0, 10), today) : 0, follow_up: w.follow_up || null, overdue: !!r.overdue
+      };
+    }
+    return { schema: NA.SCHEMA_VERSION, read_only: NA.isReadOnly(S.meta), soon: v.soon.map(row), later: v.later.map(row) };
   }
 };
