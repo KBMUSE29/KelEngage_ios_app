@@ -185,11 +185,13 @@ final class TodayStore {
         var left: Double? { target.map { $0 - total } }
     }
 
-    func calories(today: String = ISO8601.localDay()) -> Calories {
+    /// `live`: today's calories from the shared store (eaten, target), which is current without Kel Engage open.
+    func calories(today: String = ISO8601.localDay(), live: StoreToday.Calories? = nil) -> Calories {
         let health = snapshot?.health, current = health?.today == today
         let mine = Set(queue.compactMap(\.serverID))
         var onTheWay = queue.reduce(0.0) { if case .scannedFood(let food) = $1.change, food.date == today { $0 + food.calories } else { $0 } }
         onTheWay += inbox.filter { $0.kind == "scanned_food" && $0.date == today && !mine.contains($0.id) }.reduce(0) { $0 + ($1.calories ?? 0) }
+        if let live { return Calories(logged: live.eaten, onTheWay: onTheWay, target: live.target, isFromEarlierDay: false) }
         return Calories(logged: current ? health?.calories?.eaten ?? 0 : 0, onTheWay: onTheWay, target: health?.calories?.target, isFromEarlierDay: !current)
     }
 
@@ -223,4 +225,12 @@ final class TodayStore {
     private func saveQueue() {
         if persists { Files.write(queue, to: Self.queueFile) }
     }
+}
+
+/// Today's screen from the shared store (derive-body.js › KEPhone.today), used once this iPhone may read it.
+struct StoreToday: Decodable {
+    struct Calories: Decodable, Equatable { let eaten: Double; let target: Double? }
+    let todos: [Snapshot.TodoItem]
+    let calories: Calories
+    let plan: [Snapshot.Health.PlanItem]
 }

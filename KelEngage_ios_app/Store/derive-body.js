@@ -49,6 +49,22 @@
     };
   };
 
+  /* Today's own screen, from the store instead of the snapshot Kel Engage sends while open: the to-dos (as the work
+   * snapshot lists them), calories against the target (as Logger counts them) and today's training. */
+  KEPhone.today = function (S, today) {
+    var d = KEPhone.day(S, today, today), w = KEPhone.training(S, today), cal = d.progress ? d.progress[0] : null;
+    var eaten = d.food.reduce(function (n, p) { return n + p.meals.reduce(function (m, x) { return m + x.calories; }, 0); }, 0);
+    var todayPlan = w.days.filter(function (x) { return x.is_today; })[0];
+    return {
+      todos: NA().openTodos(S, today).map(function (t) {
+        return { id: t.id, title: t.title || '', minutes: typeof t.minutes === 'number' && t.minutes > 0 ? Math.round(t.minutes) : null, project: null,
+          due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null };
+      }),
+      calories: { eaten: Math.round(eaten), target: cal ? cal.target : null },
+      plan: todayPlan ? todayPlan.items.map(function (it) { return { id: it.id, activity: it.activity, detail: it.detail || null, done: it.done }; }) : []
+    };
+  };
+
   /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
   KEPhone.trends = function (S, today, arg) {
     var range = +arg === 90 ? 90 : 30, start = KH().dates.addDays(today, -(range - 1)), u = units(S);

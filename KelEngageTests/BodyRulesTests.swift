@@ -100,6 +100,15 @@ struct BodyRulesTests {
         #expect(older.title == "Evening" && !older.latest)
     }
 
+    @Test(.enabled(if: Rules.shared.isAvailable)) func todayReadsTheStoreLikeLogger() throws {
+        let t = try Rules.shared.derive("today", state: Self.state(), revision: -208, today: "2026-12-23", as: StoreToday.self)
+        #expect(t.calories.eaten == 1100 && t.calories.target == 2300)    // the run's 300 cal raise the target, as on Logger
+        #expect(t.plan.isEmpty && t.todos.isEmpty)
+        let store = TodayStore(snapshot: nil)
+        let c = store.calories(today: "2026-12-23", live: t.calories)
+        #expect(c.total == 1100 && c.left == 1200 && !c.isFromEarlierDay)
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func noPlanSaysSo() throws {
         let w = try Rules.shared.derive("training", state: Self.state(), revision: -206, today: "2026-12-23", as: TrainingWeek.self)
         #expect(!w.has_plan && w.days.isEmpty)

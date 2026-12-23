@@ -7,8 +7,11 @@ struct TodayView: View {
     /// Opens the Settings tab.
     let openSettings: () -> Void
 
+    @Environment(StoreCopy.self) private var copy
     @State private var sheet: Sheet?
     @State private var logged = 0
+    /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
+    @State private var live = DerivedModel<StoreToday>("today")
 
     enum Sheet: String, Identifiable {
         case scan, meal, weight, todo
@@ -50,6 +53,11 @@ struct TodayView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            Section { CaloriesCard(calories: store.calories(live: today?.calories)) }
+            logSection
+            trainingSection
+            todoSection
+            if !store.queue.isEmpty { onTheWaySection }
             if uploadStore.usesDeviceToken {
                 Section("Actions") {
                     NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
@@ -67,14 +75,15 @@ struct TodayView: View {
                     NavigationLink { MindView() } label: { Label("Memory Games", systemImage: "brain.head.profile") }
                 }
             }
-            Section { CaloriesCard(calories: store.calories()) }
-            logSection
-            trainingSection
-            todoSection
-            if !store.queue.isEmpty { onTheWaySection }
-            FreshnessFooter()
+            FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)
         }
-        .refreshable { await store.refresh() }
+        .refreshable {
+            async let a: Void = store.refresh()
+            async let b: Void = copy.refresh()
+            _ = await (a, b)
+        }
+        .task { if uploadStore.usesDeviceToken { await copy.refresh() } }
+        .onChange(of: copy.revision, initial: true) { live.update(copy: copy) }
     }
 
     private var logSection: some View {
@@ -94,7 +103,7 @@ struct TodayView: View {
 
     @ViewBuilder
     private var trainingSection: some View {
-        let plan = store.plan()
+        let plan = today?.plan ?? store.plan()
         if !plan.isEmpty {
             Section("Today's Training") {
                 ForEach(plan) { item in
@@ -112,7 +121,7 @@ struct TodayView: View {
 
     private var todoSection: some View {
         Section("To-Dos") {
-            ForEach(store.snapshot?.todos ?? []) { todo in
+            ForEach(today?.todos ?? store.snapshot?.todos ?? []) { todo in
                 let done = store.isCheckedOff(todo.id)
                 CheckRow(title: todo.title, detail: Self.detail(todo), isDone: done) {
                     if let cid = store.checkOffCID(todo.id) {
@@ -147,6 +156,9 @@ struct TodayView: View {
             Text("Kel Engage picks these up the next time you open it. Meals and weigh-ins wait there for you to confirm; scanned food, training and to-dos go straight in.")
         }
     }
+
+    /// The store's lists, when this iPhone may read them and they have loaded.
+    private var today: StoreToday? { uploadStore.usesDeviceToken && !copy.notAllowed ? live.lists : nil }
 
     private static func detail(_ todo: Snapshot.TodoItem) -> String? {
         let due = todo.due.flatMap { Days.date($0) }.map { "Due " + $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
@@ -221,6 +233,8 @@ struct CheckRow: View {
 /// When Kel Engage last sent its lists: it only does so while it is open.
 struct FreshnessFooter: View {
     @Environment(TodayStore.self) private var store
+    /// When Today reads the shared store: when that copy was last brought up to date.
+    var storeUpdated: Date? = nil
 
     var body: some View {
         Section {
@@ -228,7 +242,9 @@ struct FreshnessFooter: View {
             Link(destination: AppSync.webApp) { Label("Open Kel Engage", systemImage: "arrow.up.right.square") }
             #endif
         } footer: {
-            if let at = store.snapshot?.atDate {
+            if let at = storeUpdated {
+                Text("Updated \(at, format: .relative(presentation: .named)) from Kel Engage's shared store. Pull down to refresh.")
+            } else if let at = store.snapshot?.atDate {
                 Text("Lists as of \(at, format: .relative(presentation: .named)). They update when Kel Engage is open.")
             } else {
                 Text("Open Kel Engage once so its lists reach this iPhone.")
