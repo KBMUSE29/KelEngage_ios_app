@@ -3,6 +3,7 @@
 // Rules (§8): Kel signs in and taps himself. This screen never reads or stores claude.ai cookies or the session, never
 // injects script, and never loads the page hidden or in the background. The web view uses the default (persistent)
 // website data store, as Safari-style apps do; the only things kept here are load times in seconds.
+#if os(iOS)
 import SafariServices
 import SwiftUI
 import WebKit
@@ -113,3 +114,4 @@ struct SafariSheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
+#endif
