@@ -21,6 +21,9 @@ struct SettingsView: View {
                     NavigationLink { CalendarSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
                         Label("Calendar & Reminders", systemImage: "calendar")
                     }
+                    NavigationLink { EmbedTestView() } label: {
+                        Label("Embed Test (throwaway)", systemImage: "testtube.2")
+                    }
                 }
                 #endif
                 Section {
