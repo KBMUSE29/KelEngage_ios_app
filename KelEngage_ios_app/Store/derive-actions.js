@@ -115,6 +115,11 @@ var KEPhone = {
     } else {
       throw new Error('Unknown save ' + a.kind);
     }
+    // A new document carries its id (H-20261223-2): saveMindScore, for one, leaves it to the path.
+    ops = ops.map(function (o) {
+      if (o.op !== 'set' || !o.data || o.data.id) return o;
+      return { op: o.op, path: o.path, data: Object.assign({ id: o.path.split('/')[1] }, o.data) };
+    });
     return { ops: ops, switched: switched, schema: NA.SCHEMA_VERSION, note: note };
   }
 };

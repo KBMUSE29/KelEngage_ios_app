@@ -278,6 +278,28 @@ struct RulesTests {
         #expect(Self.op(commits.made[1].ops, "waiting/w2")?["data"]?.object?["follow_up"] == .string("2026-12-25"))
     }
 
+    /// Web's two-way sync keeps the later change when both sides changed a document (H-20261223-2): every op the phone
+    /// sends stamps the save's time, and a new document carries its id.
+    @Test(.enabled(if: Rules.shared.isAvailable)) func everySaveStampsItsTimeAndNewDocumentsCarryTheirID() async throws {
+        let now = Date(timeIntervalSince1970: 1_798_070_000)
+        let stamp = JSONValue.string(StoreCopy.isoTime(now))
+        let saves: [StoreCopy.Save] = [.checkOff("t2"), .checkOff("t7"), .received("w1"), .nudged("w1"), .snooze("w2", days: 2), .mindScore("numbers", score: 6)]
+        for save in saves {
+            let (copy, commits) = await Self.savingCopy(switched: true)
+            _ = try await copy.save(save, today: "2026-12-23", now: now)
+            let ops = try #require(commits.made.first?.ops, "\(save) made no ops")
+            for op in ops.compactMap(\.object) {
+                let data = try #require(op["data"]?.object)
+                guard case .string(let path)? = op["path"] else { Issue.record("no path"); continue }
+                let field = path.hasPrefix("entries/") ? "modifiedAt" : "updated"
+                #expect(data[field] == stamp, "\(save): \(path) has no fresh \(field)")
+                if op["op"] == .string("set") {
+                    #expect(data["id"] == .string(String(path.split(separator: "/")[1])), "\(save): new \(path) has no id")
+                }
+            }
+        }
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func checkingOffSomethingDoneChangesNothing() async throws {
         let (copy, commits) = await Self.savingCopy(switched: true)
         let note = try await copy.save(.checkOff("t1"), today: "2026-12-23")
