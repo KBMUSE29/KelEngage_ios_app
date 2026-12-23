@@ -1,4 +1,7 @@
-New in build 7, all read from Kel Engage's shared store (allow this iPhone in Kel Engage › Settings › App, Full data):
+New in build 8: Today's calories, to-dos and training come from Kel Engage's shared store, so they're current without Kel Engage open. The footer says when they were updated; pull down to refresh. Calories and logging are at the top again, with the Actions, Body and Mind links below the to-dos.
+
+From build 7:
+All read from Kel Engage's shared store (allow this iPhone in Kel Engage › Settings › App, Full data):
 - Today has Actions, Body and Mind sections.
 - Briefing: the latest briefing, grouped as in the web app, with earlier ones.
 - Logger: a day against your targets, food by Morning, Midday and Evening, exercise and weigh-ins; step back through earlier days.
