@@ -29,7 +29,7 @@ struct KelEngageClient {
         return encoder
     }()
 
-    /// Trades a 6-digit pairing code (from the work page's **Pair a watch**) for this device's own token.
+    /// Trades a 6-digit pairing code (from the work page's **Devices › Pair a device**) for this device's own token.
     /// `POST {baseURL}/api/pair/claim {code, name}` → `{token, device_id, name}`; the code is the only auth.
     static func claimPairing(baseURL: URL, code: String, name: String) async throws -> String {
         struct Claim: Encodable { let code: String; let name: String }

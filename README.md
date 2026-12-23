@@ -70,7 +70,7 @@ Standalone watchOS app (deployment target **watchOS 10.0**, for a Series 5) buil
 One more client of the Kel Engage Companion: it reads the snapshot the phone app pushes (`GET /api/state`) and posts
 change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land once). No new data store.
 
-- **Pair** with the 6-digit code from the work page's **Pair a watch** (`POST /api/pair/claim`); the device token lives
+- **Pair** with the 6-digit code from the work page's **Devices › Pair a device** (`POST /api/pair/claim`); the device token lives
   only in the watch's keychain and can be revoked on the work page.
 - **Now** (week focus, top 3 to-dos with check-off and Undo, + To-do, waiting count), **Projects** (each group's next
   action), **Health** (calories vs target, today's training Done, weight by Digital Crown, meal note, recent meals —

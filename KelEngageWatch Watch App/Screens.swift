@@ -12,7 +12,7 @@ struct PairView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Text("Kel Engage").font(.headline)
-                Text("On the work page tap Pair a watch, then enter the code.")
+                Text("On the work page tap Devices › Pair a device, then enter the code.")
                     .font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Text(code.isEmpty ? "------" : code.padding(toLength: 6, withPad: "-", startingAt: 0))
                     .font(.title2.monospacedDigit())

@@ -84,7 +84,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Pair with a code")
                 } footer: {
-                    Text("Instead of the master Companion key: on the work page tap Pair a watch, then enter its code here within 5 minutes. A lost phone can then be revoked without changing the key everywhere.")
+                    Text("Instead of the master Companion key: on the work page tap Devices › Pair a device, then enter its code here within 5 minutes. A lost phone can then be revoked without changing the key everywhere.")
                 }
 
                 Section {

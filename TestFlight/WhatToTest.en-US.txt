@@ -1,4 +1,4 @@
-Soul widget: add "Soul" to the Home Screen (small or medium) or the Lock Screen. On the work page, tap Pair a watch and turn on "Soul widget" for this iPhone first. It shows this week's lesson, today's practice and a journal prompt; Write and Talk it through open Kel Engage.
+Soul widget: add "Soul" to the Home Screen (small or medium) or the Lock Screen. On the work page, tap Devices and turn on "Soul widget" for this iPhone first. It shows this week's lesson, today's practice and a journal prompt; Write and Talk it through open Kel Engage.
 
 Run guide on the Lock Screen: start a run on a saved route and lock the phone. Distance left, time, the next turn and Off route show on the Lock Screen and in the Dynamic Island.
 

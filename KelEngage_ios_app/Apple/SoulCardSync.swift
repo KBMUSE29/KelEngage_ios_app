@@ -20,7 +20,7 @@ enum SoulCardSync {
             state.problem = state.card == nil ? "Open Kel Engage in Claude once so Soul reaches this iPhone." : nil
         } catch CompanionAPI.APIError.rejected(403, _) {
             state.card = nil
-            state.problem = "On the work page, tap Pair a watch and turn on Soul widget for this iPhone."
+            state.problem = "On the work page, tap Devices and turn on Soul widget for this iPhone."
         } catch CompanionAPI.APIError.rejected(404, _) {
             state.problem = "The Companion doesn't have the Soul card yet."
         } catch {
