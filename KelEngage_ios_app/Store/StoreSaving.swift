@@ -70,6 +70,7 @@ struct StoreSaving: ViewModifier {
         case .received: "Received"
         case .nudged: "Nudged"
         case .snooze(_, let days): days == 1 ? "Snoozed to tomorrow" : "Snoozed \(days) days"
+        case .mindScore: "Score saved"
         }
     }
 }

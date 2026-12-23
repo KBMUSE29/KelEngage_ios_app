@@ -1,0 +1,190 @@
+/* What the iPhone's Body, Mind and Briefing screens show, worked out by Engage web's own rules (NA and KH, from
+ * engage-rules.js), so the phone and the web app give the same numbers. Read only: nothing here returns ops (saves go
+ * through KEPhone.save in derive-actions.js). S is the state the web app builds; today is YYYY-MM-DD. Loaded after
+ * derive-actions.js, which defines KEPhone. */
+(function () {
+  var g = globalThis;
+  function NA() { return g.NA; }
+  function KH() { return g.KH; }
+  function units(S) { return NA().healthUnits(S.meta); }
+  function fw(S, kg) { return KH().units.formatWeight(kg, units(S)); }
+  function hour(e) { var d = e.createdAt ? new Date(e.createdAt) : null; return d && !isNaN(d) ? d.getHours() : null; }
+  function clock(e) {
+    var d = e.createdAt ? new Date(e.createdAt) : null; if (!d || isNaN(d)) return '';
+    var h = d.getHours(), m = d.getMinutes();
+    return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' AM' : ' PM');
+  }
+  function num(v) { return typeof v === 'number' && isFinite(v) ? v : 0; }
+
+  /* One day of Logger (Body › Logger): targets, the weigh-ins, food by part of the day, and exercise. arg: the day. */
+  KEPhone.day = function (S, today, arg) {
+    var day = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') && arg <= today ? arg : today;
+    var view = NA().dayView(S, day, null), list = view.counted, settings = NA().healthSettings(S.meta);
+    var progress = null, shares = null;
+    if (settings) {
+      var tot = KH().totals.computeDailyTotals(list), p = KH().targetProgress.computeTargetProgress(tot, settings);
+      function bar(name, x, unit) { return { name: name, unit: unit, consumed: x.consumed, target: x.target, remaining: x.remaining, percent: x.percent, exceeded: !!x.exceeded }; }
+      progress = [bar('Calories', p.calories, ''), bar('Protein', p.protein, 'g'), bar('Carbs', p.carbs, 'g'), bar('Fat', p.fat, 'g')];
+      shares = KH().totals.macroShares(tot);
+    }
+    var food = list.filter(function (e) { return e.type === 'meal'; }).slice()
+      .sort(function (a, b) { return String(a.createdAt || '') < String(b.createdAt || '') ? -1 : String(a.createdAt || '') > String(b.createdAt || '') ? 1 : 0; });
+    var parts = [{ name: 'Morning', meals: [] }, { name: 'Midday', meals: [] }, { name: 'Evening', meals: [] }];
+    food.forEach(function (e) {
+      var h = hour(e), i = h === null ? 1 : h < 11 ? 0 : h < 16 ? 1 : 2, rc = NA().recipeOfEntry ? NA().recipeOfEntry(S, e) : null;
+      parts[i].meals.push({ id: e.id, name: e.description || 'Meal', time: clock(e), calories: num(e.calories), protein: num(e.protein), carbs: num(e.carbs), fat: num(e.fat), recipe_id: rc ? rc.id : null });
+    });
+    parts = parts.filter(function (p) { return p.meals.length; }).map(function (p) {
+      return { name: p.name, meals: p.meals, calories: Math.round(p.meals.reduce(function (n, m) { return n + m.calories; }, 0)), protein: Math.round(p.meals.reduce(function (n, m) { return n + m.protein; }, 0)) };
+    });
+    var exercise = list.filter(function (e) { return e.type === 'exercise'; }).map(function (e) {
+      return { id: e.id, name: e.activity || 'Exercise', minutes: num(e.durationMin), calories: num(e.caloriesBurned), source: e.source || '' };
+    });
+    var weights = list.filter(function (e) { return e.type === 'weight'; }).map(function (e) { return { id: e.id, text: fw(S, e.kg) }; });
+    return {
+      day: day, label: KH().dates.dayLabel(day, today), is_today: day === today, has_targets: !!settings,
+      progress: progress, shares: shares, food: parts, food_count: food.length, exercise: exercise, weights: weights,
+      exercise_minutes: Math.round(exercise.reduce(function (n, e) { return n + e.minutes; }, 0)),
+      exercise_calories: Math.round(exercise.reduce(function (n, e) { return n + e.calories; }, 0))
+    };
+  };
+
+  /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
+  KEPhone.trends = function (S, today, arg) {
+    var range = +arg === 90 ? 90 : 30, start = KH().dates.addDays(today, -(range - 1)), u = units(S);
+    var all = NA().countedEntries(S, []).filter(function (e) { return e.date >= start && e.date <= today; });
+    var pts = KH().trends.smoothWeightTrend(KH().trends.dailyWeightPoints(all.filter(function (e) { return e.type === 'weight'; })));
+    var hs = NA().healthSettings(S.meta), goal = hs && typeof hs.goalWeightKg === 'number' ? hs.goalWeightKg : null;
+    var disp = function (kg) { return KH().units.displayWeight(kg, u); };
+    var weight = pts.map(function (p) { return { date: p.date, value: Math.round(disp(p.kg) * 10) / 10, trend: Math.round(disp(p.smoothedKg) * 10) / 10 }; });
+    var summary = '', month = '';
+    if (pts.length) {
+      var last = pts[pts.length - 1];
+      summary = fw(S, last.kg) + ' · trend ' + fw(S, last.smoothedKg);
+      if (goal !== null) { var d = last.smoothedKg - goal; summary += Math.abs(d) < 0.05 ? ' · at your goal' : ' · ' + fw(S, Math.abs(d)) + (d > 0 ? ' above' : ' below') + ' your goal'; }
+      var since = KH().dates.addDays(today, -29), m = pts.filter(function (p) { return p.date >= since; });
+      if (m.length > 1) {
+        var dk = m[m.length - 1].kg - m[0].kg, dd = disp(m[m.length - 1].kg) - disp(m[0].kg);
+        month = 'Last 30 days: ' + (Math.abs(dd) < 0.05 ? 'no change' : (dk < 0 ? 'down ' : 'up ') + fw(S, Math.abs(dk)));
+      }
+    }
+    var meals = all.filter(function (e) { return e.type === 'meal'; }), burned = {};
+    all.forEach(function (e) { if (e.type === 'exercise') burned[e.date] = (burned[e.date] || 0) + num(e.caloriesBurned); });
+    var cal = KH().trends.dailyNutritionPoints(meals, 'calories').map(function (p) { return { date: p.date, value: p.value, burned: Math.round(burned[p.date] || 0) }; });
+    var protein = KH().trends.dailyNutritionPoints(meals, 'protein');
+    var logged = cal.length, avg = logged ? Math.round(cal.reduce(function (n, p) { return n + p.value; }, 0) / logged) : null;
+    return {
+      range: range, start: start, unit: KH().units.weightUnitLabel(u), weight: weight, goal: goal === null ? null : Math.round(disp(goal) * 10) / 10,
+      weight_summary: summary, weight_month: month, calories: cal, protein: protein, calorie_target: hs ? hs.dailyCalorieTarget : null,
+      protein_target: hs ? hs.macroTargets.p : null, average_calories: avg, logged_days: logged
+    };
+  };
+
+  /* Body › Training: this week's plan, day by day, with what's done (a plan item is done when an exercise entry from
+   * the plan matches it, as on the web). */
+  KEPhone.training = function (S, today) {
+    var d = NA().planDoc(S), file;
+    if (d) { var f = Object.assign({}, d); delete f.id; delete f.updated; var ok = KH().plan.validatePlanFile(f); file = ok.success ? ok.data : undefined; }
+    var P = KH().planWeek, week = file ? P.currentWeek(file, today) : null;
+    var entries = (S.entries || []).filter(function (e) { return e && !e.deleted; });
+    function item(it) {
+      var parts = [];
+      if (it.sets !== undefined) parts.push(it.sets + ' × ' + (it.reps !== undefined ? it.reps : 10));
+      if (it.durationMin !== undefined) parts.push(Math.round(it.durationMin) + ' min');
+      return { id: it.id, activity: it.activity || '', detail: parts.join(' · '), note: it.note || '', done: P.isItemDone(it, entries) };
+    }
+    var goals = file && Array.isArray(file.goals) ? file.goals.map(function (gl) { return P.goalItemSummary(gl, today); }) : [];
+    if (!week) return { has_plan: !!file, goals: goals, schedule: file && file.goal ? P.scheduleSummary(file.goal) : '', days: [], done: 0, total: 0, earlier: [] };
+    var days = KH().plan.planDays(week.weekStart).map(function (day) {
+      return { day: day, label: KH().dates.dayLabel(day, today), is_today: day === today, past: day < today, items: week.items.filter(function (it) { return it.day === day; }).map(item) };
+    });
+    var earlier = P.previousWeeks(file, week.weekStart, 4).filter(function (w) { return w.items.length; }).reverse().map(function (w) {
+      var items = w.items.map(item);
+      return { start: w.weekStart, done: items.filter(function (x) { return x.done; }).length, total: items.length };
+    });
+    var all = week.items.map(item);
+    return { has_plan: true, goals: goals, schedule: file.goal ? P.scheduleSummary(file.goal) : '', days: days,
+      done: all.filter(function (x) { return x.done; }).length, total: all.length, earlier: earlier };
+  };
+
+  /* Body › Recipes: the live recipes, most logged first (or A to Z when arg is 'az'), with their tags. */
+  KEPhone.recipes = function (S, today, arg) {
+    var list = NA().recipesList(S, arg === 'az' ? 'az' : ''), n = NA().recipeLogCounts(S);
+    return {
+      tags: NA().recipeTags(list),
+      recipes: list.map(function (r) {
+        var ps = r.per_serving || {};
+        return { id: r.id, name: r.name || 'Recipe', tags: r.tags || [], calories: num(ps.calories), protein: num(ps.protein), servings: num(r.servings) || null,
+          logged: n[r.id] || 0, text: NA().recipeText(r) };
+      })
+    };
+  };
+
+  /* One recipe: ingredients scaled to arg servings' factor is done on the phone with NA.scaleIngredient; here, as saved. */
+  KEPhone.recipe = function (S, today, arg) {
+    var r = (S.recipes || []).filter(function (x) { return x && x.id === arg && !x.archived && !x.deleted; })[0];
+    if (!r) return null;
+    var ps = r.per_serving || {}, eaten = KH().totals.computeDailyTotals(NA().dayView(S, today, null).counted).calories;
+    var aim = NA().mealAim(S.meta, eaten), sug = NA().suggestServings(ps.calories, aim);
+    return {
+      id: r.id, name: r.name || 'Recipe', servings: num(r.servings) || null, tags: r.tags || [], notes: r.notes || '', source: r.source || '',
+      per_serving: { calories: num(ps.calories), protein: num(ps.protein), carbs: num(ps.carbs), fat: num(ps.fat) },
+      ingredients: r.ingredients || [], steps: r.steps || [], items: (r.items || []).map(function (it) { return NA().itemLine(it); }),
+      suggested: sug, suggested_label: NA().servingsLabel(sug), aim: aim, logged: NA().recipeLogCounts(S)[r.id] || 0,
+      scaled: [0.5, 1, 1.5, 2, 3].map(function (k) { return { k: k, lines: (r.ingredients || []).map(function (l) { return NA().scaleIngredient(l, k); }) }; })
+    };
+  };
+
+  /* Mind › Today and Progress: the three games, today's scores, the streak, and each game's progress. */
+  KEPhone.mind = function (S, today) {
+    var day = NA().mindDay(S, today);
+    return {
+      done: day.done, total: NA().MIND_GAMES.length, streak: NA().mindStreak(S, today), longest: NA().mindLongestStreak(S, today),
+      games: day.games.map(function (gm) {
+        var pr = NA().mindProgress(S, gm.id, today), line = NA().mindCardLine(S, gm.id, today), wk = NA().mindWeekAvgs(S, gm.id, today), mb = NA().mindMonthBest(S, gm.id, today);
+        return {
+          id: gm.id, name: gm.name, unit: gm.unit, how: gm.how, why: gm.why, start: gm.start || null, today: gm.result ? gm.result.score : null,
+          yesterday: line.yesterday, best_before: line.best, best: pr.best, plays: pr.plays, points: pr.points,
+          average: NA().mindAvgLine(S, gm.id, today), first_avg: pr.firstAvg, recent_avg: pr.recentAvg, change: pr.change,
+          this_week: wk.thisWeek, last_week: wk.lastWeek, month: mb.month, month_best: mb.best
+        };
+      })
+    };
+  };
+
+  /* Actions › Briefing: the newest briefing (or arg's), its summary, Needs attention, and the feed, as the web groups it. */
+  KEPhone.briefing = function (S, today, arg) {
+    var list = (S.briefings || []).filter(function (b) { return b && b.created; })
+      .sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : 0; });
+    var cur = list[0];
+    if (arg) list.forEach(function (b) { if (b.id === arg) cur = b; });
+    var head = list.slice(0, 12).map(function (b) { return { id: b.id, title: b.title || b.slot || 'Briefing', created: b.created }; });
+    if (!cur) return { id: null, title: '', summary: '', created: null, latest: false, sections: [], earlier: head };
+    var GROUPS = [{ key: 'news', title: 'News', from: ['news', 'reading'] }, { key: 'email', title: 'Email', from: ['email', 'kids'] }];
+    var DROPPED = { calendar: 1, todos: 1, waiting: 1, attention: 1, info: 1 };
+    function isMail(it) { return !!NA().gmailThreadId(it.link); }
+    function items(pick) {
+      var out = [];
+      (Array.isArray(cur.sections) ? cur.sections : []).forEach(function (sec) {
+        (Array.isArray(sec.items) ? sec.items : []).forEach(function (it) {
+          if (typeof it === 'string') it = { text: it };
+          if (it && pick(sec, it) && !NA().isDismissed(S, it.link, cur.created)) {
+            var link = typeof it.link === 'string' && /^https:\/\//.test(it.link) ? (NA().gmailPhoneLink ? NA().gmailPhoneLink(it.link) : NA().gmailLink(it.link)) : null;
+            out.push({ text: it.text || '', detail: it.detail || '', when: it.when || '', flag: !!it.flag, link: link && /^https:\/\//.test(link) ? link : null });
+          }
+        });
+      });
+      return out;
+    }
+    var sections = [{ key: 'attention', title: 'Needs attention', items: items(function (sec) { return sec.key === 'attention'; }) }];
+    GROUPS.forEach(function (gr) {
+      sections.push({ key: gr.key, title: gr.title, items: items(function (sec, it) { return gr.from.indexOf(sec.key) >= 0 || (gr.key === 'email' && sec.key === 'info' && isMail(it)); }) });
+    });
+    (Array.isArray(cur.sections) ? cur.sections : []).forEach(function (sec) {
+      var known = DROPPED[sec.key] || GROUPS.some(function (gr) { return gr.from.indexOf(sec.key) >= 0; });
+      if (!known && !sections.some(function (x) { return x.key === sec.key; })) sections.push({ key: sec.key || '', title: sec.title || sec.key || '', items: items(function (s2) { return s2 === sec; }) });
+    });
+    return { id: cur.id, title: cur.title || '', summary: cur.summary || '', created: cur.created, latest: cur === list[0],
+      sections: sections.filter(function (x) { return x.items.length; }), earlier: head };
+  };
+})();

@@ -133,7 +133,8 @@ final class StoreCopy {
             lists[doc.collection, default: []].append((doc.id, .object(object)))
         }
         var state: [String: JSONValue] = ["meta": meta]
-        for name in ["groups", "projects", "tasks", "waiting", "docs", "changes", "log"] { state[name] = .array([]) }
+        for name in ["groups", "projects", "tasks", "waiting", "docs", "changes", "log", "entries", "plan", "recipes", "mind",
+                     "briefings", "dismissed", "history", "days"] { state[name] = .array([]) }
         for (name, items) in lists { state[name] = .array(items.sorted { $0.0 < $1.0 }.map(\.1)) }
         return state
     }
@@ -143,6 +144,8 @@ final class StoreCopy {
     /// What a tap asks for. The rules decide the ops; the phone never builds one itself.
     enum Save: Equatable {
         case checkOff(String), received(String), nudged(String), snooze(String, days: Int)
+        /// The day's first finished play of a Mind game (game id, score); later plays are practice and save nothing.
+        case mindScore(String, score: Int)
 
         var kind: String {
             switch self {
@@ -150,11 +153,12 @@ final class StoreCopy {
             case .received: "received"
             case .nudged: "nudged"
             case .snooze: "snooze"
+            case .mindScore: "mind_score"
             }
         }
         var id: String {
             switch self {
-            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _): id
+            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _): id
             }
         }
     }
@@ -223,6 +227,7 @@ final class StoreCopy {
         var arg: [String: JSONValue] = ["kind": .string(request.kind), "id": .string(request.id),
                                         "now": .string(Self.isoTime(now)), "log_id": .string(Self.newID("l"))]
         if case .snooze(_, let days) = request { arg["days"] = .number(Double(days)) }
+        if case .mindScore(_, let score) = request { arg["days"] = .number(Double(score)) }
         let json = String(decoding: try JSONEncoder().encode(arg), as: UTF8.self)
         let plan = try Rules.shared.derive("save", state: state(), revision: revision, today: today, arg: json, as: SavePlan.self)
         if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }

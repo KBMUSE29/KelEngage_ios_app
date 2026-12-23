@@ -29,6 +29,13 @@ final class Rules {
         ctx.exceptionHandler = { _, value in thrown = value?.toString() }
         ctx.evaluateScript(rules, withSourceURL: rulesURL)
         ctx.evaluateScript(derive, withSourceURL: deriveURL)
+        // Body, Mind and Briefing (derive-body.js) add to KEPhone.
+        if let bodyURL = Bundle.main.url(forResource: "derive-body", withExtension: "js"),
+           let body = try? String(contentsOf: bodyURL, encoding: .utf8) {
+            ctx.evaluateScript(body, withSourceURL: bodyURL)
+        } else {
+            thrown = thrown ?? "derive-body.js is missing."
+        }
         if let thrown { loadError = "The rules didn't load: \(thrown)"; return }
         context = ctx
         info = Bundle.main.url(forResource: "engage-rules", withExtension: "json")

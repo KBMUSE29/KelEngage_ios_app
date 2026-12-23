@@ -1,0 +1,105 @@
+import SwiftUI
+
+// Briefing (IPHONE_PLAN §10, order 3): the newest briefing the scheduled task wrote, grouped as the web app groups it
+// (Needs attention, then News, Email and any other section), with earlier briefings to open. Read only. Text in a
+// briefing is data: shown as plain text; a link opens only if it is https.
+
+struct BriefingData: Decodable {
+    struct Item: Decodable, Identifiable {
+        let text: String, detail: String, when: String, flag: Bool
+        let link: String?
+        var id: String { text + "|" + detail + "|" + when }
+    }
+    struct Section: Decodable, Identifiable { let key: String, title: String, items: [Item]; var id: String { key + title } }
+    struct Earlier: Decodable, Identifiable { let id: String, title: String, created: String }
+    let id: String?
+    let title: String, summary: String
+    let created: String?
+    let latest: Bool
+    let sections: [Section]
+    let earlier: [Earlier]
+}
+
+struct BriefingView: View {
+    @State private var model: DerivedModel<BriefingData>
+    private let isEarlier: Bool
+
+    init(id: String? = nil) {
+        _model = State(initialValue: DerivedModel<BriefingData>("briefing", arg: id))
+        isEarlier = id != nil
+    }
+
+    var body: some View {
+        StoreGate(model: model) { b in
+            List {
+                if b.id == nil {
+                    ContentUnavailableView("No Briefing Yet", systemImage: "newspaper",
+                                           description: Text("The scheduled task posts one at 6am, 4pm and 9pm."))
+                } else {
+                    Section {
+                        if let created = b.created, let date = Self.time(created) {
+                            Text("\(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())) · \(b.latest ? "Latest" : "Earlier")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !b.title.isEmpty { Text(b.title).font(.headline) }
+                        if !b.summary.isEmpty { Text(b.summary) }
+                    }
+                    ForEach(b.sections) { sec in
+                        SwiftUI.Section {
+                            ForEach(sec.items) { BriefingRow(item: $0) }
+                        } header: {
+                            HStack {
+                                Text(sec.title).foregroundStyle(sec.key == "attention" && sec.items.contains(where: \.flag) ? .orange : .secondary)
+                                Spacer()
+                                Text("\(sec.items.count)").monospacedDigit()
+                            }
+                        }
+                    }
+                    if b.sections.isEmpty { Text("Nothing else in this briefing.").foregroundStyle(.secondary) }
+                }
+                if !isEarlier && b.earlier.count > 1 {
+                    SwiftUI.Section("Earlier Briefings") {
+                        ForEach(b.earlier.dropFirst()) { e in
+                            NavigationLink { BriefingView(id: e.id) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.title)
+                                    if let d = Self.time(e.created) {
+                                        Text(d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                StoreFooter(saves: false)
+            }
+        }
+        .navigationTitle("Briefing")
+    }
+
+    static func time(_ iso: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+}
+
+private struct BriefingRow: View {
+    let item: BriefingData.Item
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Circle().fill(item.flag ? Color.orange : Color.clear).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                if let link = item.link, let url = URL(string: link), url.scheme == "https" {
+                    Link(item.text, destination: url)
+                } else {
+                    Text(item.text)
+                }
+                if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 4)
+            if !item.when.isEmpty { Text(item.when).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        }
+    }
+}

@@ -1,0 +1,522 @@
+import Charts
+import SwiftUI
+
+// Body (IPHONE_PLAN §10, orders 2 and 4): Logger's day, Trends, Training and Recipes, from the shared store, worked out
+// by Engage web's own rules (derive-body.js). Read only: meals, weigh-ins and training still log through Today's Logger
+// (the inbox), so nothing that works today changes.
+
+// MARK: - What the rules return
+
+struct DayLog: Decodable {
+    struct Bar: Decodable, Identifiable {
+        let name: String, unit: String, consumed: Double, target: Double, remaining: Double, percent: Double, exceeded: Bool
+        var id: String { name }
+    }
+    struct Shares: Decodable { let protein: Int, carbs: Int, fat: Int }
+    struct Meal: Decodable, Identifiable {
+        let id: String, name: String, time: String, calories: Double, protein: Double, carbs: Double, fat: Double
+        let recipe_id: String?
+    }
+    struct Part: Decodable, Identifiable {
+        let name: String, meals: [Meal], calories: Double, protein: Double
+        var id: String { name }
+    }
+    struct Exercise: Decodable, Identifiable { let id: String, name: String, minutes: Double, calories: Double, source: String }
+    struct Weight: Decodable, Identifiable { let id: String, text: String }
+
+    let day: String, label: String, is_today: Bool, has_targets: Bool
+    let progress: [Bar]?
+    let shares: Shares?
+    let food: [Part]
+    let food_count: Int
+    let exercise: [Exercise]
+    let weights: [Weight]
+    let exercise_minutes: Double, exercise_calories: Double
+}
+
+struct TrendsData: Decodable {
+    struct WeightPoint: Decodable, Identifiable { let date: String, value: Double, trend: Double; var id: String { date } }
+    struct CaloriePoint: Decodable, Identifiable { let date: String, value: Double, burned: Double; var id: String { date } }
+    struct Point: Decodable, Identifiable { let date: String, value: Double; var id: String { date } }
+    let range: Int, start: String, unit: String
+    let weight: [WeightPoint]
+    let goal: Double?
+    let weight_summary: String, weight_month: String
+    let calories: [CaloriePoint]
+    let protein: [Point]
+    let calorie_target: Double?, protein_target: Double?
+    let average_calories: Double?
+    let logged_days: Int
+}
+
+struct TrainingWeek: Decodable {
+    struct Item: Decodable, Identifiable { let id: String, activity: String, detail: String, note: String, done: Bool }
+    struct Day: Decodable, Identifiable { let day: String, label: String, is_today: Bool, past: Bool, items: [Item]; var id: String { day } }
+    struct Earlier: Decodable, Identifiable { let start: String, done: Int, total: Int; var id: String { start } }
+    let has_plan: Bool
+    let goals: [String]
+    let schedule: String
+    let days: [Day]
+    let done: Int, total: Int
+    let earlier: [Earlier]
+}
+
+struct RecipeList: Decodable {
+    struct Recipe: Decodable, Identifiable {
+        let id: String, name: String, tags: [String], calories: Double, protein: Double
+        let servings: Double?
+        let logged: Int
+        let text: String
+    }
+    let tags: [String]
+    let recipes: [Recipe]
+}
+
+struct RecipePage: Decodable {
+    struct Macros: Decodable { let calories: Double, protein: Double, carbs: Double, fat: Double }
+    struct Scaled: Decodable { let k: Double, lines: [String] }
+    let id: String, name: String
+    let servings: Double?
+    let tags: [String]
+    let notes: String, source: String
+    let per_serving: Macros
+    let ingredients: [String], steps: [String], items: [String]
+    let suggested: Double, suggested_label: String, aim: Double, logged: Int
+    let scaled: [Scaled]
+}
+
+enum Num {
+    static func whole(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0))) }
+    static func one(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...1))) }
+    static func date(_ day: String) -> Date { Days.date(day) ?? .now }
+    /// The last n days up to the end of today, so a chart with one point still spans its range.
+    static func lastDays(_ n: Int) -> ClosedRange<Date> {
+        let today = Calendar.current.startOfDay(for: .now)
+        let start = Calendar.current.date(byAdding: .day, value: -(n - 1), to: today) ?? today
+        return start...(Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today)
+    }
+}
+
+// MARK: - Logger's day
+
+struct DayLogView: View {
+    @State private var day = ISO8601.localDay()
+
+    var body: some View {
+        DayLogPage(day: day, move: move)
+            .id(day)
+            .navigationTitle("Logger")
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func move(_ by: Int) {
+        let today = ISO8601.localDay()
+        guard let d = Days.date(day), let next = Calendar.current.date(byAdding: .day, value: by, to: d) else { return }
+        let text = ISO8601.localDay(next)
+        day = text > today ? today : text
+    }
+}
+
+private struct DayLogPage: View {
+    @State private var model: DerivedModel<DayLog>
+    @AppStorage("loggerTab") private var tab = "food"
+    let move: (Int) -> Void
+
+    init(day: String, move: @escaping (Int) -> Void) {
+        _model = State(initialValue: DerivedModel<DayLog>("day", arg: day))
+        self.move = move
+    }
+
+    var body: some View {
+        StoreGate(model: model) { log in
+            List {
+                Section {
+                    HStack {
+                        Button("Previous Day", systemImage: "chevron.left") { move(-1) }.labelStyle(.iconOnly)
+                        Spacer()
+                        Text(log.is_today ? "Today · \(DayText.short(log.day) ?? log.day)" : DayText.short(log.day) ?? log.day).font(.headline)
+                        Spacer()
+                        Button("Next Day", systemImage: "chevron.right") { move(1) }.labelStyle(.iconOnly).disabled(log.is_today)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                if let bars = log.progress {
+                    Section("Against Your Targets") {
+                        ForEach(bars) { MacroBar(bar: $0) }
+                        if let s = log.shares {
+                            Text("Protein \(s.protein)% · Carbs \(s.carbs)% · Fat \(s.fat)%").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } else if !log.has_targets {
+                    Section { Text("Set your daily targets in Kel Engage to see the day against them.").foregroundStyle(.secondary) }
+                }
+                if !log.weights.isEmpty {
+                    Section("Weigh-in") { ForEach(log.weights) { LabeledContent("Weight", value: $0.text) } }
+                }
+                Section {
+                    Picker("Logged", selection: $tab) {
+                        Text("Food · \(log.food_count)").tag("food")
+                        Text("Exercise · \(log.exercise.count)").tag("exercise")
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if tab == "exercise" {
+                    exercise(log)
+                } else {
+                    food(log)
+                }
+                Section {} footer: {
+                    Text("Log meals, weigh-ins and training from Today. They reach Kel Engage through its inbox.")
+                }
+                StoreFooter(saves: false)
+            }
+        }
+    }
+
+    @ViewBuilder private func food(_ log: DayLog) -> some View {
+        if log.food.isEmpty {
+            Section { Text(log.is_today ? "No food logged today yet." : "No food logged this day.").foregroundStyle(.secondary) }
+        }
+        ForEach(log.food) { part in
+            Section {
+                ForEach(part.meals) { meal in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(meal.name)
+                            if let id = meal.recipe_id {
+                                Spacer()
+                                NavigationLink("Recipe") { RecipeView(id: id) }.font(.caption).fixedSize()
+                            }
+                        }
+                        Text([meal.time, "\(Num.whole(meal.calories)) cal", "P \(Num.whole(meal.protein))", "C \(Num.whole(meal.carbs))", "F \(Num.whole(meal.fat))"]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(part.name)
+                    Spacer()
+                    Text("\(Num.whole(part.calories)) cal · \(Num.whole(part.protein)) g protein").monospacedDigit()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func exercise(_ log: DayLog) -> some View {
+        if log.exercise.isEmpty {
+            Section { Text(log.is_today ? "No exercise logged today yet." : "No exercise logged this day.").foregroundStyle(.secondary) }
+        } else {
+            Section {
+                ForEach(log.exercise) { e in
+                    LabeledContent(e.name, value: "\(Num.whole(e.minutes)) min · \(Num.whole(e.calories)) cal")
+                }
+            } header: {
+                Text("\(Num.whole(log.exercise_minutes)) min · \(Num.whole(log.exercise_calories)) cal").monospacedDigit()
+            }
+        }
+    }
+}
+
+struct MacroBar: View {
+    let bar: DayLog.Bar
+
+    var body: some View {
+        let unit = bar.unit.isEmpty ? "" : " \(bar.unit)"
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(bar.name)
+                Spacer()
+                Text("\(Num.whole(bar.consumed)) / \(Num.whole(bar.target))\(unit)").monospacedDigit().foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(max(bar.percent, 0), 100), total: 100).tint(bar.exceeded ? .orange : .green)
+            Text(bar.exceeded ? "\(Num.whole(bar.consumed - bar.target))\(unit) over" : "\(Num.whole(bar.remaining))\(unit) left")
+                .font(.caption).foregroundStyle(bar.exceeded ? .orange : .secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Trends
+
+struct TrendsView: View {
+    @AppStorage("trendsRange") private var range = 30
+
+    var body: some View {
+        TrendsPage(range: range, pick: $range)
+            .id(range)
+            .navigationTitle("Trends")
+    }
+}
+
+private struct TrendsPage: View {
+    @State private var model: DerivedModel<TrendsData>
+    @Binding var pick: Int
+
+    init(range: Int, pick: Binding<Int>) {
+        _model = State(initialValue: DerivedModel<TrendsData>("trends", arg: String(range)))
+        _pick = pick
+    }
+
+    var body: some View {
+        StoreGate(model: model) { t in
+            List {
+                Section {
+                    Picker("Range", selection: $pick) {
+                        Text("30 Days").tag(30)
+                        Text("90 Days").tag(90)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section {
+                    if t.weight.isEmpty {
+                        Text("No weigh-ins in these \(t.range) days.").foregroundStyle(.secondary)
+                    } else {
+                        if !t.weight_month.isEmpty { Text(t.weight_month).font(.headline) }
+                        Text(t.weight_summary).font(.subheadline).foregroundStyle(.secondary)
+                        Chart {
+                            ForEach(t.weight) { p in
+                                PointMark(x: .value("Day", Num.date(p.date)), y: .value(t.unit, p.value))
+                                    .foregroundStyle(.secondary).symbolSize(20)
+                                LineMark(x: .value("Day", Num.date(p.date)), y: .value("Trend", p.trend))
+                                    .interpolationMethod(.monotone)
+                            }
+                            if let goal = t.goal {
+                                RuleMark(y: .value("Goal", goal))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])).foregroundStyle(.green)
+                                    .annotation(position: .top, alignment: .trailing) { Text("Goal \(Num.one(goal)) \(t.unit)").font(.caption2) }
+                            }
+                        }
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .chartXScale(domain: Num.lastDays(t.range))
+                        .frame(height: 200)
+                        .accessibilityLabel("Weight over the last \(t.range) days, with the 7-entry trend")
+                    }
+                } header: { Text("Weight") }
+                Section {
+                    if t.calories.isEmpty {
+                        Text("No meals logged in these \(t.range) days.").foregroundStyle(.secondary)
+                    } else {
+                        if let avg = t.average_calories {
+                            Text("Average \(Num.whole(avg)) cal over \(t.logged_days) logged days").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Chart {
+                            ForEach(t.calories) { p in
+                                BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Calories", p.value))
+                                    .foregroundStyle(over(p, t) ? Color.orange : Color.accentColor)
+                            }
+                            if let target = t.calorie_target {
+                                RuleMark(y: .value("Target", target))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                                    .annotation(position: .top, alignment: .trailing) { Text("Target \(Num.whole(target))").font(.caption2) }
+                            }
+                        }
+                        .frame(height: 200)
+                        Text("A bar is orange when the day went over its target plus that day's exercise.").font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: { Text("Calories") }
+                if !t.protein.isEmpty {
+                    Section("Protein") {
+                        Chart {
+                            ForEach(t.protein) { p in BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Protein", p.value)) }
+                            if let target = t.protein_target {
+                                RuleMark(y: .value("Target", target)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                            }
+                        }
+                        .frame(height: 160)
+                    }
+                }
+                StoreFooter(saves: false)
+            }
+        }
+    }
+
+    private func over(_ p: TrendsData.CaloriePoint, _ t: TrendsData) -> Bool {
+        guard let target = t.calorie_target else { return false }
+        return p.value > target + p.burned
+    }
+}
+
+// MARK: - Training
+
+struct TrainingView: View {
+    @State private var model = DerivedModel<TrainingWeek>("training")
+
+    var body: some View {
+        StoreGate(model: model) { w in
+            List {
+                if !w.goals.isEmpty || !w.schedule.isEmpty {
+                    Section("Goals") {
+                        ForEach(w.goals, id: \.self) { Text($0) }
+                        if !w.schedule.isEmpty { Text(w.schedule).foregroundStyle(.secondary) }
+                    }
+                }
+                if w.days.isEmpty {
+                    Section {
+                        Text(w.has_plan ? "No plan for this week yet. Plan the week in Kel Engage." : "No training plan yet. Set one up in Kel Engage › Body › Training.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section { LabeledContent("This week", value: "\(w.done) of \(w.total) done") }
+                    ForEach(w.days) { day in
+                        Section {
+                            if day.items.isEmpty {
+                                Text("Rest day").foregroundStyle(.secondary)
+                            }
+                            ForEach(day.items) { item in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(item.done ? Color.green : day.past ? Color.orange : Color.secondary)
+                                        .accessibilityLabel(item.done ? "Done" : day.past ? "Missed" : "Not done yet")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.activity).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
+                                        let detail = [item.detail, item.note].filter { !$0.isEmpty }.joined(separator: " · ")
+                                        if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                }
+                            }
+                        } header: {
+                            Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day).foregroundStyle(day.is_today ? Color.accentColor : .secondary)
+                        }
+                    }
+                }
+                if !w.earlier.isEmpty {
+                    Section("Earlier Weeks") {
+                        ForEach(w.earlier) { e in
+                            LabeledContent("Week of \(DayText.short(e.start) ?? e.start)", value: "\(e.done) of \(e.total) done")
+                        }
+                    }
+                }
+                Section {} footer: {
+                    Text("Mark training done from Today's Training. Plans are general guidance, not medical advice. If something hurts, ease off and ask a professional.")
+                }
+                StoreFooter(saves: false)
+            }
+        }
+        .navigationTitle("Training")
+    }
+}
+
+// MARK: - Recipes
+
+struct RecipesView: View {
+    @AppStorage("recipesSort") private var sort = "logged"
+
+    var body: some View {
+        RecipesPage(sort: sort, pick: $sort).id(sort).navigationTitle("Recipes")
+    }
+}
+
+private struct RecipesPage: View {
+    @State private var model: DerivedModel<RecipeList>
+    @State private var query = ""
+    @State private var tag: String?
+    @Binding var pick: String
+
+    init(sort: String, pick: Binding<String>) {
+        _model = State(initialValue: DerivedModel<RecipeList>("recipes", arg: sort == "az" ? "az" : nil))
+        _pick = pick
+    }
+
+    var body: some View {
+        StoreGate(model: model) { list in
+            let words = query.lowercased().split(separator: " ").map(String.init)
+            let shown = list.recipes.filter { r in
+                (tag.map { t in r.tags.contains { $0.caseInsensitiveCompare(t) == .orderedSame } } ?? true) && words.allSatisfy { r.text.contains($0) }
+            }
+            List {
+                Section {
+                    Picker("Sort", selection: $pick) {
+                        Text("Most Logged").tag("logged")
+                        Text("A to Z").tag("az")
+                    }
+                    .pickerStyle(.segmented)
+                    if !list.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(list.tags, id: \.self) { t in
+                                    Button(t) { tag = tag == t ? nil : t }
+                                        .buttonStyle(.bordered).tint(tag == t ? .accentColor : .secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    if shown.isEmpty {
+                        Text(list.recipes.isEmpty ? "No recipes yet. Add them in Kel Engage › Body › Recipes." : "No recipes match.").foregroundStyle(.secondary)
+                    }
+                    ForEach(shown) { r in
+                        NavigationLink { RecipeView(id: r.id) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.name)
+                                Text(["\(Num.whole(r.calories)) cal · \(Num.whole(r.protein)) g protein a serving",
+                                      r.logged > 0 ? "logged \(r.logged)×" : nil].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                StoreFooter(saves: false)
+            }
+            .searchable(text: $query, prompt: "Search recipes")
+        }
+    }
+}
+
+struct RecipeView: View {
+    @State private var model: DerivedModel<RecipePage?>
+    @State private var scale = 1.0
+
+    init(id: String) { _model = State(initialValue: DerivedModel<RecipePage?>("recipe", arg: id)) }
+
+    var body: some View {
+        StoreGate(model: model) { page in
+            if let r = page {
+                List {
+                    Section {
+                        LabeledContent("A serving", value: "\(Num.whole(r.per_serving.calories)) cal")
+                        Text("P \(Num.whole(r.per_serving.protein)) g · C \(Num.whole(r.per_serving.carbs)) g · F \(Num.whole(r.per_serving.fat)) g")
+                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        if let s = r.servings { LabeledContent("Makes", value: Num.one(s) == "1" ? "1 serving" : "\(Num.one(s)) servings") }
+                        LabeledContent("For a meal now", value: r.suggested_label)
+                        if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    if !r.ingredients.isEmpty {
+                        Section {
+                            let lines = r.scaled.first { $0.k == scale }?.lines ?? r.ingredients
+                            ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element) }
+                        } header: {
+                            HStack {
+                                Text("Ingredients")
+                                Spacer()
+                                Picker("Scale", selection: $scale) {
+                                    ForEach(r.scaled.map(\.k), id: \.self) { Text("× \(Num.one($0))").tag($0) }
+                                }
+                                .pickerStyle(.menu)
+                                .textCase(nil)
+                            }
+                        }
+                    } else if !r.items.isEmpty {
+                        Section("Items") { ForEach(Array(r.items.enumerated()), id: \.offset) { Text($0.element) } }
+                    }
+                    if !r.steps.isEmpty {
+                        Section("Steps") {
+                            ForEach(Array(r.steps.enumerated()), id: \.offset) { i, step in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text("\(i + 1)").monospacedDigit().foregroundStyle(.secondary)
+                                    Text(step)
+                                }
+                            }
+                        }
+                    }
+                    if !r.notes.isEmpty { Section("Notes") { Text(r.notes) } }
+                    Section {} footer: { Text("Log a portion in Kel Engage › Recipes, or as a meal from Today.") }
+                }
+                .navigationTitle(r.name)
+            } else {
+                ContentUnavailableView("Recipe Not Found", systemImage: "book.closed", description: Text("It may have been removed in Kel Engage."))
+            }
+        }
+    }
+}

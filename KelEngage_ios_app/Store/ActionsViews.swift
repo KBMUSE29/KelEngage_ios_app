@@ -295,12 +295,16 @@ struct ReadOnlyBanner: View {
 
 struct StoreFooter: View {
     @Environment(StoreCopy.self) private var copy
+    /// False on screens with nothing to swipe (Body, Mind, Briefing): they only say when the copy was updated.
+    var saves = true
 
     var body: some View {
         Section {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                if copy.isSwitched {
+                if !saves {
+                    EmptyView()
+                } else if copy.isSwitched {
                     Text("Swipe right to check off. Waiting items: swipe for Received, Nudged and Snooze.")
                 } else {
                     Text("Read only on iPhone for now: make changes in Kel Engage on claude.ai, or add a to-do from Today.")

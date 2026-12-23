@@ -107,6 +107,9 @@ var KEPhone = {
     } else if (a.kind === 'nudged') {
       ops = NA.nudgedOps(S, a.id, today, a.now);
       if (ops.length) note = 'Follow up ' + day(NA.addDays(today, NA.NUDGE_DAYS));
+    } else if (a.kind === 'mind_score') {
+      ops = NA.saveMindScore(S, { date: today, game: a.id, score: a.days || 0 }, a.now);
+      if (!ops.length) note = 'Practice: the first play of the day is the one kept';
     } else if (a.kind === 'snooze') {
       ops = NA.byId(S.waiting || [], a.id) ? NA.snooze(S, a.id, a.days || 1, today, a.now) : [];
     } else {
