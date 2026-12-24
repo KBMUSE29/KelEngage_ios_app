@@ -17,6 +17,7 @@ struct ScanFoodView: View {
     @State private var step: Step = .scanning
     @State private var typed = ""
     @State private var servings = 1.0
+    @State private var day = Date.now
     @State private var isWritingNote = false
 
     var body: some View {
@@ -32,7 +33,7 @@ struct ScanFoodView: View {
                     if case .found(let digits, let food) = step {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Log") {
-                                log(.scannedFood(food.logged(barcode: digits, servings: servings, date: ISO8601.localDay())))
+                                log(.scannedFood(food.logged(barcode: digits, servings: servings, date: ISO8601.localDay(day))))
                                 dismiss()
                             }
                         }
@@ -57,7 +58,7 @@ struct ScanFoodView: View {
         switch step {
         case .scanning: scanner
         case .looking: ProgressView("Looking it up…").frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .found(_, let food): FoodForm(food: food, servings: $servings, scanAgain: scanAgain)
+        case .found(_, let food): FoodForm(food: food, servings: $servings, day: $day, scanAgain: scanAgain)
         case .notFound(let digits):
             ContentUnavailableView {
                 Label("Not in the Food Databases", systemImage: "barcode")
@@ -120,6 +121,7 @@ struct ScanFoodView: View {
 struct FoodForm: View {
     let food: FoodAnswer.Food
     @Binding var servings: Double
+    @Binding var day: Date
     let scanAgain: () -> Void
 
     var body: some View {
@@ -134,6 +136,7 @@ struct FoodForm: View {
                     LabeledContent("Servings", value: servings.formatted(.number.precision(.fractionLength(0...2))))
                 }
             }
+            LogDayRow(day: $day)
             Section {
                 LabeledContent("Calories") { Text(total.calories, format: .number.precision(.fractionLength(0))).font(.title2.bold().monospacedDigit()) }
                 LabeledContent("Protein", value: Self.grams(total.protein))
@@ -230,6 +233,6 @@ private struct ScannerController: UIViewControllerRepresentable {
 #Preview("Found") {
     @Previewable @State var servings = 1.5
     NavigationStack {
-        FoodForm(food: .init(items: [.init(name: "Greek Yogurt (Fage)", quantity: "1 serving (170 g)")], calories: 90, protein: 18, carbs: 5, fat: 0), servings: $servings, scanAgain: {})
+        FoodForm(food: .init(items: [.init(name: "Greek Yogurt (Fage)", quantity: "1 serving (170 g)")], calories: 90, protein: 18, carbs: 5, fat: 0), servings: $servings, day: .constant(.now), scanAgain: {})
     }
 }

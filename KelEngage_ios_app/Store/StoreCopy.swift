@@ -172,6 +172,18 @@ final class StoreCopy {
         }
         struct MealEdit: Codable, Equatable {
             var description: String, calories: Double, protein: Double, carbs: Double, fat: Double
+            /// The items as edited; nil when the sheet didn't show them.
+            var items: [MealItem]? = nil
+            var as_recipe: Bool = false
+        }
+        /// One line of a meal (KH's MealItem): p, c, f are protein, carbs and fat in grams.
+        struct MealItem: Codable, Equatable, Identifiable, Hashable {
+            var name: String
+            var quantity: String
+            var calories: Double?
+            var p: Double?, c: Double?, f: Double?
+            var foodId: String? = nil
+            var id: String { name + "|" + quantity + "|" + String(calories ?? -1) }
         }
 
         /// The store save for a change Today used to send through the inbox; nil for a meal note, which needs Engage
@@ -249,6 +261,7 @@ final class StoreCopy {
         var newID: String? {
             switch self {
             case .addTodo: StoreCopy.newID("t")
+            case .editMeal(_, let edit) where edit.as_recipe: StoreCopy.newID("rc")
             case .soulFocusAdd: StoreCopy.newID("sf")
             case .weight, .recentMeal, .planDone, .scannedFood, .typedMeal, .exercise: UUID().uuidString.lowercased()
             default: nil

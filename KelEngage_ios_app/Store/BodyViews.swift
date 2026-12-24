@@ -16,6 +16,7 @@ struct DayLog: Decodable {
     struct Meal: Decodable, Identifiable {
         let id: String, name: String, time: String, calories: Double, protein: Double, carbs: Double, fat: Double
         let recipe_id: String?
+        var items: [StoreCopy.Save.MealItem]? = nil
     }
     struct Part: Decodable, Identifiable {
         let name: String, meals: [Meal], calories: Double, protein: Double
@@ -54,7 +55,7 @@ struct TrendsData: Decodable {
 }
 
 struct TrainingWeek: Decodable {
-    struct Item: Decodable, Identifiable { let id: String, activity: String, detail: String, note: String, done: Bool }
+    struct Item: Decodable, Identifiable { let id: String, activity: String, detail: String, note: String, done: Bool; var skipped: Bool? = nil }
     struct Day: Decodable, Identifiable { let day: String, label: String, is_today: Bool, past: Bool, items: [Item]; var id: String { day } }
     struct Earlier: Decodable, Identifiable { let start: String, done: Int, total: Int; var id: String { start } }
     let has_plan: Bool
@@ -274,25 +275,35 @@ private struct DeleteSwipe: ViewModifier {
     }
 }
 
-/// Changes a meal's name and numbers, as Engage web's meal edit does.
+/// Changes a meal as Engage web's meal edit does: its name and totals, and when it has items, each item's amount (a
+/// number at the start scales it), removing one or adding one, with the totals moving by the change.
 struct MealEditSheet: View {
+    @Environment(StoreCopy.self) private var copy
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     /// Calories, protein, carbs, fat as typed; read when Save is tapped, so the keyboard needn't be closed first.
     @State private var numbers: [String]
+    @State private var items: [StoreCopy.Save.MealItem]
+    @State private var amountOf: Int?
+    @State private var amount = ""
+    @State private var adding = false
+    @State private var newItem = ["", "", "", "", "", ""]
+    @State private var asRecipe = false
+    @State private var problem: String?
     let meal: DayLog.Meal
     private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
+    private var hasItems: Bool { !(meal.items ?? []).isEmpty }
 
     init(meal: DayLog.Meal) {
         self.meal = meal
         _name = State(initialValue: meal.name)
-        _numbers = State(initialValue: [meal.calories, meal.protein, meal.carbs, meal.fat]
-            .map { $0.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) })
+        _numbers = State(initialValue: [meal.calories, meal.protein, meal.carbs, meal.fat].map { Typed.text($0) })
+        _items = State(initialValue: meal.items ?? [])
     }
 
     private var values: [Double]? {
-        let v = numbers.map { Double($0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) ?? -1 }
+        let v = numbers.map { Typed.number($0) ?? -1 }
         return v.allSatisfy { $0 >= 0 } ? v : nil
     }
 
@@ -300,19 +311,22 @@ struct MealEditSheet: View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
+                if hasItems { itemsSection }
                 Section {
-                    ForEach(Self.fields.indices, id: \.self) { i in
-                        LabeledContent(Self.fields[i].0) {
-                            HStack {
-                                TextField(Self.fields[i].0, text: $numbers[i])
-                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                                Text(Self.fields[i].1).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
+                } header: {
+                    Text("Totals")
                 } footer: {
-                    Text(values == nil ? "Each number has to be 0 or more." : "Changing the numbers replaces the meal's items with one line for the whole meal.")
+                    Text(values == nil ? "Each number has to be 0 or more."
+                         : hasItems ? "Totals move with the items; a total you type keeps your change." : "Changing the numbers replaces the meal's items with one line for the whole meal.")
                 }
+                if hasItems && !items.isEmpty {
+                    Toggle(isOn: $asRecipe) {
+                        Text("Also Save as a Recipe")
+                        Text("Under its name in Recipes, to log again with amounts you can change.")
+                    }
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
             .navigationTitle("Change Meal")
             .keyboardDoneButton()
@@ -320,16 +334,118 @@ struct MealEditSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let v = values else { return }
-                        save?.run(.editMeal(meal.id, .init(description: name, calories: v[0], protein: v[1], carbs: v[2], fat: v[3])))
-                        dismiss()
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || values == nil || save == nil)
+                    Button("Save") { submit() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || values == nil || save == nil)
                 }
             }
+            .alert("Amount of \(amountOf.map { items[$0].name } ?? "")", isPresented: Binding(get: { amountOf != nil }, set: { if !$0 { amountOf = nil } })) {
+                TextField("Amount", text: $amount)
+                Button("Cancel", role: .cancel) { amountOf = nil }
+                Button("Done") { if let i = amountOf { change(["op": "amount", "i": i, "quantity": amount]) }; amountOf = nil }
+            } message: {
+                Text("A number at the start scales this item's calories and macros.")
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    @ViewBuilder private var itemsSection: some View {
+        Section {
+            let total = items.reduce(0.0) { $0 + max(0, $1.calories ?? 0) }
+            ForEach(items.indices, id: \.self) { i in
+                let it = items[i]
+                Button {
+                    amount = it.quantity
+                    amountOf = i
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(it.name).foregroundStyle(.primary)
+                            Text(it.quantity.isEmpty ? "Add amount" : it.quantity).font(.caption).foregroundStyle(Color.accentColor)
+                        }
+                        Spacer()
+                        if let cal = it.calories {
+                            Text("\(Num.whole(cal)) cal" + (items.count > 1 && total > 0 ? " · \(Int((max(0, cal) * 100 / total).rounded()))%" : ""))
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Changes the amount")
+                .swipeActions {
+                    Button("Remove", systemImage: "trash", role: .destructive) { change(["op": "remove", "i": i]) }
+                }
+            }
+            if adding {
+                TextField("Item", text: $newItem[0])
+                TextField("Amount (1 cup)", text: $newItem[1])
+                NumberRow("Calories", text: $newItem[2], unit: "cal")
+                NumberRow("Protein", text: $newItem[3], unit: "g")
+                NumberRow("Carbs", text: $newItem[4], unit: "g")
+                NumberRow("Fat", text: $newItem[5], unit: "g")
+                HStack {
+                    Button("Cancel") { adding = false }
+                    Spacer()
+                    Button("Add Item") { addItem() }.bold().disabled(newItem[0].trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .buttonStyle(.borderless)
+            } else {
+                Button("Add Item", systemImage: "plus") { newItem = ["", "", "", "", "", ""]; adding = true }
+            }
+        } header: {
+            Text("What's in It")
+        } footer: {
+            Text("Tap an item to change its amount; swipe left to remove it.")
+        }
+    }
+
+    private struct Changed: Decodable {
+        struct Totals: Decodable { let calories: Double, protein: Double, carbs: Double, fat: Double }
+        let items: [StoreCopy.Save.MealItem]
+        let totals: Totals
+    }
+
+    private func change(_ arg: [String: Any]) {
+        var a = arg
+        a["items"] = items.map { i -> [String: Any] in
+            var o: [String: Any] = ["name": i.name, "quantity": i.quantity]
+            if let v = i.calories { o["calories"] = v }
+            if let v = i.p { o["p"] = v }
+            if let v = i.c { o["c"] = v }
+            if let v = i.f { o["f"] = v }
+            if let v = i.foodId { o["foodId"] = v }
+            return o
+        }
+        let t = numbers.map { Typed.number($0) ?? 0 }
+        a["totals"] = ["calories": t[0], "protein": t[1], "carbs": t[2], "fat": t[3]]
+        guard let data = try? JSONSerialization.data(withJSONObject: a) else { return }
+        do {
+            let r = try Rules.shared.derive("mealItems", state: copy.state(), revision: copy.revision, today: ISO8601.localDay(),
+                                            arg: String(decoding: data, as: UTF8.self), as: Changed.self)
+            items = r.items
+            numbers = [Typed.text(r.totals.calories, digits: 0), Typed.text(r.totals.protein), Typed.text(r.totals.carbs), Typed.text(r.totals.fat)]
+            problem = nil
+        } catch {
+            problem = (error as? Rules.RulesError)?.message ?? error.localizedDescription
+        }
+    }
+
+    private func addItem() {
+        var item: [String: Any] = ["name": newItem[0], "quantity": newItem[1]]
+        for (k, i) in [("calories", 2), ("p", 3), ("c", 4), ("f", 5)] { if let v = Typed.number(newItem[i]) { item[k] = v } }
+        change(["op": "add", "item": item])
+        adding = false
+    }
+
+    private func submit() {
+        guard let save, let v = values else { return }
+        let request = StoreCopy.Save.editMeal(meal.id, .init(description: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                             calories: v[0], protein: v[1], carbs: v[2], fat: v[3],
+                                                             items: hasItems ? items : nil, as_recipe: asRecipe))
+        if case .problem(let message) = copy.check(request) { problem = message; return }
+        save.run(request)
+        dismiss()
     }
 }
 
@@ -480,12 +596,12 @@ struct TrainingView: View {
                             }
                             ForEach(day.items) { item in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(item.done ? Color.green : day.past ? Color.orange : Color.secondary)
-                                        .accessibilityLabel(item.done ? "Done" : day.past ? "Missed" : "Not done yet")
+                                    Image(systemName: item.done ? "checkmark.circle.fill" : item.skipped == true ? "forward.circle" : "circle")
+                                        .foregroundStyle(item.done ? Color.green : item.skipped == true ? Color.secondary : day.past ? Color.orange : Color.secondary)
+                                        .accessibilityLabel(item.done ? "Done" : item.skipped == true ? "Skipped" : day.past ? "Missed" : "Not done yet")
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.activity).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
-                                        let detail = [item.detail, item.note].filter { !$0.isEmpty }.joined(separator: " · ")
+                                        let detail = [item.detail, item.note, item.skipped == true ? "Skipped" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
                                         if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
                                     }
                                 }

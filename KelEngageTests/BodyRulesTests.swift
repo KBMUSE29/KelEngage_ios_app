@@ -321,6 +321,48 @@ struct BodyRulesTests {
         #expect(plan.ops.first?.object?["data"]?.object?["max"] == Self.n(13))
     }
 
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aMealsItemsAreChangedAsTheWebChangesThem() throws {
+        let toast = Self.doc("entries/e8", ["type": Self.s("meal"), "date": Self.s("2026-12-23"), "createdAt": Self.s("2026-12-23T16:00:00.000Z"),
+            "modifiedAt": Self.s("2026-12-23T16:00:00.000Z"), "deviceId": Self.s("kel-engage"), "source": Self.s("manual"), "deleted": .bool(false),
+            "description": Self.s("Toast and egg"), "calories": Self.n(310), "protein": Self.n(14), "carbs": Self.n(30), "fat": Self.n(12),
+            "items": .array([.object(["name": Self.s("Toast"), "quantity": Self.s("2 slices"), "calories": Self.n(200), "p": Self.n(6), "c": Self.n(30), "f": Self.n(2)]),
+                             .object(["name": Self.s("Egg"), "quantity": Self.s("1 large"), "calories": Self.n(70), "p": Self.n(6), "c": Self.n(0), "f": Self.n(5)])])])
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: (Self.docs + [toast]).map { ($0.path, $0) }))
+        let day = try Rules.shared.derive("day", state: state, revision: -811, today: "2026-12-23", arg: "2026-12-23", as: DayLog.self)
+        let meal = try #require(day.food.flatMap { $0.meals }.first { $0.id == "e8" })
+        #expect(meal.items?.map { $0.name } == ["Toast", "Egg"])
+        struct Changed: Decodable { let items: [StoreCopy.Save.MealItem]; let totals: [String: Double] }
+        func change(_ arg: String, _ rev: Int) throws -> Changed {
+            try Rules.shared.derive("mealItems", state: state, revision: rev, today: "2026-12-23", arg: arg, as: Changed.self)
+        }
+        let items = #"[{"name":"Toast","quantity":"2 slices","calories":200,"p":6,"c":30,"f":2},{"name":"Egg","quantity":"1 large","calories":70,"p":6,"c":0,"f":5}]"#
+        let totals = #"{"calories":310,"protein":14,"carbs":30,"fat":12}"#        // 40 cal Kel typed on top of the items stays
+        let one = try change(#"{"op":"amount","i":0,"quantity":"1 slice","items":\#(items),"totals":\#(totals)}"#, -812)
+        #expect(one.items[0].calories == 100 && one.items[0].c == 15 && one.totals["calories"] == 210 && one.totals["carbs"] == 15)
+        let noEgg = try change(#"{"op":"remove","i":1,"items":\#(items),"totals":\#(totals)}"#, -813)
+        #expect(noEgg.items.count == 1 && noEgg.totals["calories"] == 240 && noEgg.totals["fat"] == 7)
+        let more = try change(#"{"op":"add","item":{"name":"Butter","quantity":"1 tbsp","calories":"100","f":"11"},"items":\#(items),"totals":\#(totals)}"#, -814)
+        #expect(more.items.count == 3 && more.totals["calories"] == 410 && more.totals["fat"] == 23)
+        #expect(throws: Rules.RulesError.self) { try change(#"{"op":"add","item":{"name":" "},"items":[],"totals":{}}"#, -815) }
+
+        let edit = StoreCopy.Save.MealEdit(description: "Toast", calories: 210, protein: 8, carbs: 15, fat: 7, items: one.items, as_recipe: true)
+        let (plan, _) = try Self.save(.editMeal("e8", edit), extra: [toast])
+        #expect(plan.note == "Meal saved, and kept as a recipe" && plan.ops.count == 2)
+        #expect(plan.ops.first?.object?["path"].flatMap { if case .string(let p) = $0 { p.hasPrefix("recipes/rc") } else { false } } == true)
+        let saved = plan.ops.last?.object?["data"]?.object
+        #expect(Self.list(saved?["items"]).count == 2 && saved?["calories"] == Self.n(210))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aSkippedWorkoutIsNotDone() throws {
+        let plan = Self.doc("plan/current", ["schemaVersion": Self.n(1), "updatedAt": Self.s("2026-12-20T12:00:00.000Z"), "weeks": .array([
+            .object(["weekStart": Self.s("2026-12-20"), "generatedAt": Self.s("2026-12-20T12:00:00.000Z"), "feedback": .array([]), "items": .array([
+                .object(["id": Self.s("p1"), "day": Self.s("2026-12-23"), "activity": Self.s("Squats"), "sets": Self.n(3), "reps": Self.n(8), "skipped": .bool(true)])])])])])
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: (Self.docs + [plan]).map { ($0.path, $0) }))
+        let t = try Rules.shared.derive("training", state: state, revision: -821, today: "2026-12-23", as: TrainingWeek.self)
+        let item = try #require(t.days.flatMap(\.items).first)
+        #expect(item.done == false && item.skipped == true)
+    }
+
     @Test func todaysChangesMapToStoreSaves() {
         #expect(StoreCopy.Save(.mealNote(text: "soup", date: "2026-12-23")) == nil)   // Engage web estimates it
         #expect(StoreCopy.Save(.checkOff(taskID: "t1", title: "x")) == .checkOff("t1"))

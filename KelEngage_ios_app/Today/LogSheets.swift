@@ -11,9 +11,11 @@ struct MealNoteSheet: View {
     @State private var byHand = false
     @State private var numbers = ["", "", "", ""]
     @State private var problem: String?
+    @State private var day = Date.now
     @FocusState private var isFocused: Bool
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var date: String { ISO8601.localDay(day) }
     private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
 
     var body: some View {
@@ -27,6 +29,7 @@ struct MealNoteSheet: View {
                     Text(byHand ? "Leave a macro blank if you don't know it; it counts as 0."
                          : "Tap the microphone on the keyboard to dictate. In Kel Engage, tap Estimate on this meal to work out its calories.")
                 }
+                LogDayRow(day: $day)
                 if save != nil {
                     Section {
                         Toggle("Enter by Hand", isOn: $byHand.animation())
@@ -53,12 +56,12 @@ struct MealNoteSheet: View {
 
     private func submit() {
         guard byHand, let save else {
-            log(.mealNote(text: String(trimmed.prefix(500)), date: ISO8601.localDay()))
+            log(.mealNote(text: String(trimmed.prefix(500)), date: date))
             dismiss()
             return
         }
         let request = StoreCopy.Save.typedMeal(.init(description: trimmed, calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3],
-                                                     date: ISO8601.localDay()))
+                                                     date: date))
         if case .problem(let message) = copy.check(request) { problem = message; return }
         save.run(request)
         dismiss()
@@ -159,13 +162,15 @@ struct RecentMealsView: View {
     let log: (Change) -> Void
     @Environment(\.storeSave) private var storeSave
     @State private var sent: Set<String> = []
+    @State private var day = Date.now
 
     var body: some View {
         List {
+            LogDayRow(day: $day)
             Section {
                 ForEach(meals) { meal in
                     Button {
-                        log(.recentMeal(key: meal.key, name: meal.name, calories: meal.calories, date: ISO8601.localDay()))
+                        log(.recentMeal(key: meal.key, name: meal.name, calories: meal.calories, date: ISO8601.localDay(day)))
                         sent.insert(meal.key)
                     } label: {
                         HStack {
@@ -215,5 +220,18 @@ private struct SheetButtons: ViewModifier {
                     Button(confirm) { action(); dismiss() }.disabled(isDisabled)
                 }
             }
+    }
+}
+
+/// The day a meal goes on, today or earlier, as Engage web's Log Meal lets Kel pick (a meal he forgot yesterday).
+struct LogDayRow: View {
+    @Binding var day: Date
+
+    var body: some View {
+        Section {
+            DatePicker("Day", selection: $day, in: ...Date.now, displayedComponents: .date)
+        } footer: {
+            if !Calendar.current.isDateInToday(day) { Text("This meal goes on \(day.formatted(.dateTime.weekday(.wide).month().day())).") }
+        }
     }
 }

@@ -126,10 +126,19 @@ var BODY = {
       var v = +d[k]; if (!isFinite(v) || v < 0) throw new Error('Numbers can’t be negative.'); patch[k] = Math.round(v * 10) / 10;
     });
     patch.description = desc.slice(0, 300);
-    // One item stands for the meal when its numbers change, so the items still add up to the totals.
-    var same = ['calories', 'protein', 'carbs', 'fat'].every(function (k) { return patch[k] === e[k]; });
-    if (!same) patch.items = [{ name: patch.description, quantity: '', calories: patch.calories, p: patch.protein, c: patch.carbs, f: patch.fat }];
-    return { ops: NA.editEntry(S, a.id, patch, a.now), note: 'Meal saved' };
+    patch.calories = Math.round(patch.calories);
+    if (Array.isArray(d.items)) {
+      // Edited in Change Meal's item list (fb-mxtdqoypsmyva), saved as they are.
+      patch.items = d.items;
+    } else {
+      // Without items shown, one item stands for the meal when its numbers change, so the items still add up.
+      var same = ['calories', 'protein', 'carbs', 'fat'].every(function (k) { return patch[k] === e[k]; });
+      if (!same) patch.items = [{ name: patch.description, quantity: '', calories: patch.calories, p: patch.protein, c: patch.carbs, f: patch.fat }];
+    }
+    var ops = [];
+    // Also save as a recipe (fb-mxc8sk8ywxx09): the recipe first, then the meal, in one commit.
+    if (d.as_recipe && patch.items && patch.items.length) ops = NA.recipeFromMeal(patch.description, patch.items, a.now, a.new_id);
+    return { ops: ops.concat(NA.editEntry(S, a.id, patch, a.now)), note: d.as_recipe ? 'Meal saved, and kept as a recipe' : 'Meal saved' };
   },
   delete_entry: function (S, today, a, NA) {
     var e = NA.byId(S.entries || [], a.id);

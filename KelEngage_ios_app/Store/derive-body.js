@@ -32,7 +32,11 @@
     var parts = [{ name: 'Morning', meals: [] }, { name: 'Midday', meals: [] }, { name: 'Evening', meals: [] }];
     food.forEach(function (e) {
       var h = hour(e), i = h === null ? 1 : h < 11 ? 0 : h < 16 ? 1 : 2, rc = NA().recipeOfEntry ? NA().recipeOfEntry(S, e) : null;
-      parts[i].meals.push({ id: e.id, name: e.description || 'Meal', time: clock(e), calories: num(e.calories), protein: num(e.protein), carbs: num(e.carbs), fat: num(e.fat), recipe_id: rc ? rc.id : null });
+      parts[i].meals.push({ id: e.id, name: e.description || 'Meal', time: clock(e), calories: num(e.calories), protein: num(e.protein), carbs: num(e.carbs), fat: num(e.fat), recipe_id: rc ? rc.id : null,
+        items: (Array.isArray(e.items) ? e.items : []).map(function (it) {
+          return { name: String(it.name || ''), quantity: String(it.quantity || ''), calories: it.calories == null ? null : num(it.calories),
+            p: it.p == null ? null : num(it.p), c: it.c == null ? null : num(it.c), f: it.f == null ? null : num(it.f), foodId: it.foodId || null };
+        }) });
     });
     parts = parts.filter(function (p) { return p.meals.length; }).map(function (p) {
       return { name: p.name, meals: p.meals, calories: Math.round(p.meals.reduce(function (n, m) { return n + m.calories; }, 0)), protein: Math.round(p.meals.reduce(function (n, m) { return n + m.protein; }, 0)) };
@@ -66,7 +70,8 @@
           due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null };
       }),
       calories: { eaten: Math.round(eaten), target: cal ? cal.target : null },
-      plan: todayPlan ? todayPlan.items.map(function (it) { return { id: it.id, activity: it.activity, detail: it.detail || null, done: it.done }; }) : [],
+      // A workout Kel skipped on the web (2026.12.24-2) says so; it isn't done and Done still logs it.
+      plan: todayPlan ? todayPlan.items.map(function (it) { return { id: it.id, activity: it.activity, detail: [it.detail, it.skipped ? 'Skipped' : ''].filter(Boolean).join(' · ') || null, done: it.done }; }) : [],
       // The Recent list + Meal shows (the week before today), as the snapshot sends it.
       recent: KH().recentMeals.listRecentMeals((S.entries || []).filter(function (e) { return e && !e.deleted; }), today).slice(0, 30).map(function (r) {
         return { key: r.key, name: r.latest.description.trim(), calories: Math.round(r.usual.calories) };
@@ -170,6 +175,25 @@
     throw new Error('Unknown exercise step ' + a.op);
   };
 
+  /* A meal's items in Change Meal (mealEdit.ts, as Engage web's items editor): a new amount scales an item when both
+   * amounts start with a number; removing or adding an item moves each total by the change, so a total Kel typed
+   * keeps its own adjustment. arg: {op: 'amount'|'remove'|'add', items, totals, i, quantity, item}. */
+  KEPhone.mealItems = function (S, today, arg) {
+    var K = KH(), a = JSON.parse(arg || '{}'), before = a.items || [], after = before.slice(), t = a.totals || {};
+    function clean(it) {
+      var o = { name: String(it.name || '').trim().slice(0, 200), quantity: String(it.quantity || '').trim().slice(0, 200) };
+      ['calories', 'p', 'c', 'f'].forEach(function (k) { var v = it[k]; if (v !== null && v !== undefined && v !== '' && isFinite(+v)) o[k] = Math.max(0, +v); });
+      if (it.foodId) o.foodId = it.foodId;
+      return o;
+    }
+    before = before.map(clean); after = before.slice();
+    if (a.op === 'amount') after[a.i] = K.mealEdit.setItemQuantity(before[a.i], a.quantity);
+    else if (a.op === 'remove') after.splice(a.i, 1);
+    else if (a.op === 'add') { var it = clean(a.item || {}); if (!it.name) throw new Error('Name the item.'); after.push(it); }
+    var totals = K.mealEdit.retotal({ calories: +t.calories || 0, protein: +t.protein || 0, carbs: +t.carbs || 0, fat: +t.fat || 0 }, before, after);
+    return { items: after, totals: totals };
+  };
+
   /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
   KEPhone.trends = function (S, today, arg) {
     var range = +arg === 90 ? 90 : 30, start = KH().dates.addDays(today, -(range - 1)), u = units(S);
@@ -212,7 +236,8 @@
       var parts = [];
       if (it.sets !== undefined) parts.push(it.sets + ' × ' + (it.reps !== undefined ? it.reps : 10));
       if (it.durationMin !== undefined) parts.push(Math.round(it.durationMin) + ' min');
-      return { id: it.id, activity: it.activity || '', detail: parts.join(' · '), note: it.note || '', done: P.isItemDone(it, entries) };
+      var done = P.isItemDone(it, entries);
+      return { id: it.id, activity: it.activity || '', detail: parts.join(' · '), note: it.note || '', done: done, skipped: !!it.skipped && !done };
     }
     var goals = file && Array.isArray(file.goals) ? file.goals.map(function (gl) { return P.goalItemSummary(gl, today); }) : [];
     if (!week) return { has_plan: !!file, goals: goals, schedule: file && file.goal ? P.scheduleSummary(file.goal) : '', days: [], done: 0, total: 0, earlier: [] };
