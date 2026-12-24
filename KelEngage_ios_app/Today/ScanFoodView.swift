@@ -23,6 +23,7 @@ struct ScanFoodView: View {
         NavigationStack {
             content
                 .navigationTitle(title)
+                .keyboardDoneButton()
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif

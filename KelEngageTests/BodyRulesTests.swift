@@ -238,6 +238,18 @@ struct BodyRulesTests {
         #expect(!none.has)
     }
 
+    @Test(.enabled(if: Rules.shared.isAvailable)) func theListsForTheWatchAndNotificationsComeFromTheStore() throws {
+        var docs = Self.docs
+        docs.append(Self.doc("tasks/td1", ["title": Self.s("Renew tags"), "status": Self.s("queued"), "order": Self.n(1), "due": Self.s("2026-12-24"),
+                                           "project_id": .null, "created": Self.s("2026-12-01T00:00:00.000Z")]))
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let snap = try Rules.shared.derive("snapshot", state: state, revision: -701, today: "2026-12-23", as: Snapshot.self)
+        #expect(snap.today == "2026-12-23" && snap.todos.map(\.title) == ["Renew tags"])
+        #expect(snap.due_soon?.first?.due == "2026-12-24")                  // what the due-tomorrow notification reads
+        #expect(snap.health?.calories?.eaten == 1100 && snap.health?.calories?.target == 2000)
+        #expect(snap.health?.weight?.kg == 85 && snap.health?.today == "2026-12-23")
+    }
+
     @Test func todaysChangesMapToStoreSaves() {
         #expect(StoreCopy.Save(.mealNote(text: "soup", date: "2026-12-23")) == nil)   // Engage web estimates it
         #expect(StoreCopy.Save(.checkOff(taskID: "t1", title: "x")) == .checkOff("t1"))

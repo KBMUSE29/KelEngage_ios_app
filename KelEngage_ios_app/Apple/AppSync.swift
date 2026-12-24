@@ -47,7 +47,7 @@ final class AppSync {
         if refreshingLists {
             await today.refresh()
             await AppServices.storeCopy.refresh()
-            WatchLink.shared.send(snapshot: today.snapshot, inbox: today.inbox, host: upload.companion?.baseURL.host())
+            WatchLink.shared.send(snapshot: lists, inbox: today.inbox, host: upload.companion?.baseURL.host())
         }
         await syncApple()
         await syncNotifications()
@@ -70,13 +70,33 @@ final class AppSync {
                 if !failures.isEmpty { Task { await notifications.tellAboutFailures(failures) } }
                 await calendar.shareCalendar(with: api)
             }
-            calendar.syncReminders(snapshot: today.snapshot, isCheckedOff: today.isCheckedOff) { today.enqueue(.checkOff(taskID: $0, title: $1)) }
+            calendar.syncReminders(snapshot: lists, isCheckedOff: today.isCheckedOff) { [weak self] id, title in self?.checkOff(id, title) }
         } while runAgain
     }
 
     private func syncNotifications() async {
         let dates = notifications.settings.importantDates ? calendar.importantDates(calendarID: notifications.settings.importantCalendarID) : []
-        await notifications.reschedule(snapshot: today.snapshot, isCheckedOff: today.isCheckedOff, calendarDates: dates)
+        await notifications.reschedule(snapshot: lists, isCheckedOff: today.isCheckedOff, calendarDates: dates)
+    }
+
+    /// The lists: built from the shared store when this phone may read it (current without Engage web open), else the
+    /// copy Engage web sends while it's open.
+    private var lists: Snapshot? {
+        let copy = AppServices.storeCopy
+        if upload.usesDeviceToken, copy.isComplete, !copy.notAllowed,
+           let snap = try? Rules.shared.derive("snapshot", state: copy.state(), revision: copy.revision, today: ISO8601.localDay(), as: Snapshot.self) {
+            return snap
+        }
+        return today.snapshot
+    }
+
+    /// A to-do completed in Reminders: saved to the store after the switch, else (or offline) through the inbox.
+    private func checkOff(_ id: String, _ title: String) {
+        let copy = AppServices.storeCopy
+        guard copy.isSwitched, copy.commit != nil else { today.enqueue(.checkOff(taskID: id, title: title)); return }
+        Task {
+            do { try await copy.save(.checkOff(id)) } catch { today.enqueue(.checkOff(taskID: id, title: title)) }
+        }
     }
 
     /// Asks iOS for a background run in an hour or more; iOS picks the moment.

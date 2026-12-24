@@ -292,6 +292,7 @@ private struct MealEditSheet: View {
                 }
             }
             .navigationTitle("Change Meal")
+            .keyboardDoneButton()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

@@ -111,6 +111,24 @@
     };
   };
 
+  /* The lists Engage web sends the Companion while it's open (R.workSnapshot plus from-work.js's Health side), built
+   * here from the store, so the Watch, Reminders and notifications stay current without Engage web open. */
+  KEPhone.snapshot = function (S, today, now) {
+    var R = NA(), K = KH(), snap = R.workSnapshot(S, today, now || new Date().toISOString());
+    var all = (S.entries || []).filter(function (e) { return e && !e.deleted; }), settings = R.healthSettings(S.meta);
+    var eaten = K.totals.computeDailyTotals(R.dayView(S, today, []).counted).calories;
+    var w = all.filter(function (e) { return e.type === 'weight' && e.date <= today && K.weight.isPlausibleWeightKg(e.kg); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).pop();
+    var t = KEPhone.today(S, today);
+    snap.health = {
+      today: today, units: R.healthUnits(S.meta),
+      calories: { eaten: Math.round(eaten), target: settings ? settings.dailyCalorieTarget : null },
+      weight: w ? { date: w.date, kg: Math.round(w.kg * 100) / 100 } : null,
+      plan: t.plan, recent: t.recent
+    };
+    return snap;
+  };
+
   /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
   KEPhone.trends = function (S, today, arg) {
     var range = +arg === 90 ? 90 : 30, start = KH().dates.addDays(today, -(range - 1)), u = units(S);

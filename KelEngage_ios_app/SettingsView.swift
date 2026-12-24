@@ -123,6 +123,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .keyboardDoneButton()
         }
     }
 
@@ -135,4 +136,22 @@ struct SettingsView: View {
         }
     }
 
+}
+
+extension View {
+    /// A Done button above the keyboard, for number pads, which have no Return key to close them.
+    func keyboardDoneButton() -> some View {
+        #if os(iOS)
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
+        #else
+        self
+        #endif
+    }
 }
