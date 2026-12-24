@@ -1,23 +1,30 @@
 import SwiftUI
 
-/// The Basic Logger: calories, meals, weigh-in, today's training and to-dos.
+/// Today at a glance, like Engage web's Snapshot: what's next, what's coming, today's training, calories left and
+/// Soul's focus, with the logs a tap away. Everything else lives in Mind, Body and Soul.
 struct TodayView: View {
     @Environment(TodayStore.self) private var store
     @Environment(UploadStore.self) private var uploadStore
-    /// Opens the Settings tab.
-    let openSettings: () -> Void
-
+    #if os(iOS)
+    @Environment(AppleCalendarStore.self) private var calendar
+    #endif
     @Environment(StoreCopy.self) private var copy
     @Environment(\.storeSave) private var storeSave
-    @State private var sheet: Sheet?
-    @State private var logged = 0
+    /// Opens another tab (Body for calories and training, Soul for the focus).
+    let open: (AppTab) -> Void
+
+    @State private var sheet: LogSheet?
+    @State private var showsSettings = false
+    @State private var shortcut: Shortcut?
+
+    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
-
-    enum Sheet: String, Identifiable {
-        case scan, meal, weight, todo, exercise
-        var id: String { rawValue }
-    }
+    @State private var actions = DerivedModel<ActionsLists>("actions")
+    @State private var lists = DerivedModel<Snapshot>("snapshot")
+    @State private var soulCard = SoulWidgetState.load().card
+    @State private var events: [String: [WeekView.Item]] = [:]
+    @AppStorage("bodySection") private var bodySection = BodySection.meals
 
     var body: some View {
         NavigationStack {
@@ -28,91 +35,184 @@ struct TodayView: View {
                     } description: {
                         Text("Pair this iPhone with Kel Engage to see today's calories, training and to-dos.")
                     } actions: {
-                        Button("Open Settings", action: openSettings).buttonStyle(.borderedProminent)
+                        Button("Open Settings") { showsSettings = true }.buttonStyle(.borderedProminent)
                     }
                 } else {
                     list
                 }
             }
             .navigationTitle("Today")
-        }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .scan: ScanFoodView { record($0) }
-            case .meal: MealNoteSheet { record($0) }
-            case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
-            case .todo: AddTodoSheet { record($0) }
-            case .exercise: LogExerciseSheet()
+            .navigationDestination(item: $shortcut) { place in
+                switch place {
+                case .briefing: BriefingView()
+                case .snapshot: SnapshotView()
+                case .projects: ProjectsView()
+                case .waiting: WaitingView()
+                case .week:
+                    #if os(iOS)
+                    WeekView(todos: todos)
+                    #endif
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Settings", systemImage: "gearshape") { showsSettings = true }
+                }
             }
         }
-        .sensoryFeedback(.success, trigger: logged)
+        .logSheets($sheet)
+        .sheet(isPresented: $showsSettings) { SettingsView() }
     }
 
     private var list: some View {
         List {
             if let problem = store.problem {
-                Label(problem, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
-            Section { CaloriesCard(calories: store.calories(live: today?.calories)) }
-            logSection
+            Section {
+                Button { bodySection = .meals; open(.body) } label: {
+                    CaloriesCard(calories: store.calories(live: today?.calories))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Body")
+                HStack {
+                    TileButton(title: "Meal", systemImage: "fork.knife") { sheet = .meal }
+                    TileButton(title: "Scan", systemImage: "barcode.viewfinder") { sheet = .scan }
+                    TileButton(title: "Weight", systemImage: "scalemass") { sheet = .weight }
+                    if storeSave != nil {
+                        TileButton(title: "Exercise", systemImage: "figure.strengthtraining.traditional") { sheet = .exercise }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            nextUp
+            comingUp
             trainingSection
-            todoSection
+            soulSection
             if !store.queue.isEmpty { onTheWaySection }
             if uploadStore.usesDeviceToken {
-                Section("Actions") {
-                    NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
-                    NavigationLink { BriefingView() } label: { Label("Briefing", systemImage: "newspaper") }
-                    #if os(iOS)
-                    NavigationLink { WeekView(todos: today?.todos ?? store.snapshot?.todos ?? []) } label: { Label("This Week", systemImage: "calendar") }
-                    #endif
-                    NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
-                    NavigationLink { WaitingView() } label: { Label("Waiting On", systemImage: "hourglass") }
-                }
-                Section("Body") {
-                    NavigationLink { DayLogView() } label: { Label("Logger", systemImage: "fork.knife.circle") }
-                    NavigationLink { TrendsView() } label: { Label("Trends", systemImage: "chart.xyaxis.line") }
-                    NavigationLink { TrainingView() } label: { Label("Training", systemImage: "figure.strengthtraining.traditional") }
-                    NavigationLink { RecipesView() } label: { Label("Recipes", systemImage: "book") }
-                }
-                Section("Mind") {
-                    NavigationLink { MindView() } label: { Label("Memory Games", systemImage: "brain.head.profile") }
-                    NavigationLink { PalaceView() } label: { Label("Card Palace", systemImage: "building.columns") }
+                Section {
+                    HStack {
+                        TileButton(title: "Briefing", systemImage: "newspaper", tint: .indigo) { shortcut = .briefing }
+                        TileButton(title: "Snapshot", systemImage: "list.bullet.rectangle", tint: .indigo) { shortcut = .snapshot }
+                        TileButton(title: "Projects", systemImage: "folder", tint: .indigo) { shortcut = .projects }
+                        TileButton(title: "Waiting", systemImage: "hourglass", tint: .indigo) { shortcut = .waiting }
+                    }
+                    .padding(.vertical, 4)
                 }
             }
             FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)
         }
+        .listSectionSpacing(.compact)
         .refreshable {
             async let a: Void = store.refresh()
             async let b: Void = copy.refresh()
             _ = await (a, b)
+            reload()
         }
         .task { if uploadStore.usesDeviceToken { await copy.refresh() } }
-        .onChange(of: copy.revision, initial: true) { live.update(copy: copy) }
-    }
-
-    private var logSection: some View {
-        Section("Log") {
-            Button("Scan Barcode", systemImage: "barcode.viewfinder") { sheet = .scan }
-            Button("Log Meal", systemImage: "fork.knife") { sheet = .meal }
-            if let recent = today?.recent ?? store.snapshot?.health?.recent, !recent.isEmpty {
-                NavigationLink {
-                    RecentMealsView(meals: recent) { record($0) }
-                } label: {
-                    Label("Recent Meals", systemImage: "clock.arrow.circlepath")
-                }
-            }
-            Button("Weigh In", systemImage: "scalemass") { sheet = .weight }
-            if storeSave != nil { Button("Log Exercise", systemImage: "figure.strengthtraining.traditional") { sheet = .exercise } }
+        .onAppear(perform: reload)
+        .onChange(of: copy.revision, initial: true) {
+            live.update(copy: copy)
+            actions.update(copy: copy)
+            lists.update(copy: copy)
         }
     }
+
+    // MARK: Next up and coming up
+
+    private var dayToday: String { ISO8601.localDay() }
+    private var tomorrow: String { Days.adding(1, to: dayToday) }
+
+    /// To-dos: the store's (or the snapshot's) open to-dos, soonest due first.
+    private var todos: [Snapshot.TodoItem] { today?.todos ?? store.snapshot?.todos ?? [] }
+
+    @ViewBuilder private var nextUp: some View {
+        let lists = uploadStore.usesDeviceToken && !copy.notAllowed ? actions.lists : nil
+        // Due today or past due first, then undated ones to fill three; dated later ones are in Coming Up.
+        let due = todos.filter { ($0.due ?? "9") <= dayToday }
+        let shownTodos = Array(due.prefix(5)) + Array(todos.filter { $0.due == nil }.prefix(max(0, 3 - due.count)))
+        Section {
+            if let focus = lists?.focus, !focus.isEmpty {
+                Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(shownTodos) { todo in todoRow(todo) }
+            if let next = lists?.next_five.prefix(3), !next.isEmpty {
+                ForEach(Array(next)) { item in
+                    CheckRow(title: item.title, detail: item.project, isDone: store.isCheckedOff(item.id)) {
+                        guard !store.isCheckedOff(item.id) else { return }
+                        record(.checkOff(taskID: item.id, title: item.title))
+                    }
+                }
+            }
+            if shownTodos.isEmpty && (lists?.next_five.isEmpty ?? true) {
+                Text("Nothing due. Enjoy the day.").foregroundStyle(.secondary)
+            }
+            Button("Add To-Do", systemImage: "plus") { sheet = .todo }
+        } header: {
+            HStack {
+                Text("Next Up")
+                Spacer()
+                if uploadStore.usesDeviceToken {
+                    Button("All") { shortcut = .snapshot }.font(.subheadline).textCase(nil)
+                }
+            }
+        }
+    }
+
+    private func todoRow(_ todo: Snapshot.TodoItem) -> some View {
+        let done = store.isCheckedOff(todo.id)
+        return CheckRow(title: todo.title, detail: Self.detail(todo), isDone: done) {
+            if let cid = store.checkOffCID(todo.id) {
+                Task { await store.cancel(cid) }
+            } else if !done {
+                record(.checkOff(taskID: todo.id, title: todo.title))
+            }
+        }
+    }
+
+    /// Today's and tomorrow's events, and anything due later this week.
+    @ViewBuilder private var comingUp: some View {
+        let todayEvents = events[dayToday] ?? [], tomorrowEvents = events[tomorrow] ?? []
+        let week = Days.adding(7, to: dayToday)
+        let dueLater = dueSoon.filter { $0.due > dayToday && $0.due <= week }
+        if !todayEvents.isEmpty || !tomorrowEvents.isEmpty || !dueLater.isEmpty {
+            Section("Coming Up") {
+                ForEach(todayEvents) { e in eventRow(e, day: "Today") }
+                ForEach(tomorrowEvents) { e in eventRow(e, day: "Tomorrow") }
+                ForEach(dueLater.prefix(4)) { item in
+                    LabeledContent {
+                        Text(item.due == tomorrow ? "Tomorrow" : DayText.short(item.due) ?? item.due).foregroundStyle(.secondary)
+                    } label: {
+                        Label(item.title, systemImage: "checklist")
+                    }
+                }
+                Button("The Week Ahead") { shortcut = .week }
+            }
+        }
+    }
+
+    private func eventRow(_ e: WeekView.Item, day: String) -> some View {
+        LabeledContent {
+            Text("\(day) · \(e.time)").monospacedDigit().foregroundStyle(.secondary)
+        } label: {
+            Label(e.title, systemImage: "calendar")
+        }
+    }
+
+    /// Every open task due soon: the store's lists when they're here (any project step), else the snapshot's.
+    private var dueSoon: [Snapshot.DueItem] {
+        let snap = (uploadStore.usesDeviceToken && !copy.notAllowed ? lists.lists : nil) ?? store.snapshot
+        return (snap?.due_soon ?? []).filter { !store.isCheckedOff($0.id) }
+    }
+
+    // MARK: Training and Soul
 
     @ViewBuilder
     private var trainingSection: some View {
         let plan = today?.plan ?? store.plan()
         if !plan.isEmpty {
-            Section("Today's Training") {
+            Section {
                 ForEach(plan) { item in
                     let done = item.done == true || store.isPlanDone(item.id)
                     CheckRow(title: item.activity, detail: item.detail, isDone: done) {
@@ -121,23 +221,38 @@ struct TodayView: View {
                     }
                     .disabled(done)
                 }
+            } header: {
+                HStack {
+                    Text("Today's Training")
+                    Spacer()
+                    Button("Body") { bodySection = .exercise; open(.body) }.font(.subheadline).textCase(nil)
+                }
             }
         }
     }
 
-    private var todoSection: some View {
-        Section("To-Dos") {
-            ForEach(today?.todos ?? store.snapshot?.todos ?? []) { todo in
-                let done = store.isCheckedOff(todo.id)
-                CheckRow(title: todo.title, detail: Self.detail(todo), isDone: done) {
-                    if let cid = store.checkOffCID(todo.id) {
-                        Task { await store.cancel(cid) }
-                    } else if !done {
-                        record(.checkOff(taskID: todo.id, title: todo.title))
+    @ViewBuilder private var soulSection: some View {
+        if let card = soulCard, card.lesson != nil || !card.working_on.isEmpty {
+            Section {
+                Button { open(.soul) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let lesson = card.lesson {
+                            Text(lesson.title).font(.headline)
+                            Label(lesson.practice, systemImage: lesson.done && card.today == dayToday ? "checkmark.circle.fill" : "circle")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        if let focus = card.working_on.first {
+                            Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Soul")
+            } header: {
+                Text("Soul")
             }
-            Button("Add To-Do", systemImage: "plus") { sheet = .todo }
         }
     }
 
@@ -162,22 +277,24 @@ struct TodayView: View {
         }
     }
 
-    /// After the switch a change is saved straight to the shared store, as Engage web saves it; before it, or offline,
-    /// or for a meal note (Engage web estimates it), it goes through the inbox as before.
-    private func record(_ change: Change) {
-        logged += 1
-        if let storeSave, let request = StoreCopy.Save(change) {
-            storeSave.run(request) { _ = store.enqueue(change) }
-        } else {
-            _ = store.enqueue(change)
-        }
+    @Environment(\.logChange) private var logChange
+    private func record(_ change: Change) { logChange?(change) }
+
+    private func reload() {
+        soulCard = SoulWidgetState.load().card
+        #if os(iOS)
+        events = WeekView.events(on: [dayToday, tomorrow], calendar: calendar)
+        #endif
     }
 
     /// The store's lists, when this iPhone may read them and they have loaded.
     private var today: StoreToday? { uploadStore.usesDeviceToken && !copy.notAllowed ? live.lists : nil }
 
     private static func detail(_ todo: Snapshot.TodoItem) -> String? {
-        let due = todo.due.flatMap { Days.date($0) }.map { "Due " + $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
+        let today = ISO8601.localDay()
+        let due = todo.due.flatMap { d in Days.date(d).map { (d, $0) } }.map { d, date in
+            d == today ? "Due today" : (d < today ? "Past due · " : "Due ") + date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
         let parts = [due, todo.minutes.map { "\($0) min" }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -281,7 +398,7 @@ struct FreshnessFooter: View {
             .init(id: "t1", title: "Call the dentist", minutes: 10, project: nil, due: "2026-12-23"), .init(id: "t2", title: "Return library books", minutes: 20, project: nil),
         ], groups: [], waiting: [], health: health)
     let food = ScannedFood(barcode: "0123456789012", name: "Greek yogurt", quantity: "170 g", servings: 1, calories: 100, protein: 17, carbs: 6, fat: 0, date: ISO8601.localDay())
-    TodayView(openSettings: {})
+    TodayView(open: { _ in })
         .environment(StoreCopy.preview)
         .environment(TodayStore(snapshot: snapshot, queue: [.init(cid: "a", change: .scannedFood(food), created: .now, nextTry: .now, serverID: "w1")]))
         .environment(UploadStore())

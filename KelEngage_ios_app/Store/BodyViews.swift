@@ -275,7 +275,7 @@ private struct DeleteSwipe: ViewModifier {
 }
 
 /// Changes a meal's name and numbers, as Engage web's meal edit does.
-private struct MealEditSheet: View {
+struct MealEditSheet: View {
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
     @State private var name: String

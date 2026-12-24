@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The app's tabs. Scanning is on Today; five tabs is the most the iPhone shows without "More".
+/// The app's tabs: Today at a glance, then Mind, Body and Soul. Settings opens from Today's gear.
 enum AppTab: String {
-    case today, routes, soul, runs, settings
+    case today, mind, body, soul
 }
 
 struct ContentView: View {
@@ -16,19 +16,16 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                TodayView { tab = .settings }.storeSaving()
+                TodayView { tab = $0 }.storeSaving()
             }
-            Tab("Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.routes) {
-                RoutesView()
+            Tab("Mind", systemImage: "brain.head.profile", value: AppTab.mind) {
+                MindTab()
             }
-            Tab("Runs", systemImage: "figure.run", value: AppTab.runs) {
-                RunsView()
+            Tab("Body", systemImage: "figure.run", value: AppTab.body) {
+                BodyTab()
             }
             Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
                 SoulView().storeSaving()
-            }
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
             }
         }
         // On the tab view (not one tab) so an upload failure shows wherever Kel is.
@@ -62,9 +59,11 @@ struct ContentView: View {
 struct RunsView: View {
     @Environment(HealthStore.self) private var healthStore
     @Environment(UploadStore.self) private var uploadStore
+    /// Pushed inside another stack (Body › Exercise) instead of being a tab of its own.
+    var embedded = false
 
     var body: some View {
-        NavigationStack {
+        InStack(embedded) {
             content
                 .navigationTitle("Runs")
                 .navigationDestination(for: Run.self) { run in
@@ -135,6 +134,19 @@ struct RunRow: View {
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
         }
+    }
+}
+
+/// A NavigationStack, unless the screen is pushed inside one already.
+struct InStack<Content: View>: View {
+    let embedded: Bool
+    @ViewBuilder let content: () -> Content
+    init(_ embedded: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.embedded = embedded
+        self.content = content
+    }
+    var body: some View {
+        if embedded { content() } else { NavigationStack { content() } }
     }
 }
 

@@ -8,9 +8,11 @@ struct RoutesView: View {
     @Environment(RouteStore.self) private var store
     @State private var planning = false
     @State private var importing = false
+    /// Pushed inside another stack (Body › Exercise) instead of being a tab of its own.
+    var embedded = false
 
     var body: some View {
-        NavigationStack {
+        InStack(embedded) {
             Group {
                 if store.routes.isEmpty {
                     ContentUnavailableView {

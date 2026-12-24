@@ -50,22 +50,27 @@ struct WeekView: View {
         hasAccess = AppleCalendarStore.hasCalendarAccess
         let today = ISO8601.localDay()
         let ids = (0..<7).map { Days.adding($0, to: today) }
+        let events = Self.events(on: ids, calendar: calendar)
+        days = ids.map { id in Day(id: id, events: events[id] ?? [], due: todos.filter { $0.due == id || (id == today && ($0.due ?? "9") < today) }) }
+    }
+
+    /// Events on each day (YYYY-MM-DD) from the calendars picked for the copy; an event over several days shows on each.
+    static func events(on ids: [String], calendar: AppleCalendarStore) -> [String: [Item]] {
         var events: [String: [Item]] = [:]
-        if hasAccess, let start = Days.date(today), let end = Days.date(Days.adding(7, to: today)), !calendar.sharedCalendars.isEmpty {
-            let store = calendar.store
-            let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendar.sharedCalendars))
-                .filter { $0.status != .canceled }
-                .sorted { ($0.isAllDay ? 0 : 1, $0.startDate ?? .distantPast) < ($1.isAllDay ? 0 : 1, $1.startDate ?? .distantPast) }
-            for e in found {
-                guard let s = e.startDate, let f = e.endDate else { continue }
-                // An event over several days shows on each of them in the week.
-                for id in ids where Days.date(id).map({ d in s < Calendar.current.date(byAdding: .day, value: 1, to: d)! && f > d }) == true {
-                    let time = e.isAllDay ? "All day" : s.formatted(date: .omitted, time: .shortened)
-                    events[id, default: []].append(Item(id: "\(e.calendarItemIdentifier)-\(id)", title: e.title ?? "Event", time: time, detail: e.location))
-                }
+        guard AppleCalendarStore.hasCalendarAccess, let first = ids.first, let last = ids.last, let start = Days.date(first),
+              let end = Days.date(Days.adding(1, to: last)), !calendar.sharedCalendars.isEmpty else { return events }
+        let store = calendar.store
+        let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendar.sharedCalendars))
+            .filter { $0.status != .canceled }
+            .sorted { ($0.isAllDay ? 0 : 1, $0.startDate ?? .distantPast) < ($1.isAllDay ? 0 : 1, $1.startDate ?? .distantPast) }
+        for e in found {
+            guard let s = e.startDate, let f = e.endDate else { continue }
+            for id in ids where Days.date(id).map({ d in s < Calendar.current.date(byAdding: .day, value: 1, to: d)! && f > d }) == true {
+                let time = e.isAllDay ? "All day" : s.formatted(date: .omitted, time: .shortened)
+                events[id, default: []].append(Item(id: "\(e.calendarItemIdentifier)-\(id)", title: e.title ?? "Event", time: time, detail: e.location))
             }
         }
-        days = ids.map { id in Day(id: id, events: events[id] ?? [], due: todos.filter { $0.due == id || (id == today && ($0.due ?? "9") < today) }) }
+        return events
     }
 
     private static func title(_ day: String) -> String {

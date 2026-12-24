@@ -23,37 +23,107 @@ struct MindData: Decodable {
     let games: [Game]
 }
 
+/// The Mind tab: today's three games and Card Palace, with the streak at the top.
+struct MindTab: View {
+    var body: some View {
+        NavigationStack { MindView() }
+    }
+}
+
 struct MindView: View {
+    @Environment(StoreCopy.self) private var copy
     @State private var model = DerivedModel<MindData>("mind")
+    @State private var palace = DerivedModel<PalaceData>("palace")
 
     var body: some View {
         StoreGate(model: model) { m in
             List {
                 Section {
-                    LabeledContent("Today", value: "\(m.done) of \(m.total) played")
-                    LabeledContent("Streak", value: m.streak == 1 ? "1 day" : "\(m.streak) days")
-                    if m.longest > m.streak { LabeledContent("Longest streak", value: "\(m.longest) days") }
-                }
-                Section("Games") {
-                    ForEach(m.games) { game in
-                        NavigationLink { MindGameView(gameID: game.id) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack {
-                                    Text(game.name)
-                                    if game.today != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                                }
-                                Text(Self.line(game)).font(.caption).foregroundStyle(.secondary)
-                            }
+                    HStack(spacing: 16) {
+                        Gauge(value: Double(m.done), in: 0...Double(max(m.total, 1))) {
+                            EmptyView()
+                        } currentValueLabel: {
+                            Text("\(m.done)/\(m.total)").font(.headline.monospacedDigit())
+                        }
+                        .gaugeStyle(.accessoryCircularCapacity)
+                        .tint(m.done == m.total ? .green : .accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.done == m.total ? "All played today" : "\(m.total - m.done) to play today").font(.headline)
+                            Label(m.streak == 1 ? "1-day streak" : "\(m.streak)-day streak", systemImage: "flame.fill")
+                                .foregroundStyle(m.streak > 0 ? .orange : .secondary)
+                            if m.longest > m.streak { Text("Longest: \(m.longest) days").font(.caption).foregroundStyle(.secondary) }
                         }
                     }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
+                }
+                Section("Memory Games") {
+                    ForEach(m.games) { game in
+                        NavigationLink { MindGameView(gameID: game.id) } label: { gameRow(game) }
+                    }
+                }
+                Section("Card Palace") {
+                    NavigationLink { PalaceView() } label: { palaceRow }
                 }
                 Section {} footer: {
                     Text("Practice improves these skills and gives a steady measure. Evidence that games improve everyday memory is mixed: sleep, exercise and retrieval practice remain the main levers.")
                 }
-                StoreFooter(saves: false)
             }
+            .listSectionSpacing(.compact)
         }
         .navigationTitle("Mind")
+        .onChange(of: copy.revision, initial: true) { palace.update(copy: copy) }
+    }
+
+    private func gameRow(_ game: MindData.Game) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: Self.icon(game.id))
+                .font(.title3)
+                .frame(width: 40, height: 40)
+                .background(Color.purple.opacity(0.12), in: .rect(cornerRadius: 10))
+                .foregroundStyle(.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(game.name).font(.headline)
+                Text(Self.line(game)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let score = game.today {
+                Text(Num.whole(score)).font(.title3.bold().monospacedDigit()).foregroundStyle(.green)
+            } else {
+                Text("Play").font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.15), in: .capsule).foregroundStyle(.tint)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private var palaceRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "building.columns")
+                .font(.title3)
+                .frame(width: 40, height: 40)
+                .background(Color.indigo.opacity(0.12), in: .rect(cornerRadius: 10))
+                .foregroundStyle(.indigo)
+            VStack(alignment: .leading, spacing: 2) {
+                if let p = palace.lists, p.has {
+                    Text(p.name ?? "My palace").font(.headline)
+                    Text("Level \(p.level ?? 1) of \(p.max_level ?? 1) · best \(p.best ?? 0) of \(p.cards ?? 0)").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Card Palace").font(.headline)
+                    Text("Set it up in Kel Engage").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    static func icon(_ id: String) -> String {
+        switch id {
+        case "numbers": "number"
+        case "grid": "square.grid.3x3.fill"
+        case "words": "text.book.closed"
+        default: "brain.head.profile"
+        }
     }
 
     static func line(_ g: MindData.Game) -> String {
