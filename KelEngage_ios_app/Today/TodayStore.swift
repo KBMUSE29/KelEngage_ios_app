@@ -233,4 +233,5 @@ struct StoreToday: Decodable {
     let todos: [Snapshot.TodoItem]
     let calories: Calories
     let plan: [Snapshot.Health.PlanItem]
+    let recent: [Snapshot.Health.RecentMeal]
 }

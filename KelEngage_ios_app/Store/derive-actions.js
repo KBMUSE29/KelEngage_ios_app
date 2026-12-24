@@ -1,6 +1,75 @@
 /* What the iPhone's Snapshot and To-dos screens show, worked out by Engage web's own rules (NA, from
  * engage-rules.js), so the phone and the web app list the same things in the same order. Read only: nothing here
  * returns ops. S is the state the web app builds ({meta, groups, projects, tasks, waiting, …}); today is YYYY-MM-DD. */
+/* Logger's saves from the phone, made as Engage web makes them (from-work.js, exercise.js, today.js): the entry
+ * envelope from KH.entries.createEntry, test: true before the Health cutover, never a delete (removeEntry marks it). */
+function newEntry(S, a, NA, KH, draft, source) {
+  if (NA.testPeriod(S.meta)) draft.test = true;
+  return NA.addEntry(KH.entries.createEntry(draft, NA.DEVICE_ID, new Date(a.now), source, a.new_id));
+}
+/** This week's plan file, as Training reads it (plan/current, validated), or undefined. */
+function planFile(S, NA, KH) {
+  var d = NA.planDoc(S); if (!d) return undefined;
+  var f = Object.assign({}, d); delete f.id; delete f.updated;
+  var ok = KH.plan.validatePlanFile(f); return ok.success ? ok.data : undefined;
+}
+var BODY = {
+  weight: function (S, today, a, NA, KH) {
+    var kg = a.data.unit === 'lb' ? KH.units.lbToKg(+a.data.value) : +a.data.value;
+    if (!KH.weight.isPlausibleWeightKg(kg)) throw new Error('That weight is outside 80 to 500 lb, so it isn’t saved.');
+    return { ops: newEntry(S, a, NA, KH, { type: 'weight', date: a.data.date, kg: Math.round(kg * 1000) / 1000 }, 'manual'), note: 'Weight saved' };
+  },
+  scanned_food: function (S, today, a, NA, KH) {
+    var f = a.data, n = Number(f.servings) || 1;
+    var item = { name: String(f.name || 'Scanned food'), quantity: (n === 1 ? '' : n + ' × ') + (f.quantity || 'serving'), calories: +f.calories || 0, p: +f.protein || 0, c: +f.carbs || 0, f: +f.fat || 0, foodId: 'off:' + f.barcode };
+    var draft = { type: 'meal', date: f.date, description: item.name.slice(0, 300), items: [item], calories: item.calories, protein: item.p, carbs: item.c, fat: item.f };
+    return { ops: newEntry(S, a, NA, KH, draft, 'barcode'), note: draft.description + ' logged' };
+  },
+  recent_meal: function (S, today, a, NA, KH) {
+    var all = (S.entries || []).filter(function (e) { return e && !e.deleted; }), key = String(a.data.key || '').trim().toLowerCase();
+    var pick = function (d) { return KH.recentMeals.listRecentMeals(all, d).filter(function (x) { return x.key === key; })[0]; };
+    var r = pick(a.data.date) || pick(today);
+    if (!r) throw new Error('That meal isn’t in your recent meals anymore.');
+    var m = r.usual, draft = { type: 'meal', date: a.data.date, description: m.description.trim(), items: m.items || [], calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat };
+    return { ops: newEntry(S, a, NA, KH, draft, KH.entries.COPY_SOURCE), note: draft.description + ' logged' };
+  },
+  plan_done: function (S, today, a, NA, KH) {
+    var week = KH.planWeek.currentWeek(planFile(S, NA, KH), today);
+    var it = week ? week.items.filter(function (x) { return x.id === a.id; })[0] : null;
+    if (!it) throw new Error('That training item isn’t in this week’s plan anymore.');
+    var all = (S.entries || []).filter(function (e) { return e && !e.deleted; });
+    if (KH.planWeek.isItemDone(it, all)) return { ops: [], note: '' };
+    var w = all.filter(function (e) { return e.type === 'weight' && e.date <= it.day && KH.weight.isPlausibleWeightKg(e.kg); })
+      .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; }).pop();
+    var draft = KH.exerciseRows.rowToDraft(KH.exerciseRows.rowFromPlanItem(it, w ? w.kg : undefined), it.day);
+    return { ops: newEntry(S, a, NA, KH, draft, KH.plan.PLAN_SOURCE), note: it.activity + ' logged' };
+  },
+  edit_meal: function (S, today, a, NA, KH) {
+    var e = NA.byId(S.entries || [], a.id);
+    if (!e || e.deleted || e.type !== 'meal') throw new Error('That meal is gone.');
+    var d = a.data, patch = {}, desc = String(d.description || '').trim();
+    if (!desc) throw new Error('A meal needs a name.');
+    ['calories', 'protein', 'carbs', 'fat'].forEach(function (k) {
+      var v = +d[k]; if (!isFinite(v) || v < 0) throw new Error('Numbers can’t be negative.'); patch[k] = Math.round(v * 10) / 10;
+    });
+    patch.description = desc.slice(0, 300);
+    // One item stands for the meal when its numbers change, so the items still add up to the totals.
+    var same = ['calories', 'protein', 'carbs', 'fat'].every(function (k) { return patch[k] === e[k]; });
+    if (!same) patch.items = [{ name: patch.description, quantity: '', calories: patch.calories, p: patch.protein, c: patch.carbs, f: patch.fat }];
+    return { ops: NA.editEntry(S, a.id, patch, a.now), note: 'Meal saved' };
+  },
+  delete_entry: function (S, today, a, NA) {
+    var e = NA.byId(S.entries || [], a.id);
+    if (!e || e.deleted) return { ops: [], note: '' };
+    return { ops: NA.removeEntry(S, a.id, a.now), note: 'Deleted' };
+  },
+  restore_entry: function (S, today, a, NA) {
+    var e = NA.byId(S.entries || [], a.id);
+    if (!e || !e.deleted) return { ops: [], note: '' };
+    return { ops: NA.restoreEntry(S, a.id, a.now), note: 'Restored' };
+  }
+};
+
 var KEPhone = {
   actions: function (S, today) {
     var NA = this.NA || globalThis.NA;
@@ -112,6 +181,15 @@ var KEPhone = {
       if (!ops.length) note = 'Practice: the first play of the day is the one kept';
     } else if (a.kind === 'snooze') {
       ops = NA.byId(S.waiting || [], a.id) ? NA.snooze(S, a.id, a.days || 1, today, a.now) : [];
+    } else if (a.kind === 'add_todo') {
+      ops = NA.addTask(S, { title: a.data.title, first: !!a.data.top }, a.now, a.new_id);
+      note = a.data.top ? 'Added to the top' : 'Added';
+    } else if (BODY[a.kind]) {
+      // What Kel should fix (a weight out of range, a meal that's gone) comes back as `problem`, not a stop.
+      var r2; try { r2 = BODY[a.kind](S, today, a, NA, globalThis.KH); } catch (x) {
+        return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: '', problem: String(x && x.message || x) };
+      }
+      ops = r2.ops; note = r2.note || '';
     } else {
       throw new Error('Unknown save ' + a.kind);
     }

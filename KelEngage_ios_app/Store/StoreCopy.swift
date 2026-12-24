@@ -146,6 +146,32 @@ final class StoreCopy {
         case checkOff(String), received(String), nudged(String), snooze(String, days: Int)
         /// The day's first finished play of a Mind game (game id, score); later plays are practice and save nothing.
         case mindScore(String, score: Int)
+        /// Logger and Today: what used to wait in the inbox for Engage web, now saved as Engage web saves it.
+        case addTodo(title: String, top: Bool)
+        case weight(value: Double, unit: String, date: String)
+        case recentMeal(key: String, date: String)
+        case planDone(String)
+        case scannedFood(ScannedFood)
+        case editMeal(String, MealEdit)
+        case deleteEntry(String), restoreEntry(String)
+
+        struct MealEdit: Codable, Equatable {
+            var description: String, calories: Double, protein: Double, carbs: Double, fat: Double
+        }
+
+        /// The store save for a change Today used to send through the inbox; nil for a meal note, which needs Engage
+        /// web's estimate (never-happen #5) and so still goes through the inbox.
+        init?(_ change: Change) {
+            switch change {
+            case .addTodo(let title, let top): self = .addTodo(title: title, top: top)
+            case .checkOff(let id, _): self = .checkOff(id)
+            case .weight(let value, let unit, let date): self = .weight(value: value, unit: unit, date: date)
+            case .recentMeal(let key, _, _, let date): self = .recentMeal(key: key, date: date)
+            case .planDone(let id, _, _): self = .planDone(id)
+            case .scannedFood(let food): self = .scannedFood(food)
+            case .mealNote: return nil
+            }
+        }
 
         var kind: String {
             switch self {
@@ -154,19 +180,53 @@ final class StoreCopy {
             case .nudged: "nudged"
             case .snooze: "snooze"
             case .mindScore: "mind_score"
+            case .addTodo: "add_todo"
+            case .weight: "weight"
+            case .recentMeal: "recent_meal"
+            case .planDone: "plan_done"
+            case .scannedFood: "scanned_food"
+            case .editMeal: "edit_meal"
+            case .deleteEntry: "delete_entry"
+            case .restoreEntry: "restore_entry"
             }
         }
         var id: String {
             switch self {
-            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _): id
+            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _),
+                 .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id): id
+            case .addTodo, .weight, .recentMeal, .scannedFood: ""
+            }
+        }
+        /// What the save carries beyond an id.
+        var data: JSONValue? {
+            func json(_ value: some Encodable) -> JSONValue? {
+                (try? JSONEncoder().encode(value)).flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
+            }
+            switch self {
+            case .addTodo(let title, let top): return .object(["title": .string(title), "top": .bool(top)])
+            case .weight(let value, let unit, let date): return .object(["value": .number(value), "unit": .string(unit), "date": .string(date)])
+            case .recentMeal(let key, let date): return .object(["key": .string(key), "date": .string(date)])
+            case .scannedFood(let food): return json(food)
+            case .editMeal(_, let edit): return json(edit)
+            default: return nil
+            }
+        }
+        /// The id of the document a new-document save makes: an entry's is a UUID, as Engage web makes them.
+        var newID: String? {
+            switch self {
+            case .addTodo: StoreCopy.newID("t")
+            case .weight, .recentMeal, .planDone, .scannedFood: UUID().uuidString.lowercased()
+            default: nil
             }
         }
     }
 
     enum SaveError: LocalizedError, Equatable {
-        case notSwitched, readOnly, notLoaded
+        case notSwitched, readOnly, notLoaded, offline, rules(String)
         var errorDescription: String? {
             switch self {
+            case .rules(let message): message
+            case .offline: "Saving needs a connection. Nothing was changed."
             case .notSwitched: "Saving from the iPhone starts when Kel Engage switches to the shared store. Until then, change this in Kel Engage."
             case .readOnly: "Kel Engage is read only right now."
             case .notLoaded: "Kel Engage's lists haven't loaded yet."
@@ -180,6 +240,8 @@ final class StoreCopy {
         let switched: Bool
         let schema: Int
         let note: String
+        /// Something Kel can fix ("That weight is outside 80 to 500 lb…"); nothing is saved.
+        var problem: String? = nil
     }
 
     /// True once the web app has marked the switch: the store is the source of truth and the phone may save.
@@ -198,7 +260,8 @@ final class StoreCopy {
         isSaving = true
         defer { isSaving = false }
         await refresh()
-        if let problem, !isComplete { throw CompanionAPI.APIError.temporary(problem) }
+        // The catch-up failed, so nothing was sent: the caller may keep the change for later (Today's inbox).
+        if problem != nil { throw SaveError.offline }
         for attempt in 0..<2 {
             guard isComplete else { throw SaveError.notLoaded }
             guard isSwitched else { throw SaveError.notSwitched }
@@ -224,14 +287,22 @@ final class StoreCopy {
     }
 
     func plan(_ request: Save, today: String, now: Date) throws -> SavePlan {
+        let plan = try Self.plan(request, state: state(), revision: revision, today: today, now: now)
+        if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }
+        if let problem = plan.problem { throw SaveError.rules(problem) }
+        return plan
+    }
+
+    /// The rules' ops for a save on a given state (derive-actions.js › KEPhone.save).
+    static func plan(_ request: Save, state: [String: JSONValue], revision: Int, today: String, now: Date) throws -> SavePlan {
         var arg: [String: JSONValue] = ["kind": .string(request.kind), "id": .string(request.id),
-                                        "now": .string(Self.isoTime(now)), "log_id": .string(Self.newID("l"))]
+                                        "now": .string(isoTime(now)), "log_id": .string(newID("l"))]
         if case .snooze(_, let days) = request { arg["days"] = .number(Double(days)) }
         if case .mindScore(_, let score) = request { arg["days"] = .number(Double(score)) }
+        if let data = request.data { arg["data"] = data }
+        if let id = request.newID { arg["new_id"] = .string(id) }
         let json = String(decoding: try JSONEncoder().encode(arg), as: UTF8.self)
-        let plan = try Rules.shared.derive("save", state: state(), revision: revision, today: today, arg: json, as: SavePlan.self)
-        if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }
-        return plan
+        return try Rules.shared.derive("save", state: state, revision: revision, today: today, arg: json, as: SavePlan.self)
     }
 
     /// Each op carries the version the phone read (the store refuses a stale one); a new document carries none.

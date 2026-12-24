@@ -32,6 +32,8 @@ struct MealNoteSheet: View {
 struct WeighInSheet: View {
     let health: Snapshot.Health?
     let log: (Change) -> Void
+    /// Set after the switch: the weigh-in is saved straight to Kel Engage, with nothing to confirm there.
+    @Environment(\.storeSave) private var storeSave
     @State private var value: Double?
     @FocusState private var isFocused: Bool
 
@@ -56,14 +58,14 @@ struct WeighInSheet: View {
                 } footer: {
                     if let last = health?.weight {
                         let shown = usesPounds ? last.kg / 0.45359237 : last.kg
-                        Text("Last: \(shown.formatted(.number.precision(.fractionLength(1)))) \(unit) on \(last.date). Confirm this one in Kel Engage.")
-                    } else {
+                        Text("Last: \(shown.formatted(.number.precision(.fractionLength(1)))) \(unit) on \(last.date).\(storeSave == nil ? " Confirm this one in Kel Engage." : "")")
+                    } else if storeSave == nil {
                         Text("Confirm it in Kel Engage.")
                     }
                 }
             }
             .navigationTitle("Weigh In")
-            .sheetButtons(confirm: "Send", isDisabled: !isPlausible) {
+            .sheetButtons(confirm: storeSave == nil ? "Send" : "Save", isDisabled: !isPlausible) {
                 if let value { log(.weight(value: (value * 10).rounded() / 10, unit: unit, date: ISO8601.localDay())) }
             }
             .onAppear { isFocused = true }
@@ -97,6 +99,7 @@ struct AddTodoSheet: View {
 struct RecentMealsView: View {
     let meals: [Snapshot.Health.RecentMeal]
     let log: (Change) -> Void
+    @Environment(\.storeSave) private var storeSave
     @State private var sent: Set<String> = []
 
     var body: some View {
@@ -113,15 +116,17 @@ struct RecentMealsView: View {
                                 if let calories = meal.calories { Text("\(Int(calories)) cal").font(.caption).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if sent.contains(meal.key) { Image(systemName: "checkmark").foregroundStyle(.green).accessibilityLabel("Sent") }
+                            if sent.contains(meal.key) { Image(systemName: "checkmark").foregroundStyle(.green).accessibilityLabel("Logged") }
                         }
+                        .contentShape(Rectangle())   // the whole row takes the tap, not only the name
                     }
                     .buttonStyle(.plain)
                     // One tap, one meal: a second helping is logged after coming back to this screen.
                     .disabled(sent.contains(meal.key))
                 }
             } footer: {
-                Text("Tap what you ate today. It waits in Kel Engage for you to confirm.")
+                Text(storeSave == nil ? "Tap what you ate today. It waits in Kel Engage for you to confirm."
+                     : "Tap what you ate today to log it, with the numbers you usually log for it.")
             }
         }
         .navigationTitle("Recent Meals")

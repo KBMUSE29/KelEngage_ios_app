@@ -8,6 +8,7 @@ struct TodayView: View {
     let openSettings: () -> Void
 
     @Environment(StoreCopy.self) private var copy
+    @Environment(\.storeSave) private var storeSave
     @State private var sheet: Sheet?
     @State private var logged = 0
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
@@ -37,10 +38,10 @@ struct TodayView: View {
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .scan: ScanFoodView { store.enqueue($0); logged += 1 }
-            case .meal: MealNoteSheet { store.enqueue($0); logged += 1 }
-            case .weight: WeighInSheet(health: store.snapshot?.health) { store.enqueue($0); logged += 1 }
-            case .todo: AddTodoSheet { store.enqueue($0); logged += 1 }
+            case .scan: ScanFoodView { record($0) }
+            case .meal: MealNoteSheet { record($0) }
+            case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
+            case .todo: AddTodoSheet { record($0) }
             }
         }
         .sensoryFeedback(.success, trigger: logged)
@@ -90,9 +91,9 @@ struct TodayView: View {
         Section("Log") {
             Button("Scan Barcode", systemImage: "barcode.viewfinder") { sheet = .scan }
             Button("Log Meal", systemImage: "fork.knife") { sheet = .meal }
-            if let recent = store.snapshot?.health?.recent, !recent.isEmpty {
+            if let recent = today?.recent ?? store.snapshot?.health?.recent, !recent.isEmpty {
                 NavigationLink {
-                    RecentMealsView(meals: recent) { store.enqueue($0); logged += 1 }
+                    RecentMealsView(meals: recent) { record($0) }
                 } label: {
                     Label("Recent Meals", systemImage: "clock.arrow.circlepath")
                 }
@@ -110,8 +111,7 @@ struct TodayView: View {
                     let done = item.done == true || store.isPlanDone(item.id)
                     CheckRow(title: item.activity, detail: item.detail, isDone: done) {
                         guard !done else { return }
-                        store.enqueue(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
-                        logged += 1
+                        record(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
                     }
                     .disabled(done)
                 }
@@ -127,8 +127,7 @@ struct TodayView: View {
                     if let cid = store.checkOffCID(todo.id) {
                         Task { await store.cancel(cid) }
                     } else if !done {
-                        store.enqueue(.checkOff(taskID: todo.id, title: todo.title))
-                        logged += 1
+                        record(.checkOff(taskID: todo.id, title: todo.title))
                     }
                 }
             }
@@ -154,6 +153,17 @@ struct TodayView: View {
             Text("On the Way")
         } footer: {
             Text("Kel Engage picks these up the next time you open it. Meals and weigh-ins wait there for you to confirm; scanned food, training and to-dos go straight in.")
+        }
+    }
+
+    /// After the switch a change is saved straight to the shared store, as Engage web saves it; before it, or offline,
+    /// or for a meal note (Engage web estimates it), it goes through the inbox as before.
+    private func record(_ change: Change) {
+        logged += 1
+        if let storeSave, let request = StoreCopy.Save(change) {
+            storeSave.run(request) { _ = store.enqueue(change) }
+        } else {
+            _ = store.enqueue(change)
         }
     }
 
@@ -222,6 +232,8 @@ struct CheckRow: View {
                     if let detail, !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)   // the whole row takes the tap, not only the text
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

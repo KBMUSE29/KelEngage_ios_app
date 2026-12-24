@@ -118,7 +118,9 @@ struct DayLogView: View {
 }
 
 private struct DayLogPage: View {
+    @Environment(\.storeSave) private var save
     @State private var model: DerivedModel<DayLog>
+    @State private var editing: DayLog.Meal?
     @AppStorage("loggerTab") private var tab = "food"
     let move: (Int) -> Void
 
@@ -151,7 +153,7 @@ private struct DayLogPage: View {
                     Section { Text("Set your daily targets in Kel Engage to see the day against them.").foregroundStyle(.secondary) }
                 }
                 if !log.weights.isEmpty {
-                    Section("Weigh-in") { ForEach(log.weights) { LabeledContent("Weight", value: $0.text) } }
+                    Section("Weigh-in") { ForEach(log.weights) { LabeledContent("Weight", value: $0.text).deleteSwipe($0.id) } }
                 }
                 Section {
                     Picker("Logged", selection: $tab) {
@@ -166,10 +168,12 @@ private struct DayLogPage: View {
                     food(log)
                 }
                 Section {} footer: {
-                    Text("Log meals, weigh-ins and training from Today. They reach Kel Engage through its inbox.")
+                    Text(save == nil ? "Log meals, weigh-ins and training from Today."
+                         : "Tap a meal to change it; swipe left to delete. Log new ones from Today.")
                 }
                 StoreFooter(saves: false)
             }
+            .sheet(item: $editing) { meal in MealEditSheet(meal: meal) }
         }
     }
 
@@ -180,6 +184,25 @@ private struct DayLogPage: View {
         ForEach(log.food) { part in
             Section {
                 ForEach(part.meals) { meal in
+                    mealRow(meal)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if save != nil { editing = meal } }
+                        .accessibilityAddTraits(save != nil ? .isButton : [])
+                        .accessibilityHint(save != nil ? "Change this meal" : "")
+                        .deleteSwipe(meal.id)
+                }
+            } header: {
+                HStack {
+                    Text(part.name)
+                    Spacer()
+                    Text("\(Num.whole(part.calories)) cal · \(Num.whole(part.protein)) g protein").monospacedDigit()
+                }
+            }
+        }
+    }
+
+    private func mealRow(_ meal: DayLog.Meal) -> some View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(meal.name)
@@ -192,15 +215,6 @@ private struct DayLogPage: View {
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                }
-            } header: {
-                HStack {
-                    Text(part.name)
-                    Spacer()
-                    Text("\(Num.whole(part.calories)) cal · \(Num.whole(part.protein)) g protein").monospacedDigit()
-                }
-            }
-        }
     }
 
     @ViewBuilder private func exercise(_ log: DayLog) -> some View {
@@ -209,12 +223,89 @@ private struct DayLogPage: View {
         } else {
             Section {
                 ForEach(log.exercise) { e in
-                    LabeledContent(e.name, value: "\(Num.whole(e.minutes)) min · \(Num.whole(e.calories)) cal")
+                    LabeledContent(e.name, value: "\(Num.whole(e.minutes)) min · \(Num.whole(e.calories)) cal").deleteSwipe(e.id)
                 }
             } header: {
                 Text("\(Num.whole(log.exercise_minutes)) min · \(Num.whole(log.exercise_calories)) cal").monospacedDigit()
             }
         }
+    }
+}
+
+extension View {
+    /// Swipe left to delete a Logger entry (marked deleted, as Engage web does), with Undo in the note.
+    func deleteSwipe(_ id: String) -> some View { modifier(DeleteSwipe(id: id)) }
+}
+
+private struct DeleteSwipe: ViewModifier {
+    @Environment(\.storeSave) private var save
+    let id: String
+    func body(content: Content) -> some View {
+        if let save {
+            content.swipeActions(edge: .trailing) {
+                Button("Delete", systemImage: "trash", role: .destructive) { save.run(.deleteEntry(id), undo: .restoreEntry(id)) }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Changes a meal's name and numbers, as Engage web's meal edit does.
+private struct MealEditSheet: View {
+    @Environment(\.storeSave) private var save
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    /// Calories, protein, carbs, fat as typed; read when Save is tapped, so the keyboard needn't be closed first.
+    @State private var numbers: [String]
+    let meal: DayLog.Meal
+    private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
+
+    init(meal: DayLog.Meal) {
+        self.meal = meal
+        _name = State(initialValue: meal.name)
+        _numbers = State(initialValue: [meal.calories, meal.protein, meal.carbs, meal.fat]
+            .map { $0.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) })
+    }
+
+    private var values: [Double]? {
+        let v = numbers.map { Double($0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) ?? -1 }
+        return v.allSatisfy { $0 >= 0 } ? v : nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name)
+                Section {
+                    ForEach(Self.fields.indices, id: \.self) { i in
+                        LabeledContent(Self.fields[i].0) {
+                            HStack {
+                                TextField(Self.fields[i].0, text: $numbers[i])
+                                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                                Text(Self.fields[i].1).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(values == nil ? "Each number has to be 0 or more." : "Changing the numbers replaces the meal's items with one line for the whole meal.")
+                }
+            }
+            .navigationTitle("Change Meal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let v = values else { return }
+                        save?.run(.editMeal(meal.id, .init(description: name, calories: v[0], protein: v[1], carbs: v[2], fat: v[3])))
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || values == nil || save == nil)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

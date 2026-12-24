@@ -61,7 +61,11 @@
           due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null };
       }),
       calories: { eaten: Math.round(eaten), target: cal ? cal.target : null },
-      plan: todayPlan ? todayPlan.items.map(function (it) { return { id: it.id, activity: it.activity, detail: it.detail || null, done: it.done }; }) : []
+      plan: todayPlan ? todayPlan.items.map(function (it) { return { id: it.id, activity: it.activity, detail: it.detail || null, done: it.done }; }) : [],
+      // The Recent list + Meal shows (the week before today), as the snapshot sends it.
+      recent: KH().recentMeals.listRecentMeals((S.entries || []).filter(function (e) { return e && !e.deleted; }), today).slice(0, 30).map(function (r) {
+        return { key: r.key, name: r.latest.description.trim(), calories: Math.round(r.usual.calories) };
+      })
     };
   };
 

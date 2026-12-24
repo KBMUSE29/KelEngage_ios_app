@@ -109,6 +109,92 @@ struct BodyRulesTests {
         #expect(c.total == 1100 && c.left == 1200 && !c.isFromEarlierDay)
     }
 
+    // MARK: - Logger's saves after the switch (made as Engage web makes them)
+
+    private static let plan = doc("plan/current", ["schemaVersion": n(1), "updatedAt": s("2026-12-20T12:00:00.000Z"), "weeks": .array([
+        .object(["weekStart": s("2026-12-20"), "generatedAt": s("2026-12-20T12:00:00.000Z"), "feedback": .array([]), "items": .array([
+            .object(["id": s("i1"), "day": s("2026-12-23"), "activity": s("Run"), "durationMin": n(30)]),
+            .object(["id": s("i2"), "day": s("2026-12-23"), "activity": s("Squats"), "sets": n(3), "reps": n(8)]),
+        ])])])])
+    private static var saveRevision = -400
+    private static func list(_ v: JSONValue?) -> [JSONValue] { if case .array(let a)? = v { a } else { [] } }
+    private static func save(_ request: StoreCopy.Save, extra: [StoreDoc] = []) throws -> (StoreCopy.SavePlan, [String: JSONValue]?) {
+        saveRevision -= 1
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: (docs + extra).map { ($0.path, $0) }))
+        let plan = try StoreCopy.plan(request, state: state, revision: saveRevision, today: "2026-12-23", now: Date(timeIntervalSince1970: 1_798_070_000))
+        return (plan, plan.ops.first?.object?["data"]?.object)
+    }
+    private static func envelopeIsWebs(_ d: [String: JSONValue]?, source: String) {
+        #expect(d?["deviceId"] == s("kel-engage") && d?["source"] == s(source) && d?["deleted"] == .bool(false))
+        #expect(d?["createdAt"] == s("2026-12-23T23:53:20.000Z") && d?["modifiedAt"] == d?["createdAt"])
+        #expect(d?["test"] == nil)                                         // after the Health cutover, entries count
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aWeighInIsSavedInKilograms() throws {
+        let (plan, d) = try Self.save(.weight(value: 187.4, unit: "lb", date: "2026-12-23"))
+        #expect(plan.ops.count == 1 && plan.note == "Weight saved")
+        guard case .number(let kg)? = d?["kg"] else { Issue.record("no kg"); return }
+        #expect(abs(kg - 187.4 * 0.45359237) < 0.001 && d?["type"] == Self.s("weight") && d?["date"] == Self.s("2026-12-23"))
+        Self.envelopeIsWebs(d, source: "manual")
+        let (bad, _) = try Self.save(.weight(value: 20, unit: "lb", date: "2026-12-23"))
+        #expect(bad.ops.isEmpty && bad.problem?.contains("80 to 500 lb") == true)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aScannedFoodIsAMealFromTheBarcode() throws {
+        let food = ScannedFood(barcode: "0123456789012", name: "Granola bar", quantity: "1 bar (40 g)", servings: 2, calories: 380,
+                               protein: 8, carbs: 50, fat: 14, date: "2026-12-23")
+        let (plan, d) = try Self.save(.scannedFood(food))
+        #expect(plan.note == "Granola bar logged" && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(380))
+        #expect(Self.list(d?["items"]).first?.object?["quantity"] == Self.s("2 × 1 bar (40 g)"))
+        #expect(Self.list(d?["items"]).first?.object?["foodId"] == Self.s("off:0123456789012"))
+        Self.envelopeIsWebs(d, source: "barcode")
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aRecentMealIsACopyOfTheUsualOne() throws {
+        let (plan, d) = try Self.save(.recentMeal(key: "big lunch", date: "2026-12-23"))
+        #expect(plan.note == "Big lunch logged" && d?["calories"] == Self.n(2500) && d?["date"] == Self.s("2026-12-23"))
+        Self.envelopeIsWebs(d, source: "copy")
+        let (gone, _) = try Self.save(.recentMeal(key: "gone", date: "2026-12-23"))  // deleted, so not recent
+        #expect(gone.ops.isEmpty && gone.problem != nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func trainingDoneLogsThePlannedExercise() throws {
+        let (plan, d) = try Self.save(.planDone("i2"), extra: [Self.plan])
+        #expect(plan.note == "Squats logged" && d?["type"] == Self.s("exercise") && d?["activity"] == Self.s("Squats"))
+        Self.envelopeIsWebs(d, source: "plan")
+        let (again, _) = try Self.save(.planDone("i1"), extra: [Self.plan])    // the run e3 is logged, but not from the plan
+        #expect(again.problem == nil)
+        let (missing, _) = try Self.save(.planDone("nope"), extra: [Self.plan])
+        #expect(missing.ops.isEmpty && missing.problem?.contains("plan") == true)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aMealIsEditedAndDeletedNeverRemoved() throws {
+        let edit = StoreCopy.Save.MealEdit(description: "Oatmeal with berries", calories: 450, protein: 20, carbs: 70, fat: 8)
+        let (plan, d) = try Self.save(.editMeal("e1", edit))
+        #expect(plan.ops.first?.object?["op"] == Self.s("update") && d?["calories"] == Self.n(450))
+        #expect(d?["modifiedAt"] == Self.s("2026-12-23T23:53:20.000Z") && d?["createdAt"] == nil)   // identity fields stay
+        #expect(Self.list(d?["items"]).count == 1)                              // the items still add up to the meal
+        let (del, dd) = try Self.save(.deleteEntry("e1"))
+        #expect(del.ops.first?.object?["op"] == Self.s("update") && dd?["deleted"] == .bool(true))   // a tombstone, never a delete
+        let (restore, _) = try Self.save(.restoreEntry("e7"))
+        #expect(restore.ops.count == 1)
+        let (bad, _) = try Self.save(.editMeal("e1", .init(description: " ", calories: 1, protein: 0, carbs: 0, fat: 0)))
+        #expect(bad.ops.isEmpty && bad.problem != nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aToDoIsAddedAsTheWebAddsIt() throws {
+        let (plan, d) = try Self.save(.addTodo(title: "Buy stamps", top: true))
+        #expect(plan.note == "Added to the top" && d?["title"] == Self.s("Buy stamps") && d?["status"] == Self.s("queued"))
+        guard case .string(let path)? = plan.ops.first?.object?["path"] else { Issue.record("no path"); return }
+        #expect(path.hasPrefix("tasks/t-i") && d?["id"] == Self.s(String(path.dropFirst(6))))
+    }
+
+    @Test func todaysChangesMapToStoreSaves() {
+        #expect(StoreCopy.Save(.mealNote(text: "soup", date: "2026-12-23")) == nil)   // Engage web estimates it
+        #expect(StoreCopy.Save(.checkOff(taskID: "t1", title: "x")) == .checkOff("t1"))
+        #expect(StoreCopy.Save(.planDone(itemID: "i1", title: "Run", date: "2026-12-23")) == .planDone("i1"))
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func noPlanSaysSo() throws {
         let w = try Rules.shared.derive("training", state: Self.state(), revision: -206, today: "2026-12-23", as: TrainingWeek.self)
         #expect(!w.has_plan && w.days.isEmpty)

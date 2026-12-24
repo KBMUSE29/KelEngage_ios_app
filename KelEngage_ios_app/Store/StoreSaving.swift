@@ -1,10 +1,16 @@
 import SwiftUI
+import os
 
 /// Saving from the screens (S-4, H-20261223-2). Rows ask `storeSave` for a save; it is nil until the web app has marked
 /// the switch, so before that the screens look and work exactly as they did (read only).
 struct StoreSaveAction {
-    let run: (StoreCopy.Save) -> Void
+    let save: (StoreCopy.Save, (() -> Void)?, StoreCopy.Save?) -> Void
     let isBusy: Bool
+    func run(_ request: StoreCopy.Save) { save(request, nil, nil) }
+    /// `offline` runs instead of the alert when nothing could be sent (Today keeps the change in its inbox queue).
+    func run(_ request: StoreCopy.Save, offline: @escaping () -> Void) { save(request, offline, nil) }
+    /// The note after the save offers Undo, which saves `undo` (a delete's restore).
+    func run(_ request: StoreCopy.Save, undo: StoreCopy.Save) { save(request, nil, undo) }
 }
 
 extension EnvironmentValues {
@@ -17,11 +23,12 @@ struct StoreSaving: ViewModifier {
     @Environment(StoreCopy.self) private var copy
     @State private var problem: String?
     @State private var note: String?
+    @State private var undo: StoreCopy.Save?
     @State private var saved = 0
 
     func body(content: Content) -> some View {
         content
-            .environment(\.storeSave, copy.isSwitched && copy.commit != nil ? StoreSaveAction(run: run, isBusy: copy.isSaving) : nil)
+            .environment(\.storeSave, copy.isSwitched && copy.commit != nil ? StoreSaveAction(save: { run($0, offline: $1, undo: $2) }, isBusy: copy.isSaving) : nil)
             .alert("Couldn't Save", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -29,7 +36,12 @@ struct StoreSaving: ViewModifier {
             }
             .overlay(alignment: .bottom) {
                 if let note {
-                    Text(note)
+                    HStack(spacing: 12) {
+                        Text(note)
+                        if let undo {
+                            Button("Undo") { self.undo = nil; self.note = nil; run(undo, offline: nil, undo: nil) }.bold()
+                        }
+                    }
                         .font(.callout)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.regularMaterial, in: Capsule())
@@ -41,28 +53,35 @@ struct StoreSaving: ViewModifier {
             .sensoryFeedback(.success, trigger: saved)
     }
 
-    private func run(_ request: StoreCopy.Save) {
-        guard !copy.isSaving else { return }
+    private func run(_ request: StoreCopy.Save, offline: (() -> Void)?, undo: StoreCopy.Save?) {
+        guard !copy.isSaving else { offline?(); return }
         Task {
             do {
                 let text = try await copy.save(request)
                 saved += 1
-                show(text?.isEmpty == false ? text! : Self.done(request))
+                show(text?.isEmpty == false ? text! : Self.done(request), undo: text == nil ? nil : undo)
+            } catch StoreCopy.SaveError.offline where offline != nil {
+                offline?()
+                show("Saved on this iPhone; it goes to Kel Engage when you're back online")
             } catch let error as CompanionAPI.APIError {
+                Self.log.error("save \(request.kind, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 if case .temporary = error { problem = "Saving needs a connection. Nothing was changed." } else { problem = error.localizedDescription }
             } catch {
+                Self.log.error("save \(request.kind, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                 problem = error.localizedDescription
             }
         }
     }
 
-    private func show(_ text: String) {
-        withAnimation { note = text }
+    private func show(_ text: String, undo: StoreCopy.Save? = nil) {
+        withAnimation { note = text; self.undo = undo }
         Task {
-            try? await Task.sleep(for: .seconds(2.5))
-            withAnimation { if note == text { note = nil } }
+            try? await Task.sleep(for: .seconds(undo == nil ? 2.5 : 8))
+            withAnimation { if note == text { note = nil; self.undo = nil } }
         }
     }
+
+    static let log = Logger(subsystem: "com.lucidape.kelengage", category: "store-save")
 
     static func done(_ request: StoreCopy.Save) -> String {
         switch request {
@@ -71,6 +90,7 @@ struct StoreSaving: ViewModifier {
         case .nudged: "Nudged"
         case .snooze(_, let days): days == 1 ? "Snoozed to tomorrow" : "Snoozed \(days) days"
         case .mindScore: "Score saved"
+        default: "Saved"
         }
     }
 }

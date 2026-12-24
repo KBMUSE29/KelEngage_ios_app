@@ -16,7 +16,7 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                TodayView { tab = .settings }
+                TodayView { tab = .settings }.storeSaving()
             }
             Tab("Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath", value: AppTab.routes) {
                 RoutesView()
