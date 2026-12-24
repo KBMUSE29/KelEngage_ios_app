@@ -145,10 +145,17 @@ final class StoreCopy {
     enum Save: Equatable {
         case checkOff(String), received(String), nudged(String), snooze(String, days: Int)
         /// The day's first finished play of a Mind game (game id, score); later plays are practice and save nothing.
-        case mindScore(String, score: Int)
+        case mindScore(String, score: Int, max: Int? = nil)
         /// Logger and Today: what used to wait in the inbox for Engage web, now saved as Engage web saves it.
         case addTodo(title: String, top: Bool)
-        case weight(value: Double, unit: String, date: String)
+        /// A weigh-in. `confirm` saves it even when it is a big jump from the nearest one (+ Weight's Save Anyway).
+        case weight(value: Double, unit: String, date: String, note: String = "", confirm: Bool = false)
+        /// + Meal › Enter by hand: what was eaten with Kel's own numbers (as typed; the rules read them).
+        case typedMeal(TypedMeal)
+        /// + Exercise: rows as `KEPhone.exercise` made them, one entry each.
+        case exercise(date: String, rows: [JSONValue])
+        case editWeight(String, value: String, note: String, confirm: Bool)
+        case editExercise(String, ExerciseEdit)
         case recentMeal(key: String, date: String)
         case planDone(String)
         case scannedFood(ScannedFood)
@@ -157,6 +164,12 @@ final class StoreCopy {
         /// Soul: Working on (add, or set to done / dropped / active) and today's practice.
         case soulFocusAdd(String), soulFocusSet(String, status: String), practice(Bool)
 
+        struct TypedMeal: Codable, Equatable {
+            var description: String, calories: String, protein: String, carbs: String, fat: String, date: String
+        }
+        struct ExerciseEdit: Codable, Equatable {
+            var activity: String, minutes: String, calories: String, distance: String, note: String
+        }
         struct MealEdit: Codable, Equatable {
             var description: String, calories: Double, protein: Double, carbs: Double, fat: Double
         }
@@ -167,7 +180,8 @@ final class StoreCopy {
             switch change {
             case .addTodo(let title, let top): self = .addTodo(title: title, top: top)
             case .checkOff(let id, _): self = .checkOff(id)
-            case .weight(let value, let unit, let date): self = .weight(value: value, unit: unit, date: date)
+            // The sheet checked for a jump before it closed, so this one is saved as it is.
+            case .weight(let value, let unit, let date): self = .weight(value: value, unit: unit, date: date, confirm: true)
             case .recentMeal(let key, _, _, let date): self = .recentMeal(key: key, date: date)
             case .planDone(let id, _, _): self = .planDone(id)
             case .scannedFood(let food): self = .scannedFood(food)
@@ -188,6 +202,10 @@ final class StoreCopy {
             case .planDone: "plan_done"
             case .scannedFood: "scanned_food"
             case .editMeal: "edit_meal"
+            case .typedMeal: "typed_meal"
+            case .exercise: "exercise"
+            case .editWeight: "edit_weight"
+            case .editExercise: "edit_exercise"
             case .deleteEntry: "delete_entry"
             case .restoreEntry: "restore_entry"
             case .soulFocusAdd: "soul_focus_add"
@@ -197,9 +215,10 @@ final class StoreCopy {
         }
         var id: String {
             switch self {
-            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _),
-                 .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _): id
-            case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice: ""
+            case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _, _),
+                 .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _),
+                 .editWeight(let id, _, _, _), .editExercise(let id, _): id
+            case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice, .typedMeal, .exercise: ""
             }
         }
         /// What the save carries beyond an id.
@@ -209,7 +228,14 @@ final class StoreCopy {
             }
             switch self {
             case .addTodo(let title, let top): return .object(["title": .string(title), "top": .bool(top)])
-            case .weight(let value, let unit, let date): return .object(["value": .number(value), "unit": .string(unit), "date": .string(date)])
+            case .weight(let value, let unit, let date, let note, let confirm):
+                return .object(["value": .number(value), "unit": .string(unit), "date": .string(date), "note": .string(note),
+                                "check": .bool(true), "confirm": .bool(confirm)])
+            case .typedMeal(let meal): return json(meal)
+            case .exercise(let date, let rows):
+                return .object(["date": .string(date), "rows": .array(rows), "ids": .array(rows.map { _ in .string(UUID().uuidString.lowercased()) })])
+            case .editWeight(_, let value, let note, let confirm): return .object(["value": .string(value), "note": .string(note), "confirm": .bool(confirm)])
+            case .editExercise(_, let edit): return json(edit)
             case .recentMeal(let key, let date): return .object(["key": .string(key), "date": .string(date)])
             case .scannedFood(let food): return json(food)
             case .editMeal(_, let edit): return json(edit)
@@ -224,17 +250,27 @@ final class StoreCopy {
             switch self {
             case .addTodo: StoreCopy.newID("t")
             case .soulFocusAdd: StoreCopy.newID("sf")
-            case .weight, .recentMeal, .planDone, .scannedFood: UUID().uuidString.lowercased()
+            case .weight, .recentMeal, .planDone, .scannedFood, .typedMeal, .exercise: UUID().uuidString.lowercased()
             default: nil
+            }
+        }
+        /// After a 409 the rules run again on the newer copy. Not for an edit: what Kel typed is never put over a newer
+        /// version (never-happen #2); he sees the newer one and edits again.
+        var retriesOnConflict: Bool {
+            switch self {
+            case .editMeal, .editWeight, .editExercise: false
+            default: true
             }
         }
     }
 
     enum SaveError: LocalizedError, Equatable {
         case notSwitched, readOnly, notLoaded, offline, rules(String)
+        /// A weigh-in far from the nearest one: shown with Save Anyway.
+        case confirm(String)
         var errorDescription: String? {
             switch self {
-            case .rules(let message): message
+            case .rules(let message), .confirm(let message): message
             case .offline: "Saving needs a connection. Nothing was changed."
             case .notSwitched: "Saving from the iPhone starts when Kel Engage switches to the shared store. Until then, change this in Kel Engage."
             case .readOnly: "Kel Engage is read only right now."
@@ -251,6 +287,8 @@ final class StoreCopy {
         let note: String
         /// Something Kel can fix ("That weight is outside 80 to 500 lb…"); nothing is saved.
         var problem: String? = nil
+        /// The problem is a weigh-in jump Kel may confirm.
+        var confirm: Bool? = nil
     }
 
     /// True once the web app has marked the switch: the store is the source of truth and the phone may save.
@@ -281,7 +319,7 @@ final class StoreCopy {
                 _ = try await commit(Self.newCID(), plan.schema, ops)
                 await refresh()
                 return plan.note
-            } catch CompanionAPI.StoreError.conflict where attempt == 0 {
+            } catch CompanionAPI.StoreError.conflict where attempt == 0 && request.retriesOnConflict {
                 await refresh()
             } catch CompanionAPI.StoreError.reload {
                 forget()
@@ -298,7 +336,7 @@ final class StoreCopy {
     func plan(_ request: Save, today: String, now: Date) throws -> SavePlan {
         let plan = try Self.plan(request, state: state(), revision: revision, today: today, now: now)
         if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }
-        if let problem = plan.problem { throw SaveError.rules(problem) }
+        if let problem = plan.problem { throw plan.confirm == true ? SaveError.confirm(problem) : SaveError.rules(problem) }
         return plan
     }
 
@@ -307,7 +345,10 @@ final class StoreCopy {
         var arg: [String: JSONValue] = ["kind": .string(request.kind), "id": .string(request.id),
                                         "now": .string(isoTime(now)), "log_id": .string(newID("l"))]
         if case .snooze(_, let days) = request { arg["days"] = .number(Double(days)) }
-        if case .mindScore(_, let score) = request { arg["days"] = .number(Double(score)) }
+        if case .mindScore(_, let score, let max) = request {
+            arg["days"] = .number(Double(score))
+            if let max { arg["data"] = .object(["max": .number(Double(max))]) }
+        }
         if let data = request.data { arg["data"] = data }
         if let id = request.newID { arg["new_id"] = .string(id) }
         let json = String(decoding: try JSONEncoder().encode(arg), as: UTF8.self)

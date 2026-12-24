@@ -21,8 +21,11 @@ struct DayLog: Decodable {
         let name: String, meals: [Meal], calories: Double, protein: Double
         var id: String { name }
     }
-    struct Exercise: Decodable, Identifiable { let id: String, name: String, minutes: Double, calories: Double, source: String }
-    struct Weight: Decodable, Identifiable { let id: String, text: String }
+    struct Exercise: Decodable, Identifiable {
+        let id: String, name: String, minutes: Double, calories: Double, source: String
+        var note: String? = nil, distance: Double? = nil, takes_distance: Bool? = nil
+    }
+    struct Weight: Decodable, Identifiable { let id: String, text: String; var value: Double? = nil, note: String? = nil }
 
     let day: String, label: String, is_today: Bool, has_targets: Bool
     let progress: [Bar]?
@@ -32,6 +35,7 @@ struct DayLog: Decodable {
     let exercise: [Exercise]
     let weights: [Weight]
     let exercise_minutes: Double, exercise_calories: Double
+    var weight_unit: String? = nil, distance_unit: String? = nil
 }
 
 struct TrendsData: Decodable {
@@ -121,6 +125,8 @@ private struct DayLogPage: View {
     @Environment(\.storeSave) private var save
     @State private var model: DerivedModel<DayLog>
     @State private var editing: DayLog.Meal?
+    @State private var editingWeight: DayLog.Weight?
+    @State private var editingExercise: DayLog.Exercise?
     @AppStorage("loggerTab") private var tab = "food"
     let move: (Int) -> Void
 
@@ -153,7 +159,13 @@ private struct DayLogPage: View {
                     Section { Text("Set your daily targets in Kel Engage to see the day against them.").foregroundStyle(.secondary) }
                 }
                 if !log.weights.isEmpty {
-                    Section("Weigh-in") { ForEach(log.weights) { LabeledContent("Weight", value: $0.text).deleteSwipe($0.id) } }
+                    Section("Weigh-in") {
+                        ForEach(log.weights) { w in
+                            LabeledContent("Weight", value: w.text)
+                                .editTap(save != nil) { editingWeight = w }
+                                .deleteSwipe(w.id)
+                        }
+                    }
                 }
                 Section {
                     Picker("Logged", selection: $tab) {
@@ -169,11 +181,13 @@ private struct DayLogPage: View {
                 }
                 Section {} footer: {
                     Text(save == nil ? "Log meals, weigh-ins and training from Today."
-                         : "Tap a meal to change it; swipe left to delete. Log new ones from Today.")
+                         : "Tap an entry to change it; swipe left to delete.")
                 }
                 StoreFooter(saves: false)
             }
             .sheet(item: $editing) { meal in MealEditSheet(meal: meal) }
+            .sheet(item: $editingWeight) { w in WeightEditSheet(weight: w, unit: log.weight_unit ?? "lb") }
+            .sheet(item: $editingExercise) { e in ExerciseEditSheet(exercise: e, day: log.day, distanceUnit: log.distance_unit ?? "mi") }
         }
     }
 
@@ -223,7 +237,9 @@ private struct DayLogPage: View {
         } else {
             Section {
                 ForEach(log.exercise) { e in
-                    LabeledContent(e.name, value: "\(Num.whole(e.minutes)) min · \(Num.whole(e.calories)) cal").deleteSwipe(e.id)
+                    LabeledContent(e.name, value: "\(Num.whole(e.minutes)) min · \(Num.whole(e.calories)) cal")
+                        .editTap(save != nil) { editingExercise = e }
+                        .deleteSwipe(e.id)
                 }
             } header: {
                 Text("\(Num.whole(log.exercise_minutes)) min · \(Num.whole(log.exercise_calories)) cal").monospacedDigit()
@@ -233,6 +249,13 @@ private struct DayLogPage: View {
 }
 
 extension View {
+    /// A Logger row that opens its edit sheet when saving is on: the whole row takes the tap.
+    func editTap(_ on: Bool, _ action: @escaping () -> Void) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { if on { action() } }
+            .accessibilityAddTraits(on ? .isButton : [])
+    }
     /// Swipe left to delete a Logger entry (marked deleted, as Engage web does), with Undo in the note.
     func deleteSwipe(_ id: String) -> some View { modifier(DeleteSwipe(id: id)) }
 }

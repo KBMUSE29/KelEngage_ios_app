@@ -38,12 +38,17 @@
       return { name: p.name, meals: p.meals, calories: Math.round(p.meals.reduce(function (n, m) { return n + m.calories; }, 0)), protein: Math.round(p.meals.reduce(function (n, m) { return n + m.protein; }, 0)) };
     });
     var exercise = list.filter(function (e) { return e.type === 'exercise'; }).map(function (e) {
-      return { id: e.id, name: e.activity || 'Exercise', minutes: num(e.durationMin), calories: num(e.caloriesBurned), source: e.source || '' };
+      var u = NA().healthUnits(S.meta), km = +e.distanceKm > 0 ? KH().runs.displayDistance(+e.distanceKm, u) : null;
+      return { id: e.id, name: e.activity || 'Exercise', minutes: num(e.durationMin), calories: num(e.caloriesBurned), source: e.source || '',
+        note: e.note || '', distance: km == null ? null : Math.round(km * 100) / 100, takes_distance: KH().runs.takesDistance(e.activity || '') };
     });
-    var weights = list.filter(function (e) { return e.type === 'weight'; }).map(function (e) { return { id: e.id, text: fw(S, e.kg) }; });
+    var weights = list.filter(function (e) { return e.type === 'weight'; }).map(function (e) {
+      return { id: e.id, text: fw(S, e.kg), value: Math.round(KH().units.displayWeight(e.kg, NA().healthUnits(S.meta)) * 10) / 10, note: e.note || '' };
+    });
     return {
       day: day, label: KH().dates.dayLabel(day, today), is_today: day === today, has_targets: !!settings,
       progress: progress, shares: shares, food: parts, food_count: food.length, exercise: exercise, weights: weights,
+      weight_unit: KH().units.weightUnitLabel(NA().healthUnits(S.meta)), distance_unit: KH().runs.distanceUnitLabel(NA().healthUnits(S.meta)),
       exercise_minutes: Math.round(exercise.reduce(function (n, e) { return n + e.minutes; }, 0)),
       exercise_calories: Math.round(exercise.reduce(function (n, e) { return n + e.calories; }, 0))
     };
@@ -127,6 +132,42 @@
       plan: t.plan, recent: t.recent
     };
     return snap;
+  };
+
+  /* + Exercise's sheet, worked out with web's own rules (exercise.js): the activity search, a row from a pick, a row
+   * after an edit (calories recomputed from the day's weigh-in unless typed), and the weigh-in note. arg is JSON:
+   * {op: 'search', q} | {op: 'pick', name, date} | {op: 'blank', date} | {op: 'update', row, patch, date} |
+   * {op: 'rows', rows, date} | {op: 'edit_calories', activity, minutes, date}. */
+  KEPhone.exercise = function (S, today, arg) {
+    var R = NA(), K = KH(), XR = K.exerciseRows, a = JSON.parse(arg || '{}'), day = a.date || today;
+    var w = (S.entries || []).filter(function (e) { return e && e.type === 'weight' && !e.deleted && e.date <= day && K.weight.isPlausibleWeightKg(e.kg); })
+      .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; }).pop(), kg = w ? w.kg : undefined, u = R.healthUnits(S.meta);
+    function out(r) {
+      return Object.assign({}, r, { takes_distance: K.runs.takesDistance(r.activity) && r.kind !== 'strength', watch: !!r.watch, distanceKm: r.distanceKm || '' });
+    }
+    var note = w ? 'Calories are computed from your weigh-in on ' + w.date + ' (' + K.units.formatWeight(w.kg, u) + ') with the MET table. Typing calories keeps yours.'
+      : 'Log a weight to have calories computed; until then, type them.';
+    var units = { weight: K.units.weightUnitLabel(u), distance: K.runs.distanceUnitLabel(u), imperial: u === 'imperial' };
+    if (a.op === 'search') return { hits: K.activities.searchActivities(String(a.q || ''), 8).map(function (x) { return { name: x.name, kind: x.kind }; }) };
+    if (a.op === 'pick') { var act = K.activities.findActivity(a.name); return { row: act ? out(XR.rowFromActivity(act, kg)) : null, note: note, units: units }; }
+    if (a.op === 'blank') return { row: out(XR.emptyRow(kg)), note: note, units: units };
+    if (a.op === 'update') {
+      var p = a.patch || {};
+      if (p.weight !== undefined) { var n = R.parseNum(String(p.weight)); p.weightKg = String(p.weight).trim() === '' ? '' : isFinite(n) ? String(Math.round(K.units.weightToKg(n, u) * 10) / 10) : a.row.weightKg; delete p.weight; }
+      if (p.distance !== undefined) { var dn = R.parseNum(String(p.distance)); p.distanceKm = String(p.distance).trim() === '' ? '' : isFinite(dn) && dn > 0 ? String(K.runs.distanceToKm(dn, u)) : a.row.distanceKm; delete p.distance; }
+      var next = Object.keys(p).length === 1 && (p.watch !== undefined || p.distanceKm !== undefined) ? Object.assign({}, a.row, p) : XR.updateRow(a.row, p, kg);
+      return { row: out(next), note: note, units: units };
+    }
+    if (a.op === 'rows') {
+      var rows = XR.effectiveRows(a.rows || [], kg);
+      return { rows: rows.map(out), note: note, units: units, can_save: XR.canSaveRows(rows) };
+    }
+    if (a.op === 'edit_calories') {
+      var min = R.parseNum(String(a.minutes)), name = String(a.activity || '').trim();
+      var c = kg !== undefined && name && min > 0 ? K.metTable.computeCaloriesBurned({ activity: name, durationMin: min, bodyWeightKg: kg }) : 0;
+      return { calories: c > 0 ? Math.round(c) : null, units: units };
+    }
+    throw new Error('Unknown exercise step ' + a.op);
   };
 
   /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
@@ -223,7 +264,7 @@
       games: day.games.map(function (gm) {
         var pr = NA().mindProgress(S, gm.id, today), line = NA().mindCardLine(S, gm.id, today), wk = NA().mindWeekAvgs(S, gm.id, today), mb = NA().mindMonthBest(S, gm.id, today);
         return {
-          id: gm.id, name: gm.name, unit: gm.unit, how: gm.how, why: gm.why, start: gm.start || null, today: gm.result ? gm.result.score : null,
+          id: gm.id, name: gm.name, unit: gm.unit, how: gm.how, why: gm.why, start: gm.start || null, count: gm.id === 'words' ? NA().mindWordCount(S, today) : null, today: gm.result ? gm.result.score : null,
           yesterday: line.yesterday, best_before: line.best, best: pr.best, plays: pr.plays, points: pr.points,
           average: NA().mindAvgLine(S, gm.id, today), first_avg: pr.firstAvg, recent_avg: pr.recentAvg, change: pr.change,
           this_week: wk.thisWeek, last_week: wk.lastWeek, month: mb.month, month_best: mb.best

@@ -13,11 +13,84 @@ function planFile(S, NA, KH) {
   var f = Object.assign({}, d); delete f.id; delete f.updated;
   var ok = KH.plan.validatePlanFile(f); return ok.success ? ok.data : undefined;
 }
+/** The latest plausible weigh-in on or before a day, as exercise.js's weighIn finds it. */
+function weighIn(S, KH, day) {
+  return (S.entries || []).filter(function (e) { return e && e.type === 'weight' && !e.deleted && e.date <= day && KH.weight.isPlausibleWeightKg(e.kg); })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).pop() || null;
+}
+function pastDay(d, today) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || d > today) throw new Error('Pick a day, today or earlier.');
+}
+/** + Weight's checks (today.js save-weight): the range, then a jump from the nearest other weigh-in unless confirmed. */
+function weightCheck(S, KH, kg, date, unit, skipID, confirmed) {
+  var others = (S.entries || []).filter(function (x) { return x && x.id !== skipID; });
+  var check = KH.weight.checkWeighIn(kg, date, KH.weight.getNearestWeighIn(others, date));
+  if (check.kind === 'out-of-range') throw new Error(unit === 'imperial' ? 'Enter a weight between 80 and 500 lb.' : 'Enter a weight between 36.3 and 226.8 kg.');
+  if (check.kind === 'jump' && !confirmed) throw new Error('JUMP:' + KH.weight.describeWeighInJump(kg, check, unit) + ' Check the number, or tap Save Anyway.');
+}
 var BODY = {
   weight: function (S, today, a, NA, KH) {
     var kg = a.data.unit === 'lb' ? KH.units.lbToKg(+a.data.value) : +a.data.value;
     if (!KH.weight.isPlausibleWeightKg(kg)) throw new Error('That weight is outside 80 to 500 lb, so it isn’t saved.');
-    return { ops: newEntry(S, a, NA, KH, { type: 'weight', date: a.data.date, kg: Math.round(kg * 1000) / 1000 }, 'manual'), note: 'Weight saved' };
+    if (a.data.check) weightCheck(S, KH, kg, a.data.date, NA.healthUnits(S.meta), null, !!a.data.confirm);
+    var draft = { type: 'weight', date: a.data.date, kg: Math.round(kg * 1000) / 1000 }, note = String(a.data.note || '').trim();
+    if (note) draft.note = note.slice(0, 200);
+    return { ops: newEntry(S, a, NA, KH, draft, 'manual'), note: 'Weight saved' };
+  },
+  /* + Meal › Enter by hand (today.js save-meal): what was eaten with Kel's own numbers; a blank macro counts as 0. */
+  typed_meal: function (S, today, a, NA, KH) {
+    var d = a.data, desc = String(d.description || '').trim(), cal = NA.parseNum(String(d.calories == null ? '' : d.calories));
+    if (!desc) throw new Error('Say what you ate.');
+    if (!isFinite(cal)) throw new Error('Enter the calories (a number).');
+    pastDay(d.date, today);
+    var m = {};
+    ['protein', 'carbs', 'fat'].forEach(function (k) {
+      var raw = String(d[k] == null ? '' : d[k]).trim(), n = raw ? NA.parseNum(raw) : 0;
+      if (!isFinite(n)) throw new Error('Protein, carbs and fat need to be numbers.');
+      m[k] = n;
+    });
+    var draft = { type: 'meal', date: d.date, description: desc.slice(0, 300), items: [], calories: cal, protein: m.protein, carbs: m.carbs, fat: m.fat };
+    return { ops: newEntry(S, a, NA, KH, draft, 'manual'), note: 'Meal saved' };
+  },
+  /* + Exercise (exercise.js hx-save): one entry per row, calories from the MET table and the day's weigh-in unless
+   * typed (never AI, never-happen #7); a row counted by the Apple Watch saves 0 kcal. */
+  exercise: function (S, today, a, NA, KH) {
+    var d = a.data, XR = KH.exerciseRows; pastDay(d.date, today);
+    var w = weighIn(S, KH, d.date), rows = XR.effectiveRows(d.rows || [], w ? w.kg : undefined);
+    if (!rows.length) throw new Error('Add an exercise first.');
+    if (!XR.canSaveRows(rows)) {
+      var noCal = rows.some(function (r) { return !r.watch && (String(r.calories).trim() === '' || !(Number(r.calories) >= 0)); });
+      throw new Error(noCal ? 'Enter the calories for each exercise (or log a weight to have them computed).' : 'Each exercise needs a name and minutes (or sets and reps).');
+    }
+    var ids = a.data.ids || [], ops = [];
+    rows.forEach(function (r, i) {
+      var draft = XR.rowToDraft(r, d.date); if (NA.testPeriod(S.meta)) draft.test = true;
+      ops = ops.concat(NA.addEntry(KH.entries.createEntry(draft, NA.DEVICE_ID, new Date(a.now), r.source || 'manual', ids[i] || a.new_id + '-' + i)));
+    });
+    return { ops: ops, note: rows.length === 1 ? 'Exercise saved' : rows.length + ' exercises saved' };
+  },
+  /* Edit a weigh-in (edit-entry.js): the weight with + Weight's checks against the other weigh-ins, and a note. */
+  edit_weight: function (S, today, a, NA, KH) {
+    var e = NA.byId(S.entries || [], a.id);
+    if (!e || e.deleted || e.type !== 'weight') throw new Error('That weigh-in is gone.');
+    var u = NA.healthUnits(S.meta), kg = KH.units.weightToKg(NA.parseNum(String(a.data.value)), u);
+    weightCheck(S, KH, kg, e.date, u, e.id, !!a.data.confirm);
+    return { ops: NA.editEntry(S, a.id, { kg: kg, note: String(a.data.note || '').trim().slice(0, 200) }, a.now), note: 'Weigh-in saved' };
+  },
+  /* Edit an exercise (edit-entry.js): activity, minutes, calories, a run's distance (emptied, it goes) and a note. */
+  edit_exercise: function (S, today, a, NA, KH) {
+    var e = NA.byId(S.entries || [], a.id);
+    if (!e || e.deleted || e.type !== 'exercise') throw new Error('That exercise is gone.');
+    var d = a.data, act = String(d.activity || '').trim(), min = NA.parseNum(String(d.minutes)), burned = NA.parseNum(String(d.calories));
+    if (!act) throw new Error('Name the activity.');
+    if (!isFinite(min) || min < 0) throw new Error('Enter the minutes (a number).');
+    if (!isFinite(burned) || burned < 0) throw new Error('Enter the calories burned (a number).');
+    var patch = { activity: act.slice(0, 120), durationMin: min, caloriesBurned: Math.round(burned), note: String(d.note || '').trim().slice(0, 200) };
+    var distTxt = String(d.distance == null ? '' : d.distance).trim(), dist = NA.parseNum(distTxt);
+    if (distTxt && (!isFinite(dist) || dist <= 0)) throw new Error('Enter the distance (a number), or leave it empty.');
+    if (distTxt) patch.distanceKm = Math.round(KH.runs.distanceToKm(dist, NA.healthUnits(S.meta)) * 100) / 100;
+    else if (e.distanceKm !== undefined) patch.distanceKm = null;
+    return { ops: NA.editEntry(S, a.id, patch, a.now), note: 'Exercise saved' };
   },
   scanned_food: function (S, today, a, NA, KH) {
     var f = a.data, n = Number(f.servings) || 1;
@@ -187,7 +260,7 @@ var KEPhone = {
       ops = NA.nudgedOps(S, a.id, today, a.now);
       if (ops.length) note = 'Follow up ' + day(NA.addDays(today, NA.NUDGE_DAYS));
     } else if (a.kind === 'mind_score') {
-      ops = NA.saveMindScore(S, { date: today, game: a.id, score: a.days || 0 }, a.now);
+      ops = NA.saveMindScore(S, { date: today, game: a.id, score: a.days || 0, max: a.data && a.data.max }, a.now);
       if (!ops.length) note = 'Practice: the first play of the day is the one kept';
     } else if (a.kind === 'snooze') {
       ops = NA.byId(S.waiting || [], a.id) ? NA.snooze(S, a.id, a.days || 1, today, a.now) : [];
@@ -197,7 +270,8 @@ var KEPhone = {
     } else if (BODY[a.kind]) {
       // What Kel should fix (a weight out of range, a meal that's gone) comes back as `problem`, not a stop.
       var r2; try { r2 = BODY[a.kind](S, today, a, NA, globalThis.KH); } catch (x) {
-        return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: '', problem: String(x && x.message || x) };
+        var msg = String(x && x.message || x), jump = msg.indexOf('JUMP:') === 0;
+        return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: '', problem: jump ? msg.slice(5) : msg, confirm: jump };
       }
       ops = r2.ops; note = r2.note || '';
     } else {

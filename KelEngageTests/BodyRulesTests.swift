@@ -250,6 +250,77 @@ struct BodyRulesTests {
         #expect(snap.health?.weight?.kg == 85 && snap.health?.today == "2026-12-23")
     }
 
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aBigJumpInWeightAsksFirstAndANoteIsKept() throws {
+        // 85 kg on the 23rd; 100 kg the same day is a jump from it.
+        let (jump, _) = try Self.save(.weight(value: 220.5, unit: "lb", date: "2026-12-23"))
+        #expect(jump.ops.isEmpty && jump.confirm == true && jump.problem?.contains("Save Anyway") == true)
+        let (ok, d) = try Self.save(.weight(value: 220.5, unit: "lb", date: "2026-12-23", note: "After the holidays", confirm: true))
+        #expect(ok.ops.count == 1 && d?["note"] == Self.s("After the holidays"))
+        let (small, _) = try Self.save(.weight(value: 187.0, unit: "lb", date: "2026-12-23"))
+        #expect(small.ops.count == 1 && small.problem == nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aMealEnteredByHandIsSavedWithItsNumbers() throws {
+        let (plan, d) = try Self.save(.typedMeal(.init(description: "Toast", calories: "250", protein: "8", carbs: "", fat: "4,5", date: "2026-12-23")))
+        #expect(plan.note == "Meal saved" && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(250))
+        #expect(d?["carbs"] == Self.n(0) && d?["items"] == .array([]))      // a blank macro counts as 0
+        Self.envelopeIsWebs(d, source: "manual")
+        let (none, _) = try Self.save(.typedMeal(.init(description: "Toast", calories: "", protein: "", carbs: "", fat: "", date: "2026-12-23")))
+        #expect(none.ops.isEmpty && none.problem == "Enter the calories (a number).")
+        let (later, _) = try Self.save(.typedMeal(.init(description: "Toast", calories: "1", protein: "", carbs: "", fat: "", date: "2027-01-01")))
+        #expect(later.problem == "Pick a day, today or earlier.")
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func exerciseIsLoggedWithMETCaloriesOneEntryPerRow() throws {
+        let state = Self.state()
+        func ex(_ arg: String) throws -> JSONValue {
+            try Rules.shared.derive("exercise", state: state, revision: -801, today: "2026-12-23", arg: arg, as: JSONValue.self)
+        }
+        let hits = try ex(#"{"op":"search","q":"rowing"}"#).object?["hits"]
+        #expect(Self.list(hits).isEmpty == false)
+        guard let name = Self.list(hits).first?.object?["name"], case .string(let n) = name else { Issue.record("no hit"); return }
+        var row = try #require(try ex(#"{"op":"pick","name":"\#(n)","date":"2026-12-23"}"#).object?["row"])
+        let rowJSON = String(decoding: try JSONEncoder().encode(row), as: UTF8.self)
+        row = try #require(try ex(#"{"op":"update","row":\#(rowJSON),"patch":{"minutes":"30"},"date":"2026-12-23"}"#).object?["row"])
+        guard case .string(let cal)? = row.object?["calories"], let kcal = Double(cal) else { Issue.record("no calories"); return }
+        #expect(kcal > 100 && kcal < 600)                                  // from the MET table and the 85 kg weigh-in
+        var watch = row.object ?? [:]; watch["watch"] = .bool(true)
+        let (plan, d) = try Self.save(.exercise(date: "2026-12-23", rows: [row, .object(watch)]))
+        #expect(plan.ops.count == 2 && plan.note == "2 exercises saved")
+        #expect(d?["type"] == Self.s("exercise") && d?["durationMin"] == Self.n(30) && d?["caloriesBurned"] == Self.n(kcal))
+        let second = plan.ops.last?.object?["data"]?.object
+        #expect(second?["caloriesBurned"] == Self.n(0) && second?["note"] == Self.s("Counted by Apple Watch"))
+        let (none, _) = try Self.save(.exercise(date: "2026-12-23", rows: []))
+        #expect(none.problem == "Add an exercise first.")
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func weighInsAndExerciseAreEditedAsTheWebEditsThem() throws {
+        let (w, wd) = try Self.save(.editWeight("e4", value: "186", note: "Morning", confirm: false))
+        #expect(w.note == "Weigh-in saved" && wd?["note"] == Self.s("Morning") && w.ops.first?.object?["op"] == Self.s("update"))
+        let (far, _) = try Self.save(.editWeight("e4", value: "250", note: "", confirm: false))
+        #expect(far.confirm == true && far.ops.isEmpty)
+        let (x, xd) = try Self.save(.editExercise("e3", .init(activity: "Run", minutes: "40", calories: "410", distance: "4", note: "")))
+        #expect(x.note == "Exercise saved" && xd?["durationMin"] == Self.n(40) && xd?["caloriesBurned"] == Self.n(410))
+        guard case .number(let km)? = xd?["distanceKm"] else { Issue.record("no distance"); return }
+        #expect(abs(km - 6.44) < 0.01)                                     // 4 mi, stored in km
+        let (bad, _) = try Self.save(.editExercise("e3", .init(activity: "", minutes: "40", calories: "1", distance: "", note: "")))
+        #expect(bad.problem == "Name the activity.")
+        #expect(!StoreCopy.Save.editExercise("e3", .init(activity: "", minutes: "", calories: "", distance: "", note: "")).retriesOnConflict)
+        #expect(StoreCopy.Save.checkOff("t1").retriesOnConflict)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func wordListLengthGrowsAndIsSavedWithTheScore() throws {
+        var docs = Self.docs
+        for (i, day) in ["2026-12-20", "2026-12-21"].enumerated() {
+            docs.append(Self.doc("mind/mind-\(day)-words", ["date": Self.s(day), "game": Self.s("words"), "score": Self.n(12), "max": Self.n(12), "id": Self.s("w\(i)")]))
+        }
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let mind = try Rules.shared.derive("mind", state: state, revision: -811, today: "2026-12-23", as: MindData.self)
+        #expect(mind.games.first { $0.id == "words" }?.count == 13)        // two perfect rounds add a word
+        let plan = try StoreCopy.plan(.mindScore("words", score: 11, max: 13), state: state, revision: -812, today: "2026-12-23", now: .now)
+        #expect(plan.ops.first?.object?["data"]?.object?["max"] == Self.n(13))
+    }
+
     @Test func todaysChangesMapToStoreSaves() {
         #expect(StoreCopy.Save(.mealNote(text: "soup", date: "2026-12-23")) == nil)   // Engage web estimates it
         #expect(StoreCopy.Save(.checkOff(taskID: "t1", title: "x")) == .checkOff("t1"))

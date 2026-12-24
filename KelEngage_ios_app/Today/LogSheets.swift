@@ -1,12 +1,20 @@
 import SwiftUI
 
-/// A meal in Kel's words (typed or dictated). Kel Engage estimates its calories; nothing is logged until he saves it there.
+/// Log Meal. In Kel's words for Engage web to estimate (never-happen #5: nothing is logged until he saves it there), or
+/// after the switch Enter by Hand: his own numbers, saved at once as Engage web's Enter by hand saves them.
 struct MealNoteSheet: View {
     let log: (Change) -> Void
+    @Environment(StoreCopy.self) private var copy
+    @Environment(\.storeSave) private var save
+    @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var byHand = false
+    @State private var numbers = ["", "", "", ""]
+    @State private var problem: String?
     @FocusState private var isFocused: Bool
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
 
     var body: some View {
         NavigationStack {
@@ -16,16 +24,44 @@ struct MealNoteSheet: View {
                         .lineLimit(3...8)
                         .focused($isFocused)
                 } footer: {
-                    Text("Tap the microphone on the keyboard to dictate. In Kel Engage, tap Estimate on this meal to work out its calories.")
+                    Text(byHand ? "Leave a macro blank if you don't know it; it counts as 0."
+                         : "Tap the microphone on the keyboard to dictate. In Kel Engage, tap Estimate on this meal to work out its calories.")
                 }
+                if save != nil {
+                    Section {
+                        Toggle("Enter by Hand", isOn: $byHand.animation())
+                        if byHand {
+                            ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
+                        }
+                    }
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
             .navigationTitle("Log Meal")
-            .sheetButtons(confirm: "Send", isDisabled: trimmed.isEmpty) {
-                log(.mealNote(text: String(trimmed.prefix(500)), date: ISO8601.localDay()))
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(byHand ? "Save" : "Send") { submit() }.disabled(trimmed.isEmpty)
+                }
             }
             .onAppear { isFocused = true }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func submit() {
+        guard byHand, let save else {
+            log(.mealNote(text: String(trimmed.prefix(500)), date: ISO8601.localDay()))
+            dismiss()
+            return
+        }
+        let request = StoreCopy.Save.typedMeal(.init(description: trimmed, calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3],
+                                                     date: ISO8601.localDay()))
+        if case .problem(let message) = copy.check(request) { problem = message; return }
+        save.run(request)
+        dismiss()
     }
 }
 
@@ -34,7 +70,10 @@ struct WeighInSheet: View {
     let log: (Change) -> Void
     /// Set after the switch: the weigh-in is saved straight to Kel Engage, with nothing to confirm there.
     @Environment(\.storeSave) private var storeSave
+    @Environment(StoreCopy.self) private var copy
+    @Environment(\.dismiss) private var dismiss
     @State private var value: Double?
+    @State private var jump: String?
     @FocusState private var isFocused: Bool
 
     private var usesPounds: Bool { health?.usesPounds ?? true }
@@ -63,14 +102,33 @@ struct WeighInSheet: View {
                         Text("Confirm it in Kel Engage.")
                     }
                 }
+                if let jump { Section { Text(jump).foregroundStyle(.orange) } }
             }
             .navigationTitle("Weigh In")
-            .sheetButtons(confirm: storeSave == nil ? "Send" : "Save", isDisabled: !isPlausible) {
-                if let value { log(.weight(value: (value * 10).rounded() / 10, unit: unit, date: ISO8601.localDay())) }
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(storeSave == nil ? "Send" : jump == nil ? "Save" : "Save Anyway") { submit() }.disabled(!isPlausible)
+                }
             }
+            .onChange(of: value) { jump = nil }
             .onAppear { isFocused = true }
         }
         .presentationDetents([.medium])
+    }
+
+    /// After the switch, a big jump from the nearest weigh-in is shown first, as Engage web's + Weight does.
+    private func submit() {
+        guard let value else { return }
+        let rounded = (value * 10).rounded() / 10, day = ISO8601.localDay()
+        if storeSave != nil, jump == nil, case .confirm(let message) = copy.check(.weight(value: rounded, unit: unit, date: day)) {
+            jump = message
+            return
+        }
+        log(.weight(value: rounded, unit: unit, date: day))
+        dismiss()
     }
 }
 

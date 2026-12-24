@@ -11,6 +11,7 @@ struct MindData: Decodable {
     struct Game: Decodable, Identifiable {
         let id: String, name: String, unit: String, how: String, why: String
         let start: Int?
+        var count: Int? = nil
         let today: Double?, yesterday: Double?, best_before: Double?
         let best: Double, plays: Int
         let points: [Point], average: [Avg]
@@ -135,6 +136,11 @@ private struct MindPlayView: View {
     @State private var wordResult: (score: Int, hits: [String], missed: [String])?
     @State private var saveText: String?
     @State private var salt = String(Int.random(in: 1000...999_999))
+    @State private var slipped = false
+    @State private var oops: String?
+    @State private var oopsCell: Int?
+    @State private var oopsN = 0
+    private var wordCount: Int { game.count ?? 12 }
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -178,7 +184,7 @@ private struct MindPlayView: View {
                 Button("Check") { answer(typed.filter(\.isNumber) == digits) }.buttonStyle(.borderedProminent).disabled(typed.isEmpty)
             } else {
                 grid(interactive: true)
-                Text("Tap the squares in order").foregroundStyle(.secondary)
+                Text(oops ?? "Tap the squares in order").foregroundStyle(oops == nil ? .secondary : Color.red)
             }
         case .result(let right):
             Label(right ? "Right" : "Not quite", systemImage: right ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -198,7 +204,7 @@ private struct MindPlayView: View {
                         let cell = row * size + col
                         let on = lit == cell || (interactive && tapped.contains(cell))
                         RoundedRectangle(cornerRadius: 10)
-                            .fill(on ? Color.accentColor : Color.secondary.opacity(0.2))
+                            .fill(interactive && oopsCell == cell ? Color.red : on ? Color.accentColor : Color.secondary.opacity(0.2))
                             .aspectRatio(1, contentMode: .fit)
                             .onTapGesture { if interactive { tap(cell) } }
                             .accessibilityLabel("Square \(cell + 1)")
@@ -212,7 +218,7 @@ private struct MindPlayView: View {
 
     private func start() {
         if game.id == "words" {
-            words = (try? decode([String].self, Rules.shared.call(lib: "NA", fn: "mindWords", argsJSON: json([ISO8601.localDay() + ":words" + salt, 12])))) ?? []
+            words = (try? decode([String].self, Rules.shared.call(lib: "NA", fn: "mindWords", argsJSON: json([ISO8601.localDay() + ":words" + salt, wordCount])))) ?? []
             phase = .showing
         } else {
             span = try? decode(Span.self, Rules.shared.call(lib: "NA", fn: "spanStart", argsJSON: json([game.id])))
@@ -223,7 +229,7 @@ private struct MindPlayView: View {
         guard let s = span else { return }
         if s.done { phase = .finished; Task { await save(score: s.best) }; return }
         let seed = ISO8601.localDay() + ":" + game.id + ":" + String(s.trial) + salt
-        typed = ""; tapped = []
+        typed = ""; tapped = []; slipped = false; oops = nil; oopsCell = nil
         if game.id == "numbers" {
             digits = (try? decode(String.self, Rules.shared.call(lib: "NA", fn: "mindNumbers", argsJSON: json([seed, s.level])))) ?? ""
             sequence = digits.compactMap { Int(String($0)) }
@@ -246,6 +252,15 @@ private struct MindPlayView: View {
     private func tap(_ cell: Int) {
         guard !tapped.contains(cell) else { return }
         tapped.append(cell)
+        // The first wrong tap in a round doesn't count (H-20261224-1): the square flashes red and a line shows.
+        if tapped.last != sequence[tapped.count - 1], !slipped {
+            tapped.removeLast(); slipped = true; oopsCell = cell
+            oops = (try? decode(String.self, Rules.shared.call(lib: "NA", fn: "mindOops", argsJSON: json([oopsN])))) ?? "Not that one. Try again."
+            oopsN += 1
+            Task { try? await Task.sleep(for: .milliseconds(600)); if oopsCell == cell { oopsCell = nil } }
+            return
+        }
+        oops = nil
         if tapped.count == sequence.count || tapped.last != sequence[tapped.count - 1] {
             answer(tapped == sequence)
         }
@@ -263,7 +278,7 @@ private struct MindPlayView: View {
     @ViewBuilder private var wordsGame: some View {
         switch phase {
         case .showing:
-            Text("Study these 12 words. Picture each one along a walk through your home.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text("Study these \(wordCount) words. Picture each one along a walk through your home.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 ForEach(words, id: \.self) { Text($0).font(.title3) }
             }
@@ -311,7 +326,7 @@ private struct MindPlayView: View {
             return
         }
         do {
-            let note = try await copy.save(.mindScore(game.id, score: score))
+            let note = try await copy.save(.mindScore(game.id, score: score, max: game.id == "words" ? wordCount : nil))
             saveText = note ?? "Score saved."
         } catch {
             saveText = "Couldn't save the score: \(error.localizedDescription)"

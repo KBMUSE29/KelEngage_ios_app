@@ -15,7 +15,7 @@ struct TodayView: View {
     @State private var live = DerivedModel<StoreToday>("today")
 
     enum Sheet: String, Identifiable {
-        case scan, meal, weight, todo
+        case scan, meal, weight, todo, exercise
         var id: String { rawValue }
     }
 
@@ -42,6 +42,7 @@ struct TodayView: View {
             case .meal: MealNoteSheet { record($0) }
             case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
             case .todo: AddTodoSheet { record($0) }
+            case .exercise: LogExerciseSheet()
             }
         }
         .sensoryFeedback(.success, trigger: logged)
@@ -103,6 +104,7 @@ struct TodayView: View {
                 }
             }
             Button("Weigh In", systemImage: "scalemass") { sheet = .weight }
+            if storeSave != nil { Button("Log Exercise", systemImage: "figure.strengthtraining.traditional") { sheet = .exercise } }
         }
     }
 
