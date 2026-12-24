@@ -117,7 +117,7 @@ struct SnapshotView: View {
                         }
                         ForEach(project.steps) { step in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "circle").font(.caption2).foregroundStyle(.secondary)
+                                Text("•").foregroundStyle(.secondary).accessibilityHidden(true)   // not a circle: it can't be checked off here
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(step.title).font(.subheadline)
                                     ActionMeta(item: step)
@@ -253,14 +253,17 @@ struct ActionRow: View {
     var showsProject = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.title)
-            if showsProject, let project = item.project, !project.isEmpty {
-                Text(project).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            CheckOffCircle(id: item.id, title: item.title)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                if showsProject, let project = item.project, !project.isEmpty {
+                    Text(project).font(.caption).foregroundStyle(.secondary)
+                }
+                ActionMeta(item: item)
             }
-            ActionMeta(item: item)
+            .opensTask(item.id)
         }
-        .opensTask(item.id)
         .checkOffSwipe(item.id)
     }
 }

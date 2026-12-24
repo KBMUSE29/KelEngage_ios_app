@@ -1,3 +1,8 @@
+New in build 11:
+- Checking off works on Today again: to-dos, next actions and training. In build 10 those taps did nothing.
+- Snapshot and To-dos: tap the circle to check off; tap the rest of the row for details. Swiping right still works.
+- Next Up no longer shows the same to-do twice.
+
 New in build 10:
 - Four tabs: Today, Mind, Body and Soul. Settings is the gear on Today.
 - Today at a glance: calories left, quick logs, Next Up (what's due and your next actions), Coming Up (today, tomorrow and this week), today's training and Soul's lesson.

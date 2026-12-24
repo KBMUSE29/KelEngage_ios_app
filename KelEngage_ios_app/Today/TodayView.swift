@@ -3,6 +3,18 @@ import SwiftUI
 /// Today at a glance, like Engage web's Snapshot: what's next, what's coming, today's training, calories left and
 /// Soul's focus, with the logs a tap away. Everything else lives in Mind, Body and Soul.
 struct TodayView: View {
+    /// Opens another tab (Body for calories and training, Soul for the focus).
+    let open: (AppTab) -> Void
+    @State private var sheet: LogSheet?
+
+    /// `logSheets` goes around the page, not inside it: a view never sees the environment its own body sets, and in
+    /// build 10 that left every check-off here doing nothing.
+    var body: some View {
+        TodayPage(open: open, sheet: $sheet).logSheets($sheet)
+    }
+}
+
+private struct TodayPage: View {
     @Environment(TodayStore.self) private var store
     @Environment(UploadStore.self) private var uploadStore
     #if os(iOS)
@@ -10,10 +22,9 @@ struct TodayView: View {
     #endif
     @Environment(StoreCopy.self) private var copy
     @Environment(\.storeSave) private var storeSave
-    /// Opens another tab (Body for calories and training, Soul for the focus).
     let open: (AppTab) -> Void
+    @Binding var sheet: LogSheet?
 
-    @State private var sheet: LogSheet?
     @State private var showsSettings = false
     @State private var shortcut: Shortcut?
 
@@ -60,7 +71,6 @@ struct TodayView: View {
                 }
             }
         }
-        .logSheets($sheet)
         .sheet(isPresented: $showsSettings) { SettingsView() }
     }
 
@@ -137,7 +147,8 @@ struct TodayView: View {
                 Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(shownTodos) { todo in todoRow(todo) }
-            if let next = lists?.next_five.prefix(3), !next.isEmpty {
+            // A to-do picked for Next Action may already be shown above.
+            if let next = lists?.next_five.filter({ item in !shownTodos.contains { $0.id == item.id } }).prefix(3), !next.isEmpty {
                 ForEach(Array(next)) { item in
                     CheckRow(title: item.title, detail: item.project, isDone: store.isCheckedOff(item.id)) {
                         guard !store.isCheckedOff(item.id) else { return }
@@ -278,7 +289,10 @@ struct TodayView: View {
     }
 
     @Environment(\.logChange) private var logChange
-    private func record(_ change: Change) { logChange?(change) }
+    private func record(_ change: Change) {
+        assert(logChange != nil, "Put logSheets around this view")
+        logChange?(change)
+    }
 
     private func reload() {
         soulCard = SoulWidgetState.load().card

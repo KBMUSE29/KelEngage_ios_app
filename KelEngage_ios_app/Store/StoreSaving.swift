@@ -102,6 +102,28 @@ extension View {
     func checkOffSwipe(_ id: String, isDone: Bool = false) -> some View { modifier(CheckOffSwipe(id: id, isDone: isDone)) }
 }
 
+/// The circle that checks off a to-do or a next action; tapping the rest of the row opens its details.
+/// Not shown while the lists are read only.
+struct CheckOffCircle: View {
+    @Environment(\.storeSave) private var save
+    let id: String
+    let title: String
+
+    var body: some View {
+        if let save {
+            Button { save.run(.checkOff(id)) } label: {
+                Image(systemName: "circle").font(.title3).foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .disabled(save.isBusy)
+            .accessibilityLabel("Check off \(title)")
+            .padding(.leading, -11)
+            .padding(.vertical, -6)
+        }
+    }
+}
+
 private struct CheckOffSwipe: ViewModifier {
     @Environment(\.storeSave) private var save
     let id: String
