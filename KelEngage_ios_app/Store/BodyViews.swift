@@ -285,10 +285,6 @@ struct MealEditSheet: View {
     /// Calories, protein, carbs, fat as typed; read when Save is tapped, so the keyboard needn't be closed first.
     @State private var numbers: [String]
     @State private var items: [StoreCopy.Save.MealItem]
-    @State private var amountOf: Int?
-    @State private var amount = ""
-    @State private var adding = false
-    @State private var newItem = ["", "", "", "", "", ""]
     @State private var asRecipe = false
     @State private var problem: String?
     let meal: DayLog.Meal
@@ -311,7 +307,7 @@ struct MealEditSheet: View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
-                if hasItems { itemsSection }
+                if hasItems { MealItemsEditor(items: $items, numbers: $numbers, problem: $problem) }
                 Section {
                     ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
                 } header: {
@@ -338,15 +334,44 @@ struct MealEditSheet: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || values == nil || save == nil)
                 }
             }
-            .alert("Amount of \(amountOf.map { items[$0].name } ?? "")", isPresented: Binding(get: { amountOf != nil }, set: { if !$0 { amountOf = nil } })) {
+        }
+        .presentationDetents([.large])
+    }
+
+    private func submit() {
+        guard let save, let v = values else { return }
+        let request = StoreCopy.Save.editMeal(meal.id, .init(description: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                             calories: v[0], protein: v[1], carbs: v[2], fat: v[3],
+                                                             items: hasItems ? items : nil, as_recipe: asRecipe))
+        if case .problem(let message) = copy.check(request) { problem = message; return }
+        save.run(request)
+        dismiss()
+    }
+}
+
+/// A meal's items, as Engage web's items editor: tap one to change its amount (a number at the start scales it), swipe to
+/// remove it, or add one; `numbers` (calories, protein, carbs, fat as typed) move by the change (KEPhone.mealItems).
+struct MealItemsEditor: View {
+    @Environment(StoreCopy.self) private var copy
+    @Binding var items: [StoreCopy.Save.MealItem]
+    @Binding var numbers: [String]
+    @Binding var problem: String?
+    var title = "What's in It"
+    @State private var amountOf: Int?
+    @State private var amount = ""
+    @State private var adding = false
+    @State private var newItem = ["", "", "", "", "", ""]
+
+    var body: some View {
+        itemsSection
+            .alert("Amount of \(amountOf.map { items.indices.contains($0) ? items[$0].name : "" } ?? "")",
+                   isPresented: Binding(get: { amountOf != nil }, set: { if !$0 { amountOf = nil } })) {
                 TextField("Amount", text: $amount)
                 Button("Cancel", role: .cancel) { amountOf = nil }
                 Button("Done") { if let i = amountOf { change(["op": "amount", "i": i, "quantity": amount]) }; amountOf = nil }
             } message: {
                 Text("A number at the start scales this item's calories and macros.")
             }
-        }
-        .presentationDetents([.large])
     }
 
     @ViewBuilder private var itemsSection: some View {
@@ -394,7 +419,7 @@ struct MealEditSheet: View {
                 Button("Add Item", systemImage: "plus") { newItem = ["", "", "", "", "", ""]; adding = true }
             }
         } header: {
-            Text("What's in It")
+            Text(title)
         } footer: {
             Text("Tap an item to change its amount; swipe left to remove it.")
         }
@@ -438,15 +463,6 @@ struct MealEditSheet: View {
         adding = false
     }
 
-    private func submit() {
-        guard let save, let v = values else { return }
-        let request = StoreCopy.Save.editMeal(meal.id, .init(description: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                             calories: v[0], protein: v[1], carbs: v[2], fat: v[3],
-                                                             items: hasItems ? items : nil, as_recipe: asRecipe))
-        if case .problem(let message) = copy.check(request) { problem = message; return }
-        save.run(request)
-        dismiss()
-    }
 }
 
 struct MacroBar: View {

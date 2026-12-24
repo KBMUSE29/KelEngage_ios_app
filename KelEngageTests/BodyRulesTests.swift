@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import KelEngage_ios_app
 
 /// Body, Mind and Briefing from Engage web's rules (derive-body.js), on made-up documents only.
@@ -361,6 +362,47 @@ struct BodyRulesTests {
         let t = try Rules.shared.derive("training", state: state, revision: -821, today: "2026-12-23", as: TrainingWeek.self)
         let item = try #require(t.days.flatMap(\.items).first)
         #expect(item.done == false && item.skipped == true)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func anEstimateIsCheckedAsTheWebChecksItAndSavedAsADraftKelSaved() throws {
+        let answer = #"{"items":[{"name":"Pizza","quantity":"2 slices","calories":570,"p":24,"c":70,"f":20},{"name":"Total","calories":570}],"calories":570,"protein":24,"carbs":70,"fat":20,"notes":"Assumed cheese."}"#
+        let checked = try Rules.shared.derive("checkEstimate", state: Self.state(), revision: -831, today: "2026-12-23", arg: answer, as: MealEstimate?.self)
+        #expect(checked?.items.map { $0.name } == ["Pizza"] && checked?.notes == "Assumed cheese.")    // the total row is dropped
+        let bad = try Rules.shared.derive("checkEstimate", state: Self.state(), revision: -832, today: "2026-12-23", arg: #"{"items":[],"calories":"lots"}"#, as: MealEstimate?.self)
+        #expect(bad == nil)
+
+        let raw = try JSONDecoder().decode(JSONValue.self, from: Data(answer.utf8))
+        let meal = StoreCopy.Save.EstimatedMeal(description: "Pizza", date: "2026-12-23", calories: "570", protein: "24", carbs: "70", fat: "20",
+                                                items: checked?.items ?? [], raw: raw, as_recipe: true, recipe_id: "rc-made-up-1")
+        let (plan, _) = try Self.save(.estimatedMeal(meal))
+        #expect(plan.note == "Meal saved, and kept as a recipe" && plan.ops.count == 2)
+        #expect(plan.ops.first?.object?["path"] == Self.s("recipes/rc-made-up-1"))
+        let d = plan.ops.last?.object?["data"]?.object
+        #expect(d?["source"] == Self.s("ai-assisted") && d?["calories"] == Self.n(570) && d?["rawEstimate"] == raw)
+        #expect(Self.list(d?["items"]).count == 1 && d?["deviceId"] == Self.s("kel-engage"))
+        var noName = meal; noName.description = " "
+        #expect(try Self.save(.estimatedMeal(noName)).0.problem == "Give the meal a name.")
+        var later = meal; later.date = "2027-01-01"; later.as_recipe = false
+        #expect(try Self.save(.estimatedMeal(later)).0.problem == "Pick a day, today or earlier.")
+    }
+
+    @Test func estimateErrorsAreSaidPlainlyAndNotSetUpLeavesTypingByHand() {
+        typealias E = CompanionAPI.EstimateError
+        #expect(E.from(status: 404, body: "Not found")?.notSetUp == true)
+        #expect(E.from(status: 503, body: #"{"error":"estimates not set up"}"#)?.message == "Estimates aren't set up yet. Enter the meal by hand for now.")
+        #expect(E.from(status: 503, body: #"{"error":"busy"}"#)?.notSetUp == false)
+        #expect(E.from(status: 429, body: #"{"error":"daily limit"}"#)?.message.contains("40") == true)
+        #expect(E.from(status: 502, body: #"{"error":"out of credit"}"#)?.message == "The Claude account is out of credit.")
+        #expect(E.from(status: 403, body: #"{"error":"this key may not ask for estimates"}"#)?.message.contains("Full data") == true)
+        #expect(E.from(status: 200, body: "{}") == nil)
+    }
+
+    @Test func aMealPhotoIsSentAtMost1568PixelsAndSmall() throws {
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 4032, height: 3024), format: { let f = UIGraphicsImageRendererFormat.default(); f.scale = 1; return f }())
+            .image { c in UIColor.orange.setFill(); c.fill(CGRect(x: 0, y: 0, width: 4032, height: 3024)) }
+        let data = try #require(MealPhoto.jpeg(big))
+        let image = try #require(UIImage(data: data))
+        #expect(max(image.size.width, image.size.height) == 1568 && data.base64EncodedString().count < 2_000_000)
     }
 
     @Test func todaysChangesMapToStoreSaves() {

@@ -152,6 +152,8 @@ final class StoreCopy {
         case weight(value: Double, unit: String, date: String, note: String = "", confirm: Bool = false)
         /// + Meal › Enter by hand: what was eaten with Kel's own numbers (as typed; the rules read them).
         case typedMeal(TypedMeal)
+        /// Estimate with AI: the draft Kel reviewed, saved when he taps Save.
+        case estimatedMeal(EstimatedMeal)
         /// + Exercise: rows as `KEPhone.exercise` made them, one entry each.
         case exercise(date: String, rows: [JSONValue])
         case editWeight(String, value: String, note: String, confirm: Bool)
@@ -175,6 +177,15 @@ final class StoreCopy {
             /// The items as edited; nil when the sheet didn't show them.
             var items: [MealItem]? = nil
             var as_recipe: Bool = false
+        }
+        /// What Estimate with AI saves: the reviewed draft (numbers as typed), and the answer as it came.
+        struct EstimatedMeal: Codable, Equatable {
+            var description: String, date: String
+            var calories: String, protein: String, carbs: String, fat: String
+            var items: [MealItem]
+            var raw: JSONValue?
+            var as_recipe = false
+            var recipe_id: String? = nil
         }
         /// One line of a meal (KH's MealItem): p, c, f are protein, carbs and fat in grams.
         struct MealItem: Codable, Equatable, Identifiable, Hashable {
@@ -215,6 +226,7 @@ final class StoreCopy {
             case .scannedFood: "scanned_food"
             case .editMeal: "edit_meal"
             case .typedMeal: "typed_meal"
+            case .estimatedMeal: "estimated_meal"
             case .exercise: "exercise"
             case .editWeight: "edit_weight"
             case .editExercise: "edit_exercise"
@@ -230,7 +242,7 @@ final class StoreCopy {
             case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _, _),
                  .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _),
                  .editWeight(let id, _, _, _), .editExercise(let id, _): id
-            case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice, .typedMeal, .exercise: ""
+            case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice, .typedMeal, .estimatedMeal, .exercise: ""
             }
         }
         /// What the save carries beyond an id.
@@ -244,6 +256,7 @@ final class StoreCopy {
                 return .object(["value": .number(value), "unit": .string(unit), "date": .string(date), "note": .string(note),
                                 "check": .bool(true), "confirm": .bool(confirm)])
             case .typedMeal(let meal): return json(meal)
+            case .estimatedMeal(let meal): return json(meal)
             case .exercise(let date, let rows):
                 return .object(["date": .string(date), "rows": .array(rows), "ids": .array(rows.map { _ in .string(UUID().uuidString.lowercased()) })])
             case .editWeight(_, let value, let note, let confirm): return .object(["value": .string(value), "note": .string(note), "confirm": .bool(confirm)])
@@ -263,7 +276,7 @@ final class StoreCopy {
             case .addTodo: StoreCopy.newID("t")
             case .editMeal(_, let edit) where edit.as_recipe: StoreCopy.newID("rc")
             case .soulFocusAdd: StoreCopy.newID("sf")
-            case .weight, .recentMeal, .planDone, .scannedFood, .typedMeal, .exercise: UUID().uuidString.lowercased()
+            case .weight, .recentMeal, .planDone, .scannedFood, .typedMeal, .estimatedMeal, .exercise: UUID().uuidString.lowercased()
             default: nil
             }
         }

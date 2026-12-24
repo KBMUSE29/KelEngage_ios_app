@@ -12,6 +12,7 @@ struct MealNoteSheet: View {
     @State private var numbers = ["", "", "", ""]
     @State private var problem: String?
     @State private var day = Date.now
+    @State private var estimating = false
     @FocusState private var isFocused: Bool
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -32,6 +33,11 @@ struct MealNoteSheet: View {
                 LogDayRow(day: $day)
                 if save != nil {
                     Section {
+                        Button("Estimate with AI", systemImage: "sparkles") { estimating = true }
+                    } footer: {
+                        Text("Claude estimates the calories from your words, a photo or both. You check it before it's saved.")
+                    }
+                    Section {
                         Toggle("Enter by Hand", isOn: $byHand.animation())
                         if byHand {
                             ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
@@ -50,6 +56,7 @@ struct MealNoteSheet: View {
                 }
             }
             .onAppear { isFocused = true }
+            .sheet(isPresented: $estimating) { EstimateMealSheet(text: trimmed, day: day) { dismiss() } }
         }
         .presentationDetents([.medium, .large])
     }

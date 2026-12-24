@@ -52,6 +52,25 @@ var BODY = {
     var draft = { type: 'meal', date: d.date, description: desc.slice(0, 300), items: [], calories: cal, protein: m.protein, carbs: m.carbs, fat: m.fat };
     return { ops: newEntry(S, a, NA, KH, draft, 'manual'), note: 'Meal saved' };
   },
+  /* Estimate with AI, reviewed and saved by Kel (estimate.js he-save): the draft he checked, with its items and the answer
+   * as it came (rawEstimate), source 'ai-assisted'. A tap on Save is his say-so (#5, #6). Also save as a recipe puts the
+   * recipe in the same commit. */
+  estimated_meal: function (S, today, a, NA, KH) {
+    var d = a.data, name = String(d.description || '').trim(), vals = {};
+    ['calories', 'protein', 'carbs', 'fat'].forEach(function (k) {
+      var n = NA.parseNum(String(d[k] == null ? '' : d[k]));
+      if (!isFinite(n) || n < 0) throw new Error('Calories, protein, carbs and fat need to be numbers.');
+      vals[k] = n;
+    });
+    if (!name) throw new Error('Give the meal a name.');
+    pastDay(d.date, today);
+    var items = Array.isArray(d.items) ? d.items : [];
+    var draft = { type: 'meal', date: d.date, description: name.slice(0, 300), items: items, calories: Math.round(vals.calories),
+      protein: vals.protein, carbs: vals.carbs, fat: vals.fat };
+    if (d.raw && typeof d.raw === 'object') draft.rawEstimate = d.raw;
+    var ops = d.as_recipe && items.length ? NA.recipeFromMeal(name, items, a.now, d.recipe_id) : [];
+    return { ops: ops.concat(newEntry(S, a, NA, KH, draft, 'ai-assisted')), note: d.as_recipe ? 'Meal saved, and kept as a recipe' : 'Meal saved' };
+  },
   /* + Exercise (exercise.js hx-save): one entry per row, calories from the MET table and the day's weigh-in unless
    * typed (never AI, never-happen #7); a row counted by the Apple Watch saves 0 kcal. */
   exercise: function (S, today, a, NA, KH) {

@@ -175,6 +175,10 @@
     throw new Error('Unknown exercise step ' + a.op);
   };
 
+  /* The Companion's estimate, checked again as Engage web checks Claude's answer (KH.estimate.checkEstimate, total rows
+   * dropped); null when it isn't a usable estimate. */
+  KEPhone.checkEstimate = function (S, today, arg) { return KH().estimate.checkEstimate(JSON.parse(arg || 'null')); };
+
   /* A meal's items in Change Meal (mealEdit.ts, as Engage web's items editor): a new amount scales an item when both
    * amounts start with a number; removing or adding an item moves each total by the change, so a total Kel typed
    * keeps its own adjustment. arg: {op: 'amount'|'remove'|'add', items, totals, i, quantity, item}. */

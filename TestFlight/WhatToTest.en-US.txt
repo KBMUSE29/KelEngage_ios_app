@@ -2,6 +2,7 @@ New in build 10:
 - Four tabs: Today, Mind, Body and Soul. Settings is the gear on Today.
 - Today at a glance: calories left, quick logs, Next Up (what's due and your next actions), Coming Up (today, tomorrow and this week), today's training and Soul's lesson.
 - Body: Meals, Exercise and Weight, each with its log and trends. Training, Runs and Routes are under Exercise.
+- Log Meal › Estimate with AI: describe the meal, add a photo, or both; check Claude's items and amounts, then Save. Until the Companion has it set up, it says "Estimates aren't set up yet".
 - Change a meal's items: tap one to change its amount (2 slices to 1 halves it), swipe to remove, or add one; the totals follow. Also Save as a Recipe.
 - Log a meal, scan or recent meal on an earlier day (Day, under the meal).
 - A workout skipped on the web shows as Skipped.
