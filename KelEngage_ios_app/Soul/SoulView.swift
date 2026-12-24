@@ -60,7 +60,7 @@ struct SoulView: View {
                     Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(SoulWidgetState.webApp) }
                 } footer: {
                     if let at = state.fetchedAt {
-                        Text("Checked \(at, format: .relative(presentation: .named)). Writing and the coach open Kel Engage in Claude; nothing you write is kept on this iPhone.")
+                        Text("Checked \(at, format: .relative(presentation: .named)). Writing and the coach open Kel Engage in Claude. With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
                     }
                 }
             }
