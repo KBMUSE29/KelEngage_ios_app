@@ -184,6 +184,38 @@ struct RulesTests {
         #expect(missing == nil)
     }
 
+    /// H-20261224-4: https addresses in a to-do's notes, checklist and link open in the browser; rows show the words only.
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aTasksLinksAreFoundAsTheWebFindsThem() throws {
+        let docs: [StoreDoc] = [
+            doc("meta/settings", 1, ["schema_version": .number(2)]),
+            doc("tasks/t1", 1, ["title": .string("Add credit: https://pay.example/billing"), "status": .string("next"), "order": .number(1),
+                                 "notes": .string("Use <b>this</b>: https://a.example/k?x=1\n- [GitHub](https://github.example/new)"),
+                                 "link": .string("https://main.example/x"),
+                                 "checklist": .array([
+                                    .object(["id": .string("ck-1"), "text": .string("Check credit: https://pay.example/billing"), "done": .bool(false)]),
+                                    .object(["id": .string("ck-2"), "text": .string("No link here"), "done": .bool(true)]),
+                                 ])]),
+            doc("tasks/t2", 1, ["title": .string("javascript:alert(1)"), "status": .string("next"), "order": .number(2),
+                                 "link": .string("http://plain.example")]),
+        ]
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let lists = try Rules.shared.derive("actions", state: state, revision: -110, today: "2026-12-24", as: ActionsLists.self)
+        #expect(lists.all_todos.first?.title == "Add credit")
+
+        let task = try #require(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "t1", as: TaskDetail?.self))
+        #expect(task.title == "Add credit: https://pay.example/billing")
+        #expect(task.notes.compactMap(\.url) == ["https://a.example/k?x=1", "https://github.example/new"])
+        #expect(task.notes.map(\.text).joined().contains("<b>this</b>"))      // text stays text
+        #expect(task.link?.text == "main.example" && task.link?.url == "https://main.example/x")
+        #expect(task.checklist.map(\.words) == ["Check credit", "No link here"])
+        #expect(task.checklist[0].links.map(\.url) == ["https://pay.example/billing"] && task.checklist[1].links.isEmpty)
+        #expect(task.checklist.map(\.done) == [false, true])
+
+        let unsafe = try #require(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "t2", as: TaskDetail?.self))
+        #expect(unsafe.link == nil && unsafe.notes.isEmpty)
+        #expect(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "gone", as: TaskDetail?.self) == nil)
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func waitingIsSoonestFollowUpFirst() throws {
         let lists = try Rules.shared.derive("waiting", state: Self.projectState(), revision: -104, today: "2026-12-23", as: WaitingLists.self)
         #expect(lists.soon.map(\.person) == ["Sam"])                       // received ones are gone

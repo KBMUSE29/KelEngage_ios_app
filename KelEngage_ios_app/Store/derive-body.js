@@ -66,7 +66,7 @@
     var todayPlan = w.days.filter(function (x) { return x.is_today; })[0];
     return {
       todos: NA().openTodos(S, today).map(function (t) {
-        return { id: t.id, title: t.title || '', minutes: typeof t.minutes === 'number' && t.minutes > 0 ? Math.round(t.minutes) : null, project: null,
+        return { id: t.id, title: NA().plainText(t.title || ''), minutes: typeof t.minutes === 'number' && t.minutes > 0 ? Math.round(t.minutes) : null, project: null,
           due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null };
       }),
       calories: { eaten: Math.round(eaten), target: cal ? cal.target : null },

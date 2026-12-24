@@ -260,6 +260,7 @@ struct ActionRow: View {
             }
             ActionMeta(item: item)
         }
+        .opensTask(item.id)
         .checkOffSwipe(item.id)
     }
 }

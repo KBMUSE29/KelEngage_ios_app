@@ -182,6 +182,7 @@ struct StepRow: View {
             Spacer(minLength: 4)
             StatusPill(status: step.status)
         }
+        .opensTask(step.id)
         .checkOffSwipe(step.id, isDone: step.status == "done")
     }
 }

@@ -186,7 +186,7 @@ var KEPhone = {
     var NA = this.NA || globalThis.NA;
     function slim(t, p) {
       return {
-        id: t.id, title: t.title || '', due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
+        id: t.id, title: NA.plainText(t.title || ''), due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
         minutes: typeof t.minutes === 'number' && t.minutes > 0 ? t.minutes : null, places: NA.placesOf(t),
         repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null, project: p ? p.name || '' : null, hidden_until: t.hidden_until || null
       };
@@ -246,9 +246,26 @@ var KEPhone = {
       time_left: NA.timeLeftLabel(S, p.id) || '', time_done: NA.timeDoneLabel(S, p.id) || '',
       plan: NA.planOf(S, p.id).map(function (t, i) {
         return {
-          id: t.id, n: i + 1, title: t.title || '', status: t.status || 'queued',
+          id: t.id, n: i + 1, title: NA.plainText(t.title || ''), status: t.status || 'queued',
           minutes: t.minutes > 0 ? t.minutes : null, places: NA.fmtPlaces(t) || '', checklist: NA.checkCount(t) || '', took: NA.estTookLabel(t) || ''
         };
+      })
+    };
+  },
+
+  /* One to-do or step's sheet (H-20261224-4): its notes, checklist and link cut into words and https links by the web's
+   * own NA.linkParts, so the phone never decides what is a link. null when the task is gone. */
+  task: function (S, today, id) {
+    var NA = this.NA || globalThis.NA;
+    var t = NA.byId(S.tasks, id); if (!t) return null;
+    var p = t.project_id ? NA.byId(S.projects, t.project_id) : null;
+    function parts(x) { return NA.linkParts(x).map(function (q) { return { text: q.text, url: q.url || null }; }); }
+    var link = typeof t.link === 'string' && /^https:\/\//.test(t.link) ? parts(t.link).filter(function (q) { return q.url; })[0] || null : null;
+    return {
+      id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null,
+      notes: parts(t.notes || ''), link: link,
+      checklist: NA.checklistOf(t).map(function (c) {
+        return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, links: parts(c.text).filter(function (q) { return q.url; }) };
       })
     };
   },

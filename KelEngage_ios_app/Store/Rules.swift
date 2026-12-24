@@ -192,3 +192,25 @@ struct WaitingLists: Decodable, Equatable {
     let soon: [Row]
     let later: [Row]
 }
+
+/// One to-do or step's sheet (`KEPhone.task`, H-20261224-4): its words cut into plain text and https links by the web's
+/// `NA.linkParts`, so an address in the notes, a checklist item or the link opens in the browser.
+struct TaskDetail: Decodable, Equatable {
+    struct Part: Decodable, Equatable, Hashable {
+        let text: String
+        let url: String?
+    }
+    struct CheckItem: Decodable, Equatable, Identifiable {
+        let id: String
+        let words: String
+        let done: Bool
+        let links: [Part]
+    }
+    let id: String
+    let title: String
+    let status: String
+    let project: String?
+    let notes: [Part]
+    let link: Part?
+    let checklist: [CheckItem]
+}
