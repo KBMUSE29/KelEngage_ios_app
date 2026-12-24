@@ -189,6 +189,55 @@ struct BodyRulesTests {
         #expect(path.hasPrefix("tasks/t-i") && d?["id"] == Self.s(String(path.dropFirst(6))))
     }
 
+    // MARK: - Soul (made-up words)
+
+    private static let soulDocs: [StoreDoc] = [
+        doc("soul_focus/f1", ["text": s("Walk after lunch"), "status": s("active"), "created": s("2026-12-20T10:00:00.000Z"), "updated": s("2026-12-20T10:00:00.000Z")]),
+        doc("soul_focus/f2", ["text": s("Call Mom Sundays"), "status": s("done"), "created": s("2026-12-10T10:00:00.000Z"), "updated": s("2026-12-21T10:00:00.000Z")]),
+        doc("soul_sessions/s1", ["date": s("2026-12-22"), "mood": n(4), "summary": s("You talked about a busy week."), "created": s("2026-12-22T20:00:00.000Z")]),
+        doc("soul_journal_index/soul-j-2026-12-23", ["date": s("2026-12-23"), "first_line": s("A calm morning."), "drive_file_id": s("abc123"), "entries": n(2)]),
+        doc("soul_journal_index/soul-j-2026-12-22", ["date": s("2026-12-22"), "first_line": s("Rain."), "link": s("javascript:alert(1)")]),
+    ]
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func soulShowsWhatTheStoreHasAndNoUnsafeLinks() throws {
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: (Self.docs + Self.soulDocs).map { ($0.path, $0) }))
+        let soul = try Rules.shared.derive("soul", state: state, revision: -501, today: "2026-12-23", as: SoulData.self)
+        #expect(soul.allowed && soul.focus.map(\.text) == ["Walk after lunch"] && soul.finished.map(\.text) == ["Call Mom Sundays"])
+        #expect(soul.sessions.first?.mood_label == "Good" && soul.sessions.first?.summary.contains("busy week") == true)
+        #expect(soul.journal.first?.link == "https://docs.google.com/document/d/abc123/edit" && soul.journal.first?.entries == 2)
+        #expect(soul.journal.last?.link == nil)                              // only https links, never a script
+        let none = try Rules.shared.derive("soul", state: Self.state(), revision: -502, today: "2026-12-23", as: SoulData.self)
+        #expect(!none.allowed && none.focus.isEmpty)                         // no Soul permission: nothing shown
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func workingOnIsAddedAndFinishedAsTheWebDoes() throws {
+        let (add, d) = try Self.save(.soulFocusAdd("  Read before bed "), extra: Self.soulDocs)
+        #expect(add.note == "Added" && d?["text"] == Self.s("Read before bed") && d?["status"] == Self.s("active"))
+        let (set, sd) = try Self.save(.soulFocusSet("f1", status: "done"), extra: Self.soulDocs)
+        #expect(set.ops.first?.object?["op"] == Self.s("update") && sd?["status"] == Self.s("done"))
+        let (empty, _) = try Self.save(.soulFocusAdd("   "), extra: Self.soulDocs)
+        #expect(empty.ops.isEmpty && empty.problem != nil)
+        let (practice, _) = try Self.save(.practice(true), extra: Self.soulDocs)   // no lesson this month
+        #expect(practice.ops.isEmpty && practice.problem?.contains("No lesson") == true)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func thePalaceShowsItsRouteRunsAndCharacters() throws {
+        var docs = Self.docs
+        docs.append(Self.doc("mind_palace/current", ["name": Self.s("Home"), "level": Self.n(1), "ranks": .object(["K": Self.s("a lion")]),
+            "floors": .array([.object(["id": Self.s("fl1"), "name": Self.s("Ground")])]),
+            "rooms": .array([.object(["id": Self.s("r1"), "name": Self.s("Kitchen"), "floor": Self.s("fl1"), "type": Self.s("Room")]),
+                             .object(["id": Self.s("r2"), "name": Self.s("Hall"), "floor": Self.s("fl1"), "type": Self.s("Hallway")])])]))
+        docs.append(Self.doc("palace_runs/p1", ["palace": Self.s("current"), "date": Self.s("2026-12-22"), "level": Self.n(1), "cards": Self.n(5),
+            "right": Self.n(5), "seconds": Self.n(65), "created": Self.s("2026-12-22T20:00:00.000Z")]))
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let p = try Rules.shared.derive("palace", state: state, revision: -601, today: "2026-12-23", as: PalaceData.self)
+        #expect(p.has && p.name == "Home" && p.best == 5 && p.perfect == 1 && p.best_time == "1:05")
+        #expect(p.floors?.first?.rooms.map(\.first) == [1, 6] && p.floors?.first?.rooms.last?.last == 10)
+        #expect(p.deck?.count == 52 && p.deck?.first { $0.id == "KS" }?.character.hasPrefix("a lion") == true)
+        let none = try Rules.shared.derive("palace", state: Self.state(), revision: -602, today: "2026-12-23", as: PalaceData.self)
+        #expect(!none.has)
+    }
+
     @Test func todaysChangesMapToStoreSaves() {
         #expect(StoreCopy.Save(.mealNote(text: "soup", date: "2026-12-23")) == nil)   // Engage web estimates it
         #expect(StoreCopy.Save(.checkOff(taskID: "t1", title: "x")) == .checkOff("t1"))

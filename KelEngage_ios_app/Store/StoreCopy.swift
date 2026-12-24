@@ -154,6 +154,8 @@ final class StoreCopy {
         case scannedFood(ScannedFood)
         case editMeal(String, MealEdit)
         case deleteEntry(String), restoreEntry(String)
+        /// Soul: Working on (add, or set to done / dropped / active) and today's practice.
+        case soulFocusAdd(String), soulFocusSet(String, status: String), practice(Bool)
 
         struct MealEdit: Codable, Equatable {
             var description: String, calories: Double, protein: Double, carbs: Double, fat: Double
@@ -188,13 +190,16 @@ final class StoreCopy {
             case .editMeal: "edit_meal"
             case .deleteEntry: "delete_entry"
             case .restoreEntry: "restore_entry"
+            case .soulFocusAdd: "soul_focus_add"
+            case .soulFocusSet: "soul_focus_set"
+            case .practice: "practice"
             }
         }
         var id: String {
             switch self {
             case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _),
-                 .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id): id
-            case .addTodo, .weight, .recentMeal, .scannedFood: ""
+                 .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _): id
+            case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice: ""
             }
         }
         /// What the save carries beyond an id.
@@ -208,6 +213,9 @@ final class StoreCopy {
             case .recentMeal(let key, let date): return .object(["key": .string(key), "date": .string(date)])
             case .scannedFood(let food): return json(food)
             case .editMeal(_, let edit): return json(edit)
+            case .soulFocusAdd(let text): return .object(["text": .string(text)])
+            case .soulFocusSet(_, let status): return .object(["status": .string(status)])
+            case .practice(let on): return .object(["on": .bool(on)])
             default: return nil
             }
         }
@@ -215,6 +223,7 @@ final class StoreCopy {
         var newID: String? {
             switch self {
             case .addTodo: StoreCopy.newID("t")
+            case .soulFocusAdd: StoreCopy.newID("sf")
             case .weight, .recentMeal, .planDone, .scannedFood: UUID().uuidString.lowercased()
             default: nil
             }

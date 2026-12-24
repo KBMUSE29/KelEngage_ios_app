@@ -25,7 +25,7 @@ struct ContentView: View {
                 RunsView()
             }
             Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
-                SoulView()
+                SoulView().storeSaving()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()

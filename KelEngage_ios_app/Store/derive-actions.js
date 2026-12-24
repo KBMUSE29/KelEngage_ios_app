@@ -63,6 +63,16 @@ var BODY = {
     if (!e || e.deleted) return { ops: [], note: '' };
     return { ops: NA.removeEntry(S, a.id, a.now), note: 'Deleted' };
   },
+  soul_focus_add: function (S, today, a, NA) {
+    return { ops: NA.addSoulFocus(S, a.data.text, a.now, a.new_id, null), note: 'Added' };
+  },
+  soul_focus_set: function (S, today, a, NA) {
+    var st = a.data.status;
+    return { ops: NA.setSoulFocus(S, a.id, st, a.now), note: st === 'done' ? 'Done' : st === 'dropped' ? 'Dropped' : 'Back on the list' };
+  },
+  practice: function (S, today, a, NA) {
+    return { ops: NA.tickPractice(S, today, !!a.data.on, a.now), note: a.data.on ? 'Practice done today' : 'Practice not done' };
+  },
   restore_entry: function (S, today, a, NA) {
     var e = NA.byId(S.entries || [], a.id);
     if (!e || !e.deleted) return { ops: [], note: '' };

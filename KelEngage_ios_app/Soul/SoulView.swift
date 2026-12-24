@@ -4,7 +4,12 @@ import SwiftUI
 /// Kel Engage in Claude; the buttons open it.
 struct SoulView: View {
     @Environment(UploadStore.self) private var uploadStore
+    @Environment(StoreCopy.self) private var copy
+    @Environment(\.storeSave) private var save
     @Environment(\.openURL) private var openURL
+    /// Soul from the shared store, when this iPhone has the Soul permission (otherwise it's empty and the card is used).
+    @State private var live = DerivedModel<SoulData>("soul")
+    @State private var newFocus = ""
     @State private var state = SoulWidgetState.load()
     @State private var isRefreshing = false
 
@@ -20,16 +25,34 @@ struct SoulView: View {
                         LabeledContent("Practice", value: "\(card.week.practice) of 7 days")
                         LabeledContent("Journal", value: "\(card.week.journal) \(card.week.journal == 1 ? "day" : "days")")
                     }
-                    if !card.working_on.isEmpty {
+                    if let soul, soul.allowed {
+                        workingOn(soul)
+                    } else if !card.working_on.isEmpty {
                         Section("Working On") {
                             ForEach(card.working_on, id: \.self) { Text($0) }
                         }
                     }
+                } else if let soul, soul.allowed {
+                    workingOn(soul)
                 } else {
                     ContentUnavailableView {
                         Label("Soul", systemImage: "leaf")
                     } description: {
                         Text(state.problem ?? "Nothing has arrived yet. Pull down to check again.")
+                    }
+                }
+                if let soul, soul.allowed, !soul.sessions.isEmpty || !soul.journal.isEmpty {
+                    Section("Looking Back") {
+                        if !soul.sessions.isEmpty {
+                            NavigationLink { SoulSessionsView(sessions: soul.sessions) } label: {
+                                LabeledContent("Talk It Through", value: "\(soul.sessions.count)")
+                            }
+                        }
+                        if !soul.journal.isEmpty {
+                            NavigationLink { JournalDaysView(days: soul.journal) } label: {
+                                LabeledContent("Journal Days", value: "\(soul.journal.count)")
+                            }
+                        }
                     }
                 }
                 Section {
@@ -44,6 +67,7 @@ struct SoulView: View {
             .navigationTitle("Soul")
             .refreshable { await refresh() }
             .task { await refresh() }
+            .onChange(of: copy.revision, initial: true) { live.update(copy: copy) }
         }
     }
 
@@ -55,13 +79,20 @@ struct SoulView: View {
                     Text(lesson.title).font(.headline)
                     if let move = lesson.move { Text(move).foregroundStyle(.secondary) }
                 }
-                Label {
-                    Text(lesson.practice)
-                } icon: {
-                    Image(systemName: lesson.done && card.today == ISO8601.localDay() ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(lesson.done && card.today == ISO8601.localDay() ? .green : .secondary)
+                let done = soul?.practice?.done ?? (lesson.done && card.today == ISO8601.localDay())
+                if let save, soul?.practice != nil {
+                    // Kel's own tick, as on the web's Soul page.
+                    CheckRow(title: lesson.practice, detail: done ? "Done today" : "Tap when you've done it today", isDone: done) {
+                        save.run(.practice(!done))
+                    }
+                } else {
+                    Label {
+                        Text(lesson.practice)
+                    } icon: {
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundStyle(done ? .green : .secondary)
+                    }
+                    .accessibilityValue(done ? "Done today" : "Not done yet")
                 }
-                .accessibilityValue(lesson.done ? "Done today" : "Not done yet")
             }
         }
         if let prompt = card.prompt {
@@ -69,7 +100,47 @@ struct SoulView: View {
         }
     }
 
+    private var soul: SoulData? { uploadStore.usesDeviceToken ? live.lists : nil }
+
+    /// The Working on list from the store: swipe right when done, left to drop it, or add one.
+    @ViewBuilder private func workingOn(_ soul: SoulData) -> some View {
+        Section {
+            ForEach(soul.focus) { item in
+                Text(item.text)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        if let save { Button("Done", systemImage: "checkmark") { save.run(.soulFocusSet(item.id, status: "done"), undo: .soulFocusSet(item.id, status: "active")) }.tint(.green) }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if let save { Button("Drop", systemImage: "xmark") { save.run(.soulFocusSet(item.id, status: "dropped"), undo: .soulFocusSet(item.id, status: "active")) }.tint(.gray) }
+                    }
+            }
+            if let save {
+                HStack {
+                    TextField("Something to work on", text: $newFocus).submitLabel(.done).onSubmit(addFocus)
+                    Button("Add", action: addFocus).disabled(newFocus.trimmingCharacters(in: .whitespaces).isEmpty || save.isBusy)
+                }
+            }
+        } header: {
+            Text("Working On")
+        } footer: {
+            if save != nil, !soul.focus.isEmpty { Text("Swipe right when it's done, or left to drop it.") }
+        }
+        if !soul.finished.isEmpty {
+            Section("Done Lately") {
+                ForEach(soul.finished) { Text($0.text).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private func addFocus() {
+        let text = newFocus.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let save else { return }
+        save.run(.soulFocusAdd(text))
+        newFocus = ""
+    }
+
     private func refresh() async {
+        if uploadStore.usesDeviceToken { await copy.refresh() }
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -77,5 +148,58 @@ struct SoulView: View {
         await SoulCardSync.refresh(api: uploadStore.companion, usesDeviceToken: uploadStore.usesDeviceToken)
         #endif
         state = SoulWidgetState.load()
+    }
+}
+
+/// What `KEPhone.soul` returns (derive-body.js).
+struct SoulData: Decodable {
+    struct Focus: Decodable, Identifiable { let id: String, text: String }
+    struct Practice: Decodable { let title: String, text: String, done: Bool }
+    struct Session: Decodable, Identifiable { let id: String, date: String, mood: Int?, mood_label: String, summary: String }
+    struct JournalDay: Decodable, Identifiable { let id: String, date: String, first_line: String, entries: Int, link: String? }
+    let allowed: Bool
+    let focus: [Focus], finished: [Focus]
+    let practice: Practice?
+    let sessions: [Session]
+    let journal: [JournalDay]
+}
+
+/// Past Talk it through sessions: the day, the check-in mood and the summary the coach wrote with Kel.
+struct SoulSessionsView: View {
+    let sessions: [SoulData.Session]
+    var body: some View {
+        List(sessions) { s in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(DayText.short(s.date) ?? s.date).font(.headline)
+                    Spacer()
+                    if let mood = s.mood { Text("\(s.mood_label) · \(mood) of 5").font(.caption).foregroundStyle(.secondary) }
+                }
+                Text(s.summary).font(.callout)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .navigationTitle("Talk It Through")
+    }
+}
+
+/// The journal's days: each day's first line, with its Google Doc (the text stays in Drive, not on this iPhone).
+struct JournalDaysView: View {
+    let days: [SoulData.JournalDay]
+    var body: some View {
+        List(days) { d in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(DayText.short(d.date) ?? d.date).font(.headline)
+                    Spacer()
+                    if d.entries > 1 { Text("\(d.entries) entries").font(.caption).foregroundStyle(.secondary) }
+                }
+                if !d.first_line.isEmpty { Text(d.first_line).font(.callout).foregroundStyle(.secondary) }
+                if let link = d.link.flatMap(URL.init(string:)), link.scheme == "https" {
+                    Link("Open the Day's Doc", destination: link).font(.callout)
+                }
+            }
+        }
+        .navigationTitle("Journal Days")
     }
 }

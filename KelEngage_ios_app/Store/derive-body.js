@@ -69,6 +69,48 @@
     };
   };
 
+  /* Soul from the store (soul_* reach a phone only when Kel gave it the Soul permission; otherwise all is empty).
+   * The Working on list, today's practice, past Talk it through sessions and the journal's days (date, first line and
+   * a link to the day's Google Doc; the journal text itself stays in Drive). */
+  KEPhone.soul = function (S, today) {
+    var R = NA(), les = R.lessonToday(S, today);
+    var focus = function (st) { return R.soulFocusList(S, st).map(function (x) { return { id: x.id, text: x.text || '', updated: (x.updated || '').slice(0, 10) }; }); };
+    var done = focus('done').concat(focus('dropped')).sort(function (a, b) { return a.updated < b.updated ? 1 : -1; }).slice(0, 10);
+    return {
+      allowed: Array.isArray(S.soul_focus) || Array.isArray(S.soul_sessions) || Array.isArray(S.soul_journal_index) || Array.isArray(S.soul_curriculum),
+      focus: focus('active'), finished: done,
+      practice: les ? { title: les.week.title || '', text: les.week.practice || '', done: les.done } : null,
+      sessions: R.soulSessions(S).slice(0, 30).map(function (x) {
+        return { id: x.id, date: x.date || (x.created || '').slice(0, 10), mood: x.mood || null, mood_label: x.mood ? R.MOODS[x.mood] || '' : '', summary: x.summary || '' };
+      }),
+      journal: R.journalIndex(S).slice(0, 60).map(function (x) {
+        var link = x.drive_file_id ? R.journalLink(x.drive_file_id) : (/^https:\/\//.test(x.link || '') ? x.link : null);
+        return { id: x.id, date: x.date || '', first_line: x.first_line || '', entries: x.entries || 1, link: link };
+      })
+    };
+  };
+
+  /* Mind › Card Palace (read on the phone; building the palace and playing it stay on the web): the primary palace's
+   * level and best runs, its route (floors and rooms in order, five spots each) and the character for every card. */
+  KEPhone.palace = function (S) {
+    var R = NA(), p = R.palace(S);
+    if (!p) return { has: false };
+    var level = R.palaceLevel(p), last = R.palaceLastRun(S), n = 0, t = R.palaceBestTime(S, level);
+    return {
+      has: true, name: R.palaceName(p), level: level, max_level: R.palaceMaxLevel(p), cards: R.palaceLevelCards(p, level),
+      best: R.palaceBest(S, level), perfect: R.palacePerfectCount(S, level), best_time: t == null ? null : R.palaceTime(t),
+      last: last ? { date: last.date, level: last.level, right: last.right || 0, cards: last.cards || 0, time: last.seconds ? R.palaceTime(last.seconds) : null } : null,
+      floors: (p.floors || []).map(function (f) {
+        return { id: f.id, name: f.name || '', rooms: R.palaceRooms(p, f.id).map(function (r) {
+          var first = 0; (p.rooms || []).some(function (x, i) { if (x.id === r.id) { first = i * R.PALACE_SPOTS.length + 1; return true; } return false; });
+          return { id: r.id, name: r.name || '', type: r.type || 'Room', first: first, last: first + R.PALACE_SPOTS.length - 1 };
+        }) };
+      }),
+      spots: R.PALACE_SPOTS,
+      deck: R.palaceDeck().map(function (id) { return { id: id, short: R.palaceCardShort(id), name: R.palaceCardName(id), character: R.palaceCharacter(p, id) }; })
+    };
+  };
+
   /* Body › Trends: the weight trend against the goal, calories by day against the target, over arg days (30 or 90). */
   KEPhone.trends = function (S, today, arg) {
     var range = +arg === 90 ? 90 : 30, start = KH().dates.addDays(today, -(range - 1)), u = units(S);

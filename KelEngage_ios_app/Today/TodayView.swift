@@ -63,6 +63,9 @@ struct TodayView: View {
                 Section("Actions") {
                     NavigationLink { SnapshotView() } label: { Label("Snapshot", systemImage: "list.bullet.rectangle") }
                     NavigationLink { BriefingView() } label: { Label("Briefing", systemImage: "newspaper") }
+                    #if os(iOS)
+                    NavigationLink { WeekView(todos: today?.todos ?? store.snapshot?.todos ?? []) } label: { Label("This Week", systemImage: "calendar") }
+                    #endif
                     NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
                     NavigationLink { WaitingView() } label: { Label("Waiting On", systemImage: "hourglass") }
                 }
@@ -74,6 +77,7 @@ struct TodayView: View {
                 }
                 Section("Mind") {
                     NavigationLink { MindView() } label: { Label("Memory Games", systemImage: "brain.head.profile") }
+                    NavigationLink { PalaceView() } label: { Label("Card Palace", systemImage: "building.columns") }
                 }
             }
             FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)
