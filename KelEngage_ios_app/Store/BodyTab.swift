@@ -74,7 +74,7 @@ private struct BodyPage: View {
     var body: some View {
         StoreGate(model: model) { log in
             List {
-                WaitingSavesSection()
+                WaitingSavesSection(onlyBody: true)
                 switch section {
                 case .meals: meals(log)
                 case .exercise: exercise(log)

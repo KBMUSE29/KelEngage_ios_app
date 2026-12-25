@@ -384,7 +384,128 @@ struct RulesTests {
         #expect(try await copy.save(.restoreEntry(id)) == "Restored")
         #expect(Self.meals(copy) == ["Toast made up"] && commits.made.isEmpty)
         // An edit of something already in the store still needs a connection.
-        await #expect(throws: StoreCopy.SaveError.offline) { try await copy.save(.checkOff("t2"), today: "2026-12-23") }
+        await #expect(throws: StoreCopy.SaveError.offline) { try await copy.save(.received("w1"), today: "2026-12-23") }
+    }
+
+    private static let food = ScannedFood(barcode: "0001", name: "Bar made up", quantity: "40 g", servings: 1, calories: 180, protein: 9, carbs: 20, fat: 7, date: "2026-12-23")
+    private static func status(_ copy: StoreCopy, _ id: String) -> JSONValue? {
+        guard case .array(let tasks)? = copy.state()["tasks"] else { return nil }
+        return tasks.compactMap(\.object).first { $0["id"] == .string(id) }?["status"]
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func theOtherLogsWaitOfflineAndSendOnce() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        _ = try await copy.save(.typedMeal(.init(description: "Toast made up", calories: "210", protein: "8", carbs: "30", fat: "6", date: "2026-12-22")), today: "2026-12-23")
+        commits.made = []
+        fake.pages[20] = .failure(Self.offline)
+        let saves: [StoreCopy.Save] = [.weight(value: 187.4, unit: "lb", date: "2026-12-23", confirm: true), .scannedFood(Self.food),
+                                       .recentMeal(key: "toast made up", date: "2026-12-23"), .addTodo(title: "Call made up", top: true)]
+        for save in saves { #expect(try await copy.save(save, today: "2026-12-23")?.contains("Saved on this iPhone") == true, "\(save)") }
+        #expect(copy.waiting.map(\.title) == ["Weight 187.4 lb", "Bar made up", "Toast made up", "To-do: Call made up"])
+        #expect(commits.made.isEmpty)
+        fake.pages[20] = nil
+        await copy.refresh()
+        await copy.refresh()
+        #expect(commits.made.count == 4 && copy.waiting.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aCheckOffOfflineShowsAtOnceAndIsMadeAgainOnTheLatestCopy() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        #expect(copy.waiting.map(\.title) == ["Done: Hang shelves"])
+        #expect(Self.status(copy, "t2") == .string("done") && Self.status(copy, "t3") == .string("next"))
+        #expect(try await copy.save(.checkOff("t2"), today: "2026-12-23") == nil)       // a second tap adds nothing
+
+        // Meanwhile the to-do was renamed elsewhere: the check-off goes on the newer version, and the new name stays.
+        fake.pages[20] = .success(StoreChanges(docs: [doc("tasks/t2", 7, ["title": .string("Hang shelves higher"), "project_id": .string("p1"), "status": .string("next"), "order": .number(2)])], seq: 21, more: false))
+        await copy.refresh()
+        let made = try #require(commits.made.first)
+        let op = try #require(Self.op(made.ops, "tasks/t2"))
+        #expect(op["op"] == .string("update") && op["if_version"] == .number(7) && op["data"]?.object?["title"] == nil)
+        #expect(commits.made.count == 1 && copy.waiting.isEmpty && Self.status(copy, "t2") == .string("done"))
+        #expect(copy.docs["tasks/t2"]?.data?.object?["title"] == .string("Hang shelves higher"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aCheckOffDoneElsewhereIsntSent() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        fake.pages[20] = .success(StoreChanges(docs: [doc("tasks/t2", 2, ["title": .string("Hang shelves"), "project_id": .string("p1"), "status": .string("done"), "order": .number(2)])], seq: 21, more: false))
+        await copy.refresh()
+        #expect(commits.made.isEmpty && copy.waiting.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aCheckOffOfARemovedToDoSaysSoAndCanBeCancelled() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        fake.pages[20] = .success(StoreChanges(docs: [doc("tasks/t2", 2, ["title": .string("Hang shelves"), "project_id": .string("p1"), "status": .string("archived"), "order": .number(2)])], seq: 21, more: false))
+        await copy.refresh()
+        #expect(commits.made.isEmpty && copy.waiting.first?.refusal?.contains("anymore") == true)
+        copy.cancelWaiting(try #require(copy.waiting.first?.id))
+        #expect(copy.waiting.isEmpty && Self.status(copy, "t2") == .string("archived"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aCheckOffsLostAnswerIsAskedAgainWithTheSameCidAndOps() async throws {
+        let (copy, _, commits) = await Self.onAndOff()
+        commits.answers = [Self.offline]
+        _ = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        #expect(copy.waiting.first?.tried == true)
+        copy.cancelWaiting(try #require(copy.waiting.first?.id))
+        #expect(copy.waiting.count == 1)                                      // it may have arrived, so it can't be cancelled
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.isEmpty)
+        #expect(commits.made[0].cid == commits.made[1].cid && commits.made[0].ops == commits.made[1].ops)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aToDoAddedAndCheckedOffOfflineGoesInOrder() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.addTodo(title: "Call made up", top: false), today: "2026-12-23")
+        let id = try #require(copy.waiting.first?.docs.first?.id)
+        _ = try await copy.save(.checkOff(id), today: "2026-12-23")
+        #expect(copy.waiting.map(\.title) == ["To-do: Call made up", "Done: Call made up"])
+        fake.pages[20] = nil
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.isEmpty)
+        #expect(Self.op(commits.made[1].ops, "tasks/" + id)?["op"] == .string("update"))
+
+        // Cancelling the to-do before it's sent takes its check-off with it.
+        let (other, off, _) = await Self.onAndOff()
+        off.pages[20] = .failure(Self.offline)
+        _ = try await other.save(.addTodo(title: "Never mind", top: false), today: "2026-12-23")
+        let added = try #require(other.waiting.first?.docs.first?.id)
+        _ = try await other.save(.checkOff(added), today: "2026-12-23")
+        other.cancelWaiting(try #require(other.waiting.first?.id))
+        #expect(other.waiting.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func trainingDoneOfflineWaitsAndIsntCountedTwice() async throws {
+        let plan = doc("plan/current", 1, ["schemaVersion": .number(1), "updatedAt": .string("2026-12-20T12:00:00.000Z"), "weeks": .array([
+            .object(["weekStart": .string("2026-12-20"), "generatedAt": .string("2026-12-20T12:00:00.000Z"), "feedback": .array([]), "items": .array([
+                .object(["id": .string("i1"), "day": .string("2026-12-23"), "activity": .string("Run"), "durationMin": .number(30)])])])])])
+        for doneElsewhere in [false, true] {
+            let (copy, fake, commits) = await Self.onAndOff()
+            fake.pages[20] = .success(StoreChanges(docs: [plan], seq: 21, more: false))
+            await copy.refresh()
+            fake.pages[21] = .failure(Self.offline)
+            _ = try await copy.save(.planDone("i1"), today: "2026-12-23")
+            #expect(copy.waiting.map(\.title) == ["Run"])
+            #expect(try await copy.save(.planDone("i1"), today: "2026-12-23") == nil)
+            var entry = try #require(copy.waiting.first?.docs.first?.data?.object)
+            entry["id"] = .string("web-made")
+            fake.pages[21] = doneElsewhere ? .success(StoreChanges(docs: [doc("entries/web-made", 1, entry)], seq: 22, more: false)) : nil
+            await copy.refresh()
+            #expect(commits.made.count == (doneElsewhere ? 0 : 1) && copy.waiting.isEmpty)
+        }
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aLateCheckOffIsDoneAtTheTapButChangedWhenSent() throws {
+        let tap = Date(timeIntervalSince1970: 1_798_070_000), sent = tap.addingTimeInterval(7200)
+        let plan = try StoreCopy.plan(.checkOff("t2"), state: Self.projectState(), revision: -111, today: "2026-12-23", now: tap, sent: sent)
+        let data = try #require(Self.op(plan.ops, "tasks/t2")?["data"]?.object)
+        #expect(data["done_at"] == .string(StoreCopy.isoTime(tap)) && data["updated"] == .string(StoreCopy.isoTime(sent)))
     }
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func exerciseTypedOfflineWaitsToo() async throws {

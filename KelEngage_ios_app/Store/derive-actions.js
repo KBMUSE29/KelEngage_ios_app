@@ -294,7 +294,11 @@ var KEPhone = {
     var store = S.meta && S.meta.store, switched = !!(store && typeof store.switched === 'string' && store.switched);
     if (NA.isReadOnly(S.meta)) return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: 'read only' };
     if (a.kind === 'check_off') {
+      var task = NA.byId(S.tasks || [], a.id);
+      if (!task || !NA.isLive(task)) return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: '', problem: 'That to-do isn’t in Kel Engage anymore.' };
       var r = NA.checkOff(S, a.id, a.now, a.log_id); ops = r.ops;
+      // Sent well after the tap (no signal): done when Kel tapped it, but changed when it's sent.
+      if (a.sent) ops = ops.map(function (o) { return o.op === 'update' ? { op: o.op, path: o.path, data: Object.assign({}, o.data, { updated: a.sent }) } : o; });
       if (r.promoted) note = 'Next: ' + (r.promoted.title || '');
       else if (r.allWaiting) note = 'Waiting on someone';
       else if (r.planEmpty) note = 'Plan is empty';

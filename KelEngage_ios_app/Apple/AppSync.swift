@@ -95,7 +95,9 @@ final class AppSync {
         let copy = AppServices.storeCopy
         guard copy.isSwitched, copy.commit != nil else { today.enqueue(.checkOff(taskID: id, title: title)); return }
         Task {
-            do { try await copy.save(.checkOff(id)) } catch { today.enqueue(.checkOff(taskID: id, title: title)) }
+            do { try await copy.save(.checkOff(id)) } catch StoreCopy.SaveError.refused {
+                // Kept in Waiting to Send, with the reason.
+            } catch { today.enqueue(.checkOff(taskID: id, title: title)) }
         }
     }
 

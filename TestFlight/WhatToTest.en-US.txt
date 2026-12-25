@@ -1,6 +1,8 @@
 New in build 12:
-- No signal? A typed meal, an estimate you've checked and exercise now save on this iPhone, count in your totals, and go to Kel Engage by themselves when you're back online. Today and Body list them under Waiting to Send. Try it in Airplane Mode.
-- An entry still waiting can be deleted (with Undo). Changing one, or changing anything already in Kel Engage, still needs a connection.
+- No signal? Everything you log now saves on this iPhone and goes to Kel Engage by itself when you're back online, without opening Kel Engage: meals (typed, recent, scanned, or an estimate you've checked), exercise, weigh-ins, training done, new to-dos and check-offs. It all shows and counts right away. Try it in Airplane Mode.
+- Today lists what hasn't gone yet under Waiting to Send (Body lists meals, exercise and weigh-ins), with Cancel until it may have been sent.
+- A check-off goes on the latest version of the to-do. If you'd already done it somewhere else, nothing is sent twice.
+- Meal notes for Kel Engage to estimate still wait until you open it. Changing or deleting something already in Kel Engage still needs a connection.
 
 New in build 11:
 - Checking off works on Today again: to-dos, next actions and training. In build 10 those taps did nothing.

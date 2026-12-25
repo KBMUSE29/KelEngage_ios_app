@@ -29,7 +29,10 @@ final class StoreCopy {
     private(set) var notAllowed = false
     private(set) var problem: String?
     /// Goes up with every change to `docs`, so a screen works its lists out again only when something changed.
-    private(set) var revision = 0
+    /// Never the same in two copies: the rules cache the state by it.
+    private(set) var revision = StoreCopy.nextRevision()
+    @ObservationIgnored private static var lastRevision = 0
+    private static func nextRevision() -> Int { lastRevision += 1; return lastRevision }
 
     /// New entries saved here and not yet in the store, oldest first. The screens show and count them.
     private(set) var waiting: [WaitingSave] = []
@@ -104,7 +107,7 @@ final class StoreCopy {
         notAllowed = false
         problem = nil
         updatedAt = .now
-        if changed { revision += 1 }
+        if changed { revision = Self.nextRevision() }
         save()
     }
 
@@ -125,7 +128,7 @@ final class StoreCopy {
         seq = 0
         isComplete = false
         updatedAt = nil
-        revision += 1
+        revision = Self.nextRevision()
         if let file { try? FileManager.default.removeItem(at: file) }
     }
 
@@ -141,7 +144,7 @@ final class StoreCopy {
     func state() -> [String: JSONValue] {
         guard !waiting.isEmpty else { return Self.state(from: docs) }
         // What waits to be sent already shows and counts.
-        return Self.state(from: docs.merging(waiting.flatMap(\.docs).map { ($0.path, $0) }) { stored, _ in stored })
+        return Self.state(from: waiting.reduce(docs) { $1.applied(to: $0) })
     }
 
     static func state(from docs: [String: StoreDoc]) -> [String: JSONValue] {
@@ -400,14 +403,23 @@ final class StoreCopy {
     private func keepThenSend(_ request: Save, today: String, now: Date) async throws -> String? {
         guard isComplete else { throw SaveError.notLoaded }
         guard isSwitched else { throw SaveError.notSwitched }
-        let plan = try plan(request, today: today, now: now)
+        let logID = Self.newID("l")
+        let plan = try plan(request, today: today, now: now, logID: logID)
         guard !plan.ops.isEmpty else { return nil }
-        // Only documents that don't exist yet may wait: nothing newer can be written over.
-        guard plan.ops.allSatisfy({ op in
+        var replay: WaitingSave.Replay?
+        switch request {
+        case .checkOff(let id): replay = .init(kind: .checkOff, id: id, today: today, now: now, logID: logID)
+        case .planDone(let id): replay = .init(kind: .planDone, id: id, today: today, now: now, logID: logID)
+        default: break
+        }
+        // Only a check-off may change documents that exist (its ops are made again on the latest copy before it's sent);
+        // anything else that waits must be new, so nothing newer can be written over.
+        guard replay?.kind == .checkOff || plan.ops.allSatisfy({ op in
             guard let path = WaitingSave.path(op) else { return false }
             return op.object?["op"] == .string("set") && docs[path] == nil
         }) else { throw SaveError.rules("That can't be saved as a new entry.") }
-        let item = WaitingSave(id: Self.newCID(), schema: plan.schema, ops: plan.ops)
+        let item = WaitingSave(id: Self.newCID(), schema: plan.schema, ops: plan.ops,
+                               label: request.waitingLabel(waiting.reduce(docs) { $1.applied(to: $0) }), replay: replay)
         try setWaiting(waiting + [item])
         await refresh()
         // Another refresh was under way and may have passed this one by.
@@ -425,13 +437,22 @@ final class StoreCopy {
         defer { isSending = false }
         var sent = false
         loop: for id in waiting.map(\.id) {
-            guard let item = waiting.first(where: { $0.id == id }) else { continue }   // deleted meanwhile
-            if item.paths.allSatisfy({ docs[$0] != nil }) { finish(id); continue }
-            update(id) { $0.tried = true }
+            guard var item = waiting.first(where: { $0.id == id }) else { continue }   // deleted meanwhile
+            if item.isIn(docs) { finish(id); continue }
+            if !item.tried {
+                switch madeAgain(item) {
+                case .send(let fresh): item = fresh
+                case .alreadyDone: finish(id); continue
+                case .refused(let why): update(id) { $0.refusal = why }; continue
+                }
+            }
+            item.tried = true
+            // Exactly what is about to be sent goes on disk first, so a repeat is the same change.
+            update(id) { $0 = item }
             do {
-                let reply = try await commit(id, item.schema, item.ops)
+                let reply = try await commit(item.cid ?? id, item.schema, item.ops)
                 let versions = Dictionary(reply.results.map { ($0.path, $0.version) }, uniquingKeysWith: { $1 })
-                for doc in item.docs { docs[doc.path] = StoreDoc(path: doc.path, version: versions[doc.path] ?? 1, data: doc.data) }
+                docs = item.applied(to: docs, versions: versions)
                 save()
                 finish(id)
                 sent = true
@@ -441,7 +462,14 @@ final class StoreCopy {
                 update(id) { $0.tried = false; $0.refusal = CompanionAPI.StoreError.newerSchema.localizedDescription }
             } catch CompanionAPI.StoreError.conflict {
                 try? await catchUp()
-                if item.paths.allSatisfy({ docs[$0] != nil }) { finish(id) } else { update(id) { $0.tried = false; $0.refusal = "Kel Engage refused it (409)." } }
+                if item.isIn(docs) {
+                    finish(id)
+                } else if item.isCheckOff {
+                    update(id) { $0.tried = false }   // the to-do changed elsewhere: asked again on the newer copy
+                    sent = true
+                } else {
+                    update(id) { $0.tried = false; $0.refusal = "Kel Engage refused it (409)." }
+                }
             } catch CompanionAPI.StoreError.notAllowed {
                 update(id) { $0.tried = false }
                 handle(CompanionAPI.StoreError.notAllowed)
@@ -455,6 +483,46 @@ final class StoreCopy {
             }
         }
         if sent { try? await catchUp() }
+    }
+
+    private enum MadeAgain { case send(WaitingSave), alreadyDone, refused(String) }
+
+    /// Just before the first try, asks the rules again on what the store has now: done elsewhere meanwhile means there is
+    /// nothing to send, and a check-off gets ops (and versions) for the latest copy.
+    private func madeAgain(_ item: WaitingSave) -> MadeAgain {
+        guard let replay = item.replay else { return .send(item) }
+        Self.sendRevision -= 1
+        let late = Date.now.timeIntervalSince(item.created) > 60
+        let plan: SavePlan
+        do {
+            plan = try Self.plan(replay.request, state: Self.state(from: docs), revision: Self.sendRevision, today: replay.today,
+                                 now: replay.now, logID: replay.logID, sent: late ? .now : nil)
+        } catch {
+            return item.isCheckOff ? .refused(error.localizedDescription) : .send(item)
+        }
+        if plan.note == "read only" { return .refused(CompanionAPI.StoreError.newerSchema.localizedDescription) }
+        guard item.isCheckOff else {
+            // Training: the entry made at the tap is sent, even when the plan has moved on since.
+            return plan.ops.isEmpty && plan.problem == nil ? .alreadyDone : .send(item)
+        }
+        if let problem = plan.problem { return .refused(problem) }
+        if plan.ops.isEmpty { return .alreadyDone }
+        var fresh = item
+        fresh.cid = Self.newCID()
+        fresh.schema = plan.schema
+        fresh.ops = withVersions(plan.ops)
+        return .send(fresh)
+    }
+    /// The rules cache the state by revision; these never meet a screen's.
+    private static var sendRevision = -1_000_000
+
+    /// Takes back something that was never sent, and any check-off of a to-do it would have made.
+    func cancelWaiting(_ id: String) {
+        guard let item = waiting.first(where: { $0.id == id }), !item.tried else { return }
+        let made = Set(item.docs.map(\.path))
+        try? setWaiting(waiting.filter { other in
+            other.id != id && !(other.isCheckOff && !other.tried && other.replay.map { made.contains("tasks/" + $0.id) } == true)
+        })
     }
 
     private func finish(_ id: String) { try? setWaiting(waiting.filter { $0.id != id }) }
@@ -483,7 +551,7 @@ final class StoreCopy {
             } catch {}
         }
         waiting = list
-        revision += 1
+        revision = Self.nextRevision()
     }
 
     /// Deletes an entry that was never sent. False when it isn't waiting; one that may have arrived has to be sent first.
@@ -518,17 +586,20 @@ final class StoreCopy {
         }
     }
 
-    func plan(_ request: Save, today: String, now: Date) throws -> SavePlan {
-        let plan = try Self.plan(request, state: state(), revision: revision, today: today, now: now)
+    func plan(_ request: Save, today: String, now: Date, logID: String = StoreCopy.newID("l")) throws -> SavePlan {
+        let plan = try Self.plan(request, state: state(), revision: revision, today: today, now: now, logID: logID)
         if plan.ops.isEmpty && plan.note == "read only" { throw SaveError.readOnly }
         if let problem = plan.problem { throw plan.confirm == true ? SaveError.confirm(problem) : SaveError.rules(problem) }
         return plan
     }
 
     /// The rules' ops for a save on a given state (derive-actions.js › KEPhone.save).
-    static func plan(_ request: Save, state: [String: JSONValue], revision: Int, today: String, now: Date) throws -> SavePlan {
+    /// `sent`: when a check-off goes out, if that's well after the tap.
+    static func plan(_ request: Save, state: [String: JSONValue], revision: Int, today: String, now: Date,
+                     logID: String = StoreCopy.newID("l"), sent: Date? = nil) throws -> SavePlan {
         var arg: [String: JSONValue] = ["kind": .string(request.kind), "id": .string(request.id),
-                                        "now": .string(isoTime(now)), "log_id": .string(newID("l"))]
+                                        "now": .string(isoTime(now)), "log_id": .string(logID)]
+        if let sent { arg["sent"] = .string(isoTime(sent)) }
         if case .snooze(_, let days) = request { arg["days"] = .number(Double(days)) }
         if case .mindScore(_, let score, let max) = request {
             arg["days"] = .number(Double(score))
