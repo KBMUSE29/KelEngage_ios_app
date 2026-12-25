@@ -22,6 +22,7 @@ struct BriefingData: Decodable {
 
 struct BriefingView: View {
     @State private var model: DerivedModel<BriefingData>
+    @State private var asking: AskSubject?
     private let isEarlier: Bool
 
     init(id: String? = nil) {
@@ -46,7 +47,9 @@ struct BriefingView: View {
                     }
                     ForEach(b.sections) { sec in
                         SwiftUI.Section {
-                            ForEach(sec.items) { BriefingRow(item: $0) }
+                            ForEach(sec.items) { item in
+                                BriefingRow(item: item) { asking = .briefing(item, section: sec.title, from: b.title) }
+                            }
                         } header: {
                             HStack {
                                 Text(sec.title).foregroundStyle(sec.key == "attention" && sec.items.contains(where: \.flag) ? .orange : .secondary)
@@ -75,6 +78,7 @@ struct BriefingView: View {
             }
         }
         .navigationTitle("Briefing")
+        .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
     }
 
     static func time(_ iso: String) -> Date? {
@@ -86,13 +90,14 @@ struct BriefingView: View {
 
 private struct BriefingRow: View {
     let item: BriefingData.Item
+    let ask: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle().fill(item.flag ? Color.orange : Color.clear).frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 2) {
                 if let link = item.link, let url = URL(string: link), url.scheme == "https" {
-                    Link(item.text, destination: url)
+                    Link(item.text, destination: url).buttonStyle(.borderless).multilineTextAlignment(.leading)
                 } else {
                     Text(item.text)
                 }
@@ -100,6 +105,8 @@ private struct BriefingRow: View {
             }
             Spacer(minLength: 4)
             if !item.when.isEmpty { Text(item.when).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            Button("Ask Claude about this", systemImage: "sparkles", action: ask)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
         }
     }
 }

@@ -10,9 +10,15 @@ struct RecipeEdit: Decodable {
 
 struct AddRecipeButton: View {
     @Environment(\.storeSave) private var save
-    let action: () -> Void
+    let withAI: () -> Void
+    let byHand: () -> Void
     var body: some View {
-        if save != nil { Button("New Recipe", systemImage: "plus", action: action) }
+        if save != nil {
+            Menu("New Recipe", systemImage: "plus") {
+                Button("New with AI", systemImage: "sparkles", action: withAI)
+                Button("Enter by Hand", systemImage: "square.and.pencil", action: byHand)
+            }
+        }
     }
 }
 
@@ -135,6 +141,8 @@ struct RecipeFormSheet: View {
     @Environment(StoreCopy.self) private var copy
     @Environment(\.dismiss) private var dismiss
     let id: String?
+    /// A recipe Claude drafted, to check, change and save.
+    var draft: RecipeForm?
     var made: (String) -> Void = { _ in }
     @State private var newID = StoreCopy.newID("rc")
     @State private var form = RecipeForm()
@@ -146,6 +154,7 @@ struct RecipeFormSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if draft != nil { Text("Claude's draft. Check the amounts and numbers, then Save.").font(.callout).foregroundStyle(.secondary) }
                 Section {
                     TextField("Name", text: $form.name)
                     if !hasAmounts { NumberRow("Makes", text: $form.servings, unit: "servings") }
@@ -174,7 +183,7 @@ struct RecipeFormSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    SaveFormButton(problem: $problem) { .recipe(id ?? newID, form, was: was?.form) } done: { _ in
+                    SaveFormButton(problem: $problem) { .recipe(id ?? newID, form, was: was?.form, ai: draft != nil) } done: { _ in
                         dismiss()
                         if id == nil { made(newID) }
                     }
@@ -182,6 +191,7 @@ struct RecipeFormSheet: View {
                 }
             }
             .onAppear {
+                if let draft, form == RecipeForm() { form = draft }
                 guard let id, was == nil else { return }
                 was = copy.recipeEdit(id)
                 if let was { form = was.form } else { problem = "That recipe couldn't be opened." }

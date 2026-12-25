@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Body › Training: this week's plan, the goals and the weekly schedule, changed as Engage web changes them
-/// (derive-plan.js). Planning a week with Claude stays in Engage web for now.
+/// (derive-plan.js), and planned or adjusted with Claude (AIDrafts.swift).
 struct TrainingView: View {
     @State private var model = DerivedModel<TrainingWeek>("trainingPlan")
 
@@ -18,9 +18,10 @@ private struct TrainingPage: View {
     @AppStorage("trainingPastOpen") private var pastOpen = false
 
     private enum Sheet: Identifiable {
-        case item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm)
+        case ai(adjust: Bool), item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm)
         var id: String {
             switch self {
+            case .ai: "ai"
             case .item(let d): "item" + d.id
             case .add(let day): "add" + day
             case .goal(let g, _): "goal" + g.id
@@ -29,6 +30,7 @@ private struct TrainingPage: View {
         }
     }
 
+    private var isPlanned: Bool { week.total > 0 }
     private var canEdit: Bool { save != nil && week.can_edit == true }
 
     var body: some View {
@@ -37,9 +39,15 @@ private struct TrainingPage: View {
                 Section { Label("This iPhone can't read the whole plan, so change it in Kel Engage.", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
             }
             if week.days.isEmpty {
-                Section { Text("No plan for this week yet. Tap Plan This Week in Engage web, under Body › Training.").foregroundStyle(.secondary) }
+                Section {
+                    Text("No plan for this week yet.").foregroundStyle(.secondary)
+                    planButton
+                }
             } else {
-                Section { LabeledContent("This week", value: "\(week.done) of \(week.total) done") }
+                Section {
+                    LabeledContent("This week", value: "\(week.done) of \(week.total) done")
+                    planButton
+                }
                 let past = week.days.filter(\.past)
                 if !past.isEmpty {
                     Section {
@@ -87,6 +95,7 @@ private struct TrainingPage: View {
         .listSectionSpacing(.compact)
         .sheet(item: $sheet) { sheet in
             switch sheet {
+            case .ai(let adjust): PlanWithAISheet(adjust: adjust)
             case .item(let draft): PlanItemSheet(draft: draft, was: draft)
             case .add(let day):
                 PlanItemSheet(draft: .init(id: UUID().uuidString.lowercased(), day: day, activity: "", minutes: "", sets: "", reps: "", note: ""), was: nil)
@@ -94,6 +103,10 @@ private struct TrainingPage: View {
             case .schedule(let form): ScheduleSheet(form: form)
             }
         }
+    }
+
+    @ViewBuilder private var planButton: some View {
+        if canEdit { Button(isPlanned ? "Adjust This Week with AI" : "Plan This Week with AI", systemImage: "sparkles") { sheet = .ai(adjust: isPlanned) } }
     }
 
     @ViewBuilder private func items(_ day: TrainingWeek.Day) -> some View {

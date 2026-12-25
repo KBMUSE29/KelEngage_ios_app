@@ -116,6 +116,52 @@
     return { ops: NA.savePlan(S, KH.planWeek.withGoal(f, ok.data, new Date(a.now)), a.now), note: 'Schedule saved' };
   };
 
+  // ---------- Claude's drafts (POST /api/draft/plan and /api/draft/recipe) ----------
+  /** The week Claude's answer would make. `d`: {answer, adjust, feedback, week_start, was}; was is the week it was asked about. */
+  function drafted(S, today, a, NA, KH) {
+    var P = KH.planWeek, f = plan(S, NA, KH), d = a.data, w = f ? P.currentWeek(f, today) : null, n = 0, at = new Date(a.now);
+    function id() { n += 1; return a.id + '-' + n; }
+    if (d.adjust ? !w || w.weekStart !== d.week_start : P.weekStartFor(today) !== d.week_start) throw new Error('A new week has started. Close this and plan again.');
+    if (d.adjust) unchanged(w, d.was); else if (w && w.items.length) throw new Error(CHANGED);
+    var r = KH.planner.checkPlanResponse(d.answer, d.week_start, today);
+    if (!r) throw new Error('Claude’s plan couldn’t be read. Try again.');
+    var locked = d.adjust ? P.lockedDays(w, today, live(S)) : [];
+    return { file: f, before: d.adjust ? w : null, locked: locked, notes: (r.notes || '').trim(),
+      week: d.adjust ? P.mergeAdjustedWeek(w, r, locked, d.feedback, at, id) : P.weekFromResponse(r, d.week_start, at, id) };
+  }
+  BODY.plan_draft = function (S, today, a, NA, KH) {
+    var x = drafted(S, today, a, NA, KH);
+    return { ops: saveWeek(S, a, NA, KH, x.file, x.week), note: a.data.adjust ? 'Plan updated' : 'This week is planned' };
+  };
+  /* What the planner is asked, exactly as Engage web asks it (training.js plan()). */
+  KEPhone.planRequest = function (S, today, arg) {
+    var NA = globalThis.NA, KH = globalThis.KH, P = KH.planWeek, f = plan(S, NA, KH), entries = live(S), feedback = String(arg || '').trim();
+    if (!f || !(f.goal || (f.goals && f.goals.length))) throw new Error('Add a goal first. Claude plans the week around your goals.');
+    var w = P.currentWeek(f, today), adjust = !!w && w.items.length > 0, ws = adjust ? w.weekStart : P.weekStartFor(today);
+    return { adjust: adjust, week_start: ws, was: adjust ? w : null, request: P.buildPlanRequest({ today: today, weekStart: ws, goal: f.goal || P.DEFAULT_SCHEDULE, goals: f.goals,
+      weightKg: KH.weight.getLatestWeightKg(entries, today), entries: entries, previousWeeks: P.previousWeeks(f, ws), feedback: feedback || undefined,
+      adjusting: adjust ? { week: w, lockedDays: P.lockedDays(w, today, entries) } : undefined }) };
+  };
+  /* The draft to look over: each day left this week, and whether it changes. */
+  KEPhone.planPreview = function (S, today, arg) {
+    var NA = globalThis.NA, KH = globalThis.KH, x = drafted(S, today, JSON.parse(arg), NA, KH);
+    function on(w, day) { return w ? w.items.filter(function (it) { return it.day === day; }) : []; }
+    function sig(l) { return JSON.stringify(l.map(function (it) { return [it.activity, it.durationMin, it.sets, it.reps, it.note || '']; })); }
+    return { notes: x.notes, days: KH.plan.planDays(x.week.weekStart).filter(function (d) { return d >= today; }).map(function (d) {
+      return { day: d, changed: !!x.before && sig(on(x.before, d)) !== sig(on(x.week, d)), items: on(x.week, d).map(function (it) {
+        var parts = []; if (it.sets) parts.push(it.sets + ' × ' + (it.reps || 10)); if (it.durationMin) parts.push(Math.round(it.durationMin) + ' min');
+        return { id: it.id, activity: it.activity, detail: parts.join(' · '), note: it.note || '' }; }) };
+    }) };
+  };
+  /* One serving's calories and the day's targets, as the web's New with AI sends them. */
+  KEPhone.recipeAim = function (S, today) {
+    var NA = globalThis.NA, h = NA.healthSettings(S.meta), m = h && h.macroTargets, eaten = 0;
+    live(S).forEach(function (e) { if (e.type === 'meal' && e.date === today) eaten += Number(e.calories) || 0; });
+    return { aim: NA.mealAim(S.meta, eaten), macros: m && m.p ? { p: Number(m.p) || 0, c: Number(m.c) || 0, f: Number(m.f) || 0 } : null };
+  };
+  /* Claude's recipe as the form, checked as the web checks it; null when it isn't usable. */
+  KEPhone.recipeDraft = function (S, today, arg) { var r = globalThis.NA.checkRecipe(JSON.parse(arg)); return r ? recipeForm(r) : null; };
+
   /* Body › Training with what can be changed: `KEPhone.training` plus each workout's form and days, goals and schedule. */
   KEPhone.trainingPlan = function (S, today) {
     var NA = globalThis.NA, KH = globalThis.KH, P = KH.planWeek, out = KEPhone.training(S, today), f = planFile(S, NA, KH);
@@ -151,7 +197,7 @@
     return { name: r.name || '', servings: n(r.servings), ingredients: (r.ingredients || []).join('\n'), steps: (r.steps || []).join('\n'),
       calories: n(ps.calories), protein: n(ps.protein), carbs: n(ps.carbs), fat: n(ps.fat), tags: (r.tags || []).join(', '), notes: r.notes || '' };
   }
-  BODY.recipe_add = function (S, today, a, NA) { return { ops: NA.addRecipe(S, a.data.form, a.now, a.id, 'kel'), note: 'Recipe added' }; };
+  BODY.recipe_add = function (S, today, a, NA) { return { ops: NA.addRecipe(S, a.data.form, a.now, a.id, a.data.ai ? 'ai' : 'kel'), note: 'Recipe added' }; };
   BODY.recipe_edit = function (S, today, a, NA) {
     var r = recipeOf(S, NA, a.id), f = a.data.form; unchanged(recipeForm(r), a.data.was);
     // A recipe with ingredient amounts keeps them here; they change when it's logged (rc-save).

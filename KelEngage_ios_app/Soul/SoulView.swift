@@ -60,10 +60,11 @@ struct SoulView: View {
                     Button("Write in Your Journal", systemImage: "square.and.pencil") {
                         if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) }
                     }
-                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(SoulWidgetState.webApp) }
+                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(AskPrompt.soulTalk) }
+                    Button("Ask My Journal", systemImage: "text.magnifyingglass") { openURL(AskPrompt.soulAsk) }
                 } footer: {
                     if let at = state.fetchedAt {
-                        Text("Checked \(at, format: .relative(presentation: .named)). \(canWriteHere ? "The coach opens" : "Writing and the coach open") Kel Engage in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
+                        Text("Checked \(at, format: .relative(presentation: .named)). \(canWriteHere ? "Talk It Through and Ask My Journal open" : "These open") in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
                     }
                 }
             }

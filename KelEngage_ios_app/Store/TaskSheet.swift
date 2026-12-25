@@ -5,6 +5,7 @@ import SwiftUI
 struct TaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: DerivedModel<TaskDetail?>
+    @State private var asking: AskSubject?
 
     init(id: String) {
         _model = State(initialValue: DerivedModel<TaskDetail?>("task", arg: id))
@@ -23,6 +24,7 @@ struct TaskSheet: View {
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
         }
     }
 
@@ -38,6 +40,7 @@ struct TaskSheet: View {
                 if let link = task.link, let url = Self.url(link) {
                     Link(destination: url) { Label("Open \(link.text)", systemImage: "safari") }
                 }
+                Button("Ask Claude", systemImage: "sparkles") { asking = .task(task.id, task.title) }
             }
             if !task.notes.isEmpty {
                 Section("Notes") {

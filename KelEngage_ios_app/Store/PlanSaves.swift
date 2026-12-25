@@ -66,9 +66,11 @@ extension StoreCopy.Save {
         .change(.init(kind: "schedule_save", data: fields(form, ["was": JSONValue.from(was)])))
     }
 
+    static func planDraft(_ draft: PlanAnswer) -> Self { .change(.init(kind: "plan_draft", id: draft.id, data: JSONValue.from(draft.data))) }
+
     // Recipes
-    static func recipe(_ id: String, _ form: RecipeForm, was: RecipeForm?) -> Self {
-        let data = JSONValue.object(["form": JSONValue.from(form) ?? .null, "was": was.flatMap(JSONValue.from) ?? .null])
+    static func recipe(_ id: String, _ form: RecipeForm, was: RecipeForm?, ai: Bool = false) -> Self {
+        let data = JSONValue.object(["form": JSONValue.from(form) ?? .null, "was": was.flatMap(JSONValue.from) ?? .null, "ai": .bool(ai)])
         return was == nil ? .change(.init(kind: "recipe_add", id: id, data: data, canWait: true, label: "Recipe: \(form.name)"))
             : .change(.init(kind: "recipe_edit", id: id, data: data))
     }

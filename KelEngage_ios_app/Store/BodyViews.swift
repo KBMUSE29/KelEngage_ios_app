@@ -609,6 +609,7 @@ private struct RecipesPage: View {
     @State private var query = ""
     @State private var tag: String?
     @State private var adding = false
+    @State private var asking = false
     @State private var made: String?
     @Binding var pick: String
 
@@ -660,9 +661,10 @@ private struct RecipesPage: View {
             }
             .searchable(text: $query, prompt: "Search recipes")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { AddRecipeButton { adding = true } }
+                ToolbarItem(placement: .primaryAction) { AddRecipeButton { asking = true } byHand: { adding = true } }
             }
             .sheet(isPresented: $adding) { RecipeFormSheet(id: nil) { made = $0 } }
+            .sheet(isPresented: $asking) { RecipeWithAISheet { made = $0 } }
             .navigationDestination(item: $made) { RecipeView(id: $0) }
         }
     }

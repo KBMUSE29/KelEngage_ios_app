@@ -1,7 +1,9 @@
 New in build 13:
 - Log Meal: Estimate with AI is first, Enter by Hand is under it, and Send is gone. No signal for an estimate? Keep for Later saves your words on this iPhone under Meals to Finish, on Today and Body. They don't count until you finish the meal, and a photo isn't kept.
-- Training (Body > Exercise > Plan): add, edit, move, copy, skip or remove a workout, mark one Watch Counted It, and change your goals and weekly schedule. Planning a week with Claude is still in Kel Engage.
-- Recipes: add, edit, duplicate, remove, and Log to Meals by servings or by each ingredient's amount.
+- Training (Body > Exercise > Plan): add, edit, move, copy, skip or remove a workout, mark one Watch Counted It, and change your goals and weekly schedule. Plan or Adjust This Week with AI drafts the week from your goals; look it over, then Save.
+- Ask Claude (a to-do's details, or the sparkle beside a briefing item or email): type a question and the Claude app opens with it and the details. If the chat opens empty, paste: it's already copied.
+- Soul: Talk It Through and Ask My Journal open Kel Engage AI, a small page just for those.
+- Recipes: New with AI drafts one sized for a meal. Also add, edit, duplicate, remove, and Log to Meals by servings or by each ingredient's amount.
 - Card Palace (Mind): build floors, rooms and the map, change characters, and play: learn, place the cards, see your score, practice your weakest room.
 - Any exercise you record on a day now completes that day's planned workouts. The daily steps and activity total doesn't, and a skipped workout stays skipped.
 - Write in Your Journal (Soul) can save from this iPhone, word for word, to your Journal Entries folder. First sign in under Settings > Google Drive; until then it opens Kel Engage. If a save is interrupted, your words stay here and are never added twice.
