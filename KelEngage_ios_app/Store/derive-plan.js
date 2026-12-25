@@ -85,7 +85,7 @@
     var f = plan(S, NA, KH), it = null;
     ((f && f.weeks) || []).slice().reverse().forEach(function (w) { w.items.forEach(function (x) { if (!it && x.id === a.id) it = x; }); });
     if (!it) throw new Error('That workout isn’t in the plan anymore.');
-    if (KH.planWeek.isItemDone(it, live(S))) return { ops: [], note: '' };
+    if (KH.planWeek.isItemLogged(it, live(S))) return { ops: [], note: '' };
     return { ops: newEntry(S, a, NA, KH, KH.exerciseRows.watchCreditDraft(it), KH.plan.PLAN_SOURCE), note: 'Done. Your Watch’s calories already count.' };
   };
   BODY.goal_save = function (S, today, a, NA, KH) {

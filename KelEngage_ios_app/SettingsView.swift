@@ -21,6 +21,9 @@ struct SettingsView: View {
                     NavigationLink { CalendarSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
                         Label("Calendar & Reminders", systemImage: "calendar")
                     }
+                    NavigationLink { GoogleSettingsView() } label: {
+                        Label("Google Drive", systemImage: "folder")
+                    }
                 }
                 #endif
                 Section {

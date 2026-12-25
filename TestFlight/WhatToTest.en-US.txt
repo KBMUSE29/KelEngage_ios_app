@@ -3,6 +3,8 @@ New in build 13:
 - Training (Body > Exercise > Plan): add, edit, move, copy, skip or remove a workout, mark one Watch Counted It, and change your goals and weekly schedule. Planning a week with Claude is still in Kel Engage.
 - Recipes: add, edit, duplicate, remove, and Log to Meals by servings or by each ingredient's amount.
 - Card Palace (Mind): build floors, rooms and the map, change characters, and play: learn, place the cards, see your score, practice your weakest room.
+- Any exercise you record on a day now completes that day's planned workouts. The daily steps and activity total doesn't, and a skipped workout stays skipped.
+- Write in Your Journal (Soul) can save from this iPhone, word for word, to your Journal Entries folder. First sign in under Settings > Google Drive; until then it opens Kel Engage. If a save is interrupted, your words stay here and are never added twice.
 - With no signal, new recipes, logged recipes, Watch Counted It and finished Card Palace runs wait here and go by themselves. Changing a plan, recipe or palace needs a connection, and never writes over a newer version from Kel Engage.
 
 New in build 12:

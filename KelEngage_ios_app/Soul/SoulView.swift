@@ -12,6 +12,7 @@ struct SoulView: View {
     @State private var newFocus = ""
     @State private var state = SoulWidgetState.load()
     @State private var isRefreshing = false
+    @State private var isWriting = false
 
     var body: some View {
         NavigationStack {
@@ -56,17 +57,20 @@ struct SoulView: View {
                     }
                 }
                 Section {
-                    Button("Write in Your Journal", systemImage: "square.and.pencil") { openURL(SoulWidgetState.webApp) }
+                    Button("Write in Your Journal", systemImage: "square.and.pencil") {
+                        if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) }
+                    }
                     Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(SoulWidgetState.webApp) }
                 } footer: {
                     if let at = state.fetchedAt {
-                        Text("Checked \(at, format: .relative(presentation: .named)). Writing and the coach open Kel Engage in Claude. With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
+                        Text("Checked \(at, format: .relative(presentation: .named)). \(canWriteHere ? "The coach opens" : "Writing and the coach open") Kel Engage in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
                     }
                 }
             }
             .navigationTitle("Soul")
             .refreshable { await refresh() }
             .task { await refresh() }
+            .sheet(isPresented: $isWriting) { JournalWriteView() }
             .onChange(of: copy.revision, initial: true) { live.update(copy: copy) }
         }
     }
@@ -100,6 +104,8 @@ struct SoulView: View {
         }
     }
 
+    /// Writing saves to Drive and then to the journal's list, so it needs Google and the Soul permission.
+    private var canWriteHere: Bool { GoogleAccount.shared.isSignedIn && soul?.allowed == true && copy.isSwitched }
     private var soul: SoulData? { uploadStore.usesDeviceToken ? live.lists : nil }
 
     /// The Working on list from the store: swipe right when done, left to drop it, or add one.

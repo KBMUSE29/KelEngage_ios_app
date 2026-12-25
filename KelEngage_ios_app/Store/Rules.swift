@@ -30,8 +30,8 @@ final class Rules {
         ctx.evaluateScript(rules, withSourceURL: rulesURL)
         ctx.evaluateScript(derive, withSourceURL: deriveURL)
         // Body, Mind and Briefing (derive-body.js) add to KEPhone.
-        // Then training, recipe and Card Palace changes (derive-plan.js).
-        for name in ["derive-body", "derive-plan"] {
+        // Then training, recipe and Card Palace changes (derive-plan.js), and the journal (derive-journal.js).
+        for name in ["derive-body", "derive-plan", "derive-journal"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "js"), let more = try? String(contentsOf: url, encoding: .utf8) {
                 ctx.evaluateScript(more, withSourceURL: url)
             } else {

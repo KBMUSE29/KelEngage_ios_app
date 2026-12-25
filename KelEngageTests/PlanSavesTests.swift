@@ -69,6 +69,20 @@ struct PlanSavesTests {
 
     // MARK: Training
 
+    @Test func anyExerciseRecordedCompletesTheDayButTheStepsTotalDoesNot() throws {
+        let w = Self.world()
+        func entry(_ id: String, _ activity: String, _ source: String) -> [String: JSONValue] {
+            ["id": Self.s(id), "type": Self.s("exercise"), "date": Self.s("2026-12-23"), "activity": Self.s(activity), "durationMin": Self.n(30), "caloriesBurned": Self.n(100),
+             "source": Self.s(source), "createdAt": Self.s("2026-12-23T18:00:00.000Z"), "modifiedAt": Self.s("2026-12-23T18:00:00.000Z"), "deviceId": Self.s("d"), "deleted": .bool(false)]
+        }
+        w.docs["entries/e1"] = entry("e1", "Daily activity", "health-sync")
+        #expect(try w.item("p2")?.done == false)
+        w.docs["entries/e2"] = entry("e2", "Swimming", "manual")
+        #expect(try w.item("p2")?.done == true)
+        #expect(try w.item("p1")?.done == false)   // another day
+        // A Done already tapped for the workout itself is still logged.
+        #expect(try w.plan(.planDone("p2")).ops.count == 1)
+    }
     @Test func workoutsAreAddedEditedMovedCopiedSkippedAndRemoved() throws {
         let w = Self.world()
         try w.save(.planItem(.init(id: "new1", day: "2026-12-24", activity: "Swim", minutes: "40", sets: "", reps: "", note: ""), was: nil))

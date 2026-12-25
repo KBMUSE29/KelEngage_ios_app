@@ -130,7 +130,7 @@ var BODY = {
     var it = week ? week.items.filter(function (x) { return x.id === a.id; })[0] : null;
     if (!it) throw new Error('That training item isn’t in this week’s plan anymore.');
     var all = (S.entries || []).filter(function (e) { return e && !e.deleted; });
-    if (KH.planWeek.isItemDone(it, all)) return { ops: [], note: '' };
+    if (KH.planWeek.isItemLogged(it, all)) return { ops: [], note: '' }; // another exercise that day doesn't stand in for this tap
     var w = all.filter(function (e) { return e.type === 'weight' && e.date <= it.day && KH.weight.isPlausibleWeightKg(e.kg); })
       .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; }).pop();
     var draft = KH.exerciseRows.rowToDraft(KH.exerciseRows.rowFromPlanItem(it, w ? w.kg : undefined), it.day);
