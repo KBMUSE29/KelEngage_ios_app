@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// What `KEPhone.palace` returns (derive-body.js).
+/// What `KEPhone.palace` (short, for Mind) and `KEPhone.palaceBuild` return.
 struct PalaceData: Decodable {
     struct Run: Decodable { let date: String, level: Int, right: Int, cards: Int, time: String? }
     struct Room: Decodable, Identifiable { let id: String, name: String, type: String, first: Int, last: Int }
     struct Floor: Decodable, Identifiable { let id: String, name: String, rooms: [Room] }
     struct Card: Decodable, Identifiable { let id: String, short: String, name: String, character: String }
+    struct Listed: Decodable, Identifiable { let id: String, name: String, rooms: Int, floors: Int, primary: Bool }
+    struct Stop: Decodable, Identifiable { let id: String, form: RoomForm }
+    struct Words: Decodable, Identifiable { let id: String, text: String }
     let has: Bool
     var name: String? = nil
     var level: Int? = nil, max_level: Int? = nil, cards: Int? = nil, best: Int? = nil, perfect: Int? = nil
@@ -14,110 +17,451 @@ struct PalaceData: Decodable {
     var floors: [Floor]? = nil
     var spots: [String]? = nil
     var deck: [Card]? = nil
+    // For building it.
+    var id: String? = nil, types: [String]? = nil, max_floors: Int? = nil, palaces: [Listed]? = nil
+    var timed: Bool? = nil, level_rooms: Int? = nil, spots_each: Int? = nil, start: String? = nil
+    var route: [Stop]? = nil, maps: [PalaceMap]? = nil, ranks: [Words]? = nil, suits: [Words]? = nil
 }
 
-/// Card Palace on the phone: where you stand, the route to walk in your head, and each card's character, to study
-/// away from the web app (building the palace and playing a run stay in Kel Engage).
+/// A floor's map: its rooms bottom to top.
+struct PalaceMap: Decodable, Identifiable {
+    struct Room: Decodable, Identifiable { let id: String, name: String, type: String, n: Int, rect: PalaceRect }
+    let id: String, name: String, rooms: [Room]
+    var was: [String: PalaceRect]? = nil
+}
+
+/// Card Palace: play a run, build the palace (floors, rooms, maps) and edit each card's character, by Engage web's rules.
 struct PalaceView: View {
-    @State private var model = DerivedModel<PalaceData>("palace")
+    @State private var model = DerivedModel<PalaceData>("palaceBuild")
 
     var body: some View {
         StoreGate(model: model) { p in
-            if p.has {
-                List {
-                    Section {
-                        LabeledContent("Level", value: "\(p.level ?? 1) of \(p.max_level ?? 1)")
-                        LabeledContent("Cards a run", value: "\(p.cards ?? 0)")
-                        LabeledContent("Best at this level", value: "\(p.best ?? 0) of \(p.cards ?? 0)")
-                        if let perfect = p.perfect, perfect > 0 { LabeledContent("Perfect runs", value: "\(perfect)") }
-                        if let t = p.best_time { LabeledContent("Fastest perfect run", value: t) }
-                        if let r = p.last {
-                            LabeledContent("Last run", value: "\(DayText.short(r.date) ?? r.date) · \(r.right) of \(r.cards)\(r.time.map { " · \($0)" } ?? "")")
-                        }
-                    } header: {
-                        Text(p.name ?? "My palace")
-                    }
-                    Section {
-                        NavigationLink("The Route") { PalaceRouteView(floors: p.floors ?? [], spots: p.spots ?? []) }
-                        NavigationLink("Card Characters") { PalaceCardsView(deck: p.deck ?? []) }
-                    } footer: {
-                        Text("Build your palace and play a run in Kel Engage.")
-                    }
-                    StoreFooter(saves: false)
-                }
-            } else {
-                ContentUnavailableView("No Palace Yet", systemImage: "building.columns", description: Text("Set up your Card Palace in Kel Engage, under Mind."))
-            }
+            if p.has, let id = p.id { PalaceHome(p: p, id: id) } else { PalaceSetup() }
         }
         .navigationTitle("Card Palace")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// The floors and their rooms in route order, with the spot numbers each room holds.
-struct PalaceRouteView: View {
-    let floors: [PalaceData.Floor]
-    let spots: [String]
+/// A page pushed from Card Palace. It isn't drawn again when this one changes and doesn't get its environment, so it
+/// follows the store and saves on its own.
+private struct PalacePage<Page: View>: View {
+    @State private var model = DerivedModel<PalaceData>("palaceBuild")
+    @ViewBuilder let page: (PalaceData, String) -> Page
 
     var body: some View {
-        List {
-            Section {
-                Text("In each room: \(spots.joined(separator: ", ")).").foregroundStyle(.secondary)
-            }
-            ForEach(floors) { floor in
-                Section(floor.name.isEmpty ? "Floor" : floor.name) {
-                    if floor.rooms.isEmpty { Text("No rooms on this floor").foregroundStyle(.secondary) }
-                    ForEach(floor.rooms) { room in
-                        LabeledContent {
-                            Text("\(room.first)–\(room.last)").monospacedDigit()
-                        } label: {
-                            Text(room.name.isEmpty ? room.type : room.name)
-                            if !room.name.isEmpty && room.type != "Room" { Text(room.type) }
-                        }
-                    }
-                }
+        StoreGate(model: model) { p in
+            if let id = p.id {
+                page(p, id)
+            } else {
+                ContentUnavailableView("No Palace", systemImage: "building.columns", description: Text("Go back to set one up."))
             }
         }
-        .navigationTitle("The Route")
     }
 }
 
-/// Every card's character. Quiz hides them until you tap a card, to test yourself.
-struct PalaceCardsView: View {
-    let deck: [PalaceData.Card]
-    @State private var quiz = false
-    @State private var shown: Set<String> = []
+/// First time: the floors.
+private struct PalaceSetup: View {
+    @Environment(\.storeSave) private var save
+    @State private var count = 1
+    @State private var names = Array(repeating: "", count: 6)
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Text("A memory palace for a deck of cards: the rooms of a place you know well, walked in order, five spots in each room, one card per spot.")
+            }
+            Section("Your Floors") {
+                Stepper("\(count) \(count == 1 ? "floor" : "floors")", value: $count, in: 1...6)
+                ForEach(0..<count, id: \.self) { i in TextField(i == 0 ? "Main floor" : i == 1 ? "Upstairs" : "Floor \(i + 1)", text: $names[i]) }
+            }
+            if let problem { Section { Text(problem).foregroundStyle(.red) } }
+            if save != nil {
+                Section { SaveFormButton(title: "Next: Add Rooms", problem: $problem) { .palaceSetup(Array(names.prefix(count))) } done: { _ in } }
+            }
+        }
+        .keyboardDoneButton()
+    }
+}
+
+private struct PalaceHome: View {
+    @Environment(\.storeSave) private var save
+    @Environment(StoreCopy.self) private var copy
+    let p: PalaceData
+    let id: String
+    @State private var game: PalaceGame?
+    @State private var problem: String?
+
+    var body: some View {
+        let rooms = p.route ?? [], level = p.level ?? 1
+        List {
+            if rooms.isEmpty {
+                Section { Text("Add the rooms in the order you walk through them. Each one holds five cards.").foregroundStyle(.secondary) }
+            } else {
+                Section {
+                    Stepper {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Level \(level)").font(.headline)
+                            let each = p.spots_each ?? 5, n = p.level_rooms ?? 1
+                            Text("\(n) \(n == 1 ? "room" : "rooms") · \(p.cards ?? 0) cards · \(each) \(each == 1 ? "spot" : "spots") each\(p.timed == true ? " · timed" : "")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } onIncrement: {
+                        if level < p.max_level ?? 1 { save?.run(.palaceLevel(level + 1, in: id)) }
+                    } onDecrement: {
+                        if level > 1 { save?.run(.palaceLevel(level - 1, in: id)) }
+                    }
+                    .disabled(save == nil || save?.isBusy == true)
+                    if rooms.count > 1 {
+                        Picker("Start at", selection: Binding(get: { p.start ?? rooms[0].id }, set: { save?.run(.palaceStart($0, in: id)) })) {
+                            ForEach(Array(rooms.enumerated()), id: \.element.id) { i, room in Text("\(i + 1). \(room.form.name)").tag(room.id) }
+                        }
+                        .disabled(save == nil || save?.isBusy == true)
+                    }
+                    Button("Learn \(p.cards ?? 0) Cards", systemImage: "play.fill") { play() }.bold()
+                    if let problem { Text(problem).foregroundStyle(.red) }
+                } header: {
+                    Text("Play")
+                } footer: {
+                    Text(stats)
+                }
+            }
+            Section("Build") {
+                NavigationLink { PalacePage { PalaceRouteView(p: $0, id: $1) } } label: { LabeledContent("Rooms and Route", value: "\(rooms.count)") }
+                if !rooms.isEmpty {
+                    ForEach((p.maps ?? []).filter { !$0.rooms.isEmpty }) { map in
+                        NavigationLink("Map of \(map.name)") { PalaceMapEditor(map: map, palace: id).storeSaving() }
+                    }
+                }
+                NavigationLink { PalacePage { PalaceFloorsView(p: $0, id: $1) } } label: { LabeledContent("Floors", value: "\((p.floors ?? []).count)") }
+                NavigationLink("Card Characters") { PalacePage { PalaceCardsView(p: $0, id: $1) } }
+                NavigationLink { PalacePage { p, _ in PalacesView(palaces: p.palaces ?? []) } } label: { LabeledContent("Palaces", value: p.name ?? "My palace") }
+            }
+            StoreFooter(saves: false)
+        }
+        .fullScreenCover(item: $game) { PalaceGameView(game: $0) }
+    }
+
+    private var stats: String {
+        var lines: [String] = []
+        if let best = p.best, best > 0 { lines.append("Best at this level: \(best) of \(p.cards ?? 0)") }
+        if let n = p.perfect, n > 0 { lines.append("\(n) perfect \(n == 1 ? "run" : "runs")" + (p.best_time.map { ", fastest \($0)" } ?? "")) }
+        if let r = p.last { lines.append("Last played \(DayText.short(r.date) ?? r.date): \(r.right) of \(r.cards)") }
+        return lines.joined(separator: "\n")
+    }
+
+    private func play() {
+        game = PalaceGame.start(copy: copy)
+        problem = game == nil ? "The game couldn't start. Try again." : nil
+    }
+}
+
+/// Every room in route order, by floor: add, edit, and drag to reorder.
+struct PalaceRouteView: View {
+    @Environment(\.storeSave) private var save
+    let p: PalaceData
+    let id: String
+    @State private var editing: PalaceData.Stop?
+    @State private var adding: PalaceData.Floor?
+
+    var body: some View {
+        List {
+            Section {} footer: { Text("Walk the rooms in this order. In each room, look \((p.spots ?? []).joined(separator: ", ")). Hold and drag a room to move it.") }
+            ForEach(p.floors ?? []) { floor in
+                let rooms = floor.rooms
+                Section(floor.name) {
+                    ForEach(rooms) { room in
+                        Button { editing = p.route?.first { $0.id == room.id } } label: {
+                            LabeledContent {
+                                Text("\(room.first)–\(room.last)").monospacedDigit()
+                            } label: {
+                                Text(room.name).foregroundStyle(.primary)
+                                if room.type != "Room" { Text(room.type) }
+                            }
+                        }
+                        .disabled(save == nil)
+                    }
+                    .onMove { from, to in
+                        guard let i = from.first, let target = rooms[safe: to > i ? to - 1 : to], target.id != rooms[i].id else { return }
+                        save?.run(.roomMove(rooms[i].id, to: target.id, in: id))
+                    }
+                    .moveDisabled(save == nil || save?.isBusy == true)
+                    if save != nil { Button("Add Room", systemImage: "plus") { adding = floor } }
+                }
+            }
+        }
+        .navigationTitle("Rooms and Route")
+        .sheet(item: $editing) { RoomSheet(stop: $0, p: p, id: id) }
+        .sheet(item: $adding) { AddRoomSheet(floor: $0, types: p.types ?? ["Room"], palace: id) }
+    }
+}
+
+private struct AddRoomSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let floor: PalaceData.Floor
+    let types: [String]
+    let palace: String
+    @State private var room = StoreCopy.newID("r")
+    @State private var name = ""
+    @State private var type = "Room"
+    @State private var added: [String] = []
+    @State private var problem: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name (Kitchen)", text: $name).focused($focused)
+                    Picker("Type", selection: $type) { ForEach(types, id: \.self) { Text($0) } }
+                    SaveFormButton(title: "Add Room", problem: $problem) { .roomAdd(room, name: name, floor: floor.id, type: type, in: palace) } done: { _ in
+                        added.append(name)
+                        name = ""; type = "Room"; room = StoreCopy.newID("r"); focused = true
+                    }
+                } footer: {
+                    if !added.isEmpty { Text("Added: " + added.joined(separator: ", ")) }
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+            }
+            .navigationTitle(floor.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct RoomSheet: View {
+    @Environment(\.storeSave) private var save
+    @Environment(\.dismiss) private var dismiss
+    let stop: PalaceData.Stop
+    let p: PalaceData
+    let id: String
+    @State private var form: RoomForm
+    @State private var problem: String?
+    @State private var removing = false
+
+    init(stop: PalaceData.Stop, p: PalaceData, id: String) {
+        self.stop = stop
+        self.p = p
+        self.id = id
+        _form = State(initialValue: stop.form)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $form.name)
+                Picker("Floor", selection: $form.floor) { ForEach(p.floors ?? []) { Text($0.name).tag($0.id) } }
+                Picker("Type", selection: $form.type) { ForEach(p.types ?? [form.type], id: \.self) { Text($0) } }
+                Section {
+                    ForEach(p.spots ?? [], id: \.self) { spot in
+                        LabeledContent(spot.capitalized) {
+                            TextField("The fireplace", text: Binding(get: { form.spots[spot] ?? "" }, set: { form.spots[spot] = $0 })).multilineTextAlignment(.trailing)
+                        }
+                    }
+                } header: {
+                    Text("What's at Each Spot")
+                } footer: {
+                    Text("Optional. The story uses them.")
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+                Section { Button("Remove Room", role: .destructive) { removing = true } }
+            }
+            .confirmationDialog("Remove \(stop.form.name)?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) { save?.run(.roomRemove(stop.id, in: id)); dismiss() }
+            } message: {
+                Text("Its place on the map and what's at its spots go too.")
+            }
+            .navigationTitle("Room")
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    SaveFormButton(problem: $problem) { .roomEdit(stop.id, form, was: stop.form, in: id) } done: { _ in dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct PalaceFloorsView: View {
+    @Environment(\.storeSave) private var save
+    let p: PalaceData
+    let id: String
+    @State private var renaming: PalaceData.Floor?
+    @State private var adding = false
+    @State private var name = ""
+
+    var body: some View {
+        let floors = p.floors ?? []
+        List {
+            Section {
+                ForEach(Array(floors.enumerated()), id: \.element.id) { i, floor in
+                    HStack {
+                        Button { name = floor.name; renaming = floor } label: { Text(floor.name).foregroundStyle(.primary) }
+                        Spacer()
+                        Button("Move \(floor.name) Up", systemImage: "arrow.up") { save?.run(.floorMove(floor.id, up: true, in: id)) }.disabled(i == 0)
+                        Button("Move \(floor.name) Down", systemImage: "arrow.down") { save?.run(.floorMove(floor.id, up: false, in: id)) }.disabled(i == floors.count - 1)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+                if floors.count < p.max_floors ?? 6 { Button("Add Floor", systemImage: "plus") { name = ""; adding = true } }
+            } footer: {
+                Text("Tap a floor to rename it. A floor's rooms move with it on the route.")
+            }
+            .disabled(save == nil || save?.isBusy == true)
+        }
+        .navigationTitle("Floors")
+        .alert("Rename Floor", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { floor in
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { save?.run(.floorRename(floor.id, name, was: floor.name, in: id)) }
+        }
+        .alert("New Floor", isPresented: $adding) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") { save?.run(.floorAdd(name, in: id)) }
+        }
+    }
+}
+
+/// More than one palace: which is primary, rename, add, delete.
+private struct PalacesView: View {
+    @Environment(\.storeSave) private var save
+    let palaces: [PalaceData.Listed]
+    @State private var renaming: PalaceData.Listed?
+    @State private var deleting: PalaceData.Listed?
+    @State private var adding = false
+    @State private var name = ""
 
     var body: some View {
         List {
             Section {
-                Toggle("Quiz Me", isOn: $quiz).onChange(of: quiz) { shown = [] }
+                ForEach(palaces) { p in
+                    Menu {
+                        if !p.primary { Button("Make Primary", systemImage: "star") { save?.run(.palacePrimary(p.id)) } }
+                        Button("Rename", systemImage: "pencil") { name = p.name; renaming = p }
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).foregroundStyle(.primary)
+                                Text("\(p.rooms) \(p.rooms == 1 ? "room" : "rooms") · \(p.floors) \(p.floors == 1 ? "floor" : "floors")").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if p.primary { Text("Primary").font(.caption).foregroundStyle(.secondary) }
+                            Image(systemName: "ellipsis")
+                        }
+                    }
+                }
+                Button("New Palace", systemImage: "plus") { name = ""; adding = true }
             } footer: {
-                if quiz { Text("Think of the character, then tap the card to check.") }
+                Text("The primary palace is the one you play and edit. A new one starts with one floor and becomes the primary.")
+            }
+            .disabled(save == nil || save?.isBusy == true)
+        }
+        .navigationTitle("Palaces")
+        .alert("Rename Palace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { save?.run(.palaceRename(p.id, name)) }
+        }
+        .alert("New Palace", isPresented: $adding) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Add") { save?.run(.palaceAdd(name)) }
+        }
+        .alert("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { p in
+            Button("Keep It", role: .cancel) {}
+            Button("Delete", role: .destructive) { save?.run(.palaceDelete(p.id)) }
+        } message: { _ in
+            Text("Its floors, rooms, characters and scores leave the app.")
+        }
+    }
+}
+
+/// Every card's character, and the figure per value and material per suit that suggest them. Quiz hides them until tapped.
+struct PalaceCardsView: View {
+    let p: PalaceData
+    let id: String
+    @Environment(\.storeSave) private var save
+    @State private var quiz = false
+    @State private var shown: Set<String> = []
+    @State private var query = ""
+    @State private var editing: Word?
+    @State private var text = ""
+
+    private struct Word { let of: String, id: String, name: String, was: String }
+
+    var body: some View {
+        let deck = p.deck ?? [], q = query.trimmingCharacters(in: .whitespaces)
+        List {
+            if q.isEmpty {
+                Section {
+                    Toggle("Quiz Me", isOn: $quiz).onChange(of: quiz) { shown = [] }
+                } footer: {
+                    Text(quiz ? "Think of the character, then tap the card to check." : "Tap one to change it. Clear it to get the suggestion back.")
+                }
+                if !quiz {
+                    Section {
+                        DisclosureGroup("Values and Suits") {
+                            ForEach(p.ranks ?? []) { w in row(w.id, w.text, red: false) { edit(.init(of: "rank", id: w.id, name: "Figure for \(w.id)", was: w.text)) } }
+                            ForEach(p.suits ?? []) { w in
+                                row(Self.symbol[w.id] ?? w.id, w.text, red: w.id == "H" || w.id == "D") { edit(.init(of: "suit", id: w.id, name: Self.suitName[w.id] ?? w.id, was: w.text)) }
+                            }
+                        }
+                    } footer: {
+                        Text("One figure per value and one material per suit make each card's suggestion.")
+                    }
+                }
             }
             ForEach(["S", "H", "D", "C"], id: \.self) { suit in
-                Section(Self.suitName[suit] ?? suit) {
-                    ForEach(deck.filter { $0.id.hasSuffix(suit) }) { card in
-                        let visible = !quiz || shown.contains(card.id)
-                        Button {
-                            if quiz { shown.formSymmetricDifference([card.id]) }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(card.short).font(.headline.monospacedDigit()).frame(minWidth: 44, alignment: .leading)
-                                    .foregroundStyle(suit == "H" || suit == "D" ? .red : .primary)
-                                Text(visible ? card.character : "Tap to see").foregroundStyle(visible ? .primary : .secondary)
-                                Spacer(minLength: 0)
+                let cards = deck.filter { $0.id.hasSuffix(suit) && (q.isEmpty || "\($0.name) \($0.short) \($0.character)".localizedCaseInsensitiveContains(q)) }
+                if !cards.isEmpty {
+                    Section(Self.suitName[suit] ?? suit) {
+                        ForEach(cards) { card in
+                            let visible = !quiz || shown.contains(card.id)
+                            row(card.short, visible ? card.character : "Tap to see", red: suit == "H" || suit == "D", dim: !visible) {
+                                if quiz { shown.formSymmetricDifference([card.id]) } else { edit(.init(of: "card", id: card.id, name: card.name, was: card.character)) }
                             }
-                            .contentShape(.rect)
+                            .accessibilityLabel(visible ? "\(card.name): \(card.character)" : "\(card.name), hidden")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(visible ? "\(card.name): \(card.character)" : "\(card.name), hidden")
                     }
                 }
             }
         }
+        .searchable(text: $query, prompt: "Search cards")
         .navigationTitle("Card Characters")
+        .alert(editing?.name ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { w in
+            TextField("Suggestion", text: $text)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { save?.run(.palaceWords(w.of, w.id, text, was: w.was, in: id)) }
+        }
     }
 
+    private func edit(_ word: Word) {
+        guard save != nil, save?.isBusy != true else { return }
+        text = word.was
+        editing = word
+    }
+
+    private func row(_ label: String, _ text: String, red: Bool, dim: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.headline.monospacedDigit()).frame(minWidth: 44, alignment: .leading).foregroundStyle(red ? .red : .primary)
+                Text(text).foregroundStyle(dim ? .secondary : .primary)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static let symbol = ["S": "♠", "H": "♥", "D": "♦", "C": "♣"]
     private static let suitName = ["S": "Spades ♠", "H": "Hearts ♥", "D": "Diamonds ♦", "C": "Clubs ♣"]
 }

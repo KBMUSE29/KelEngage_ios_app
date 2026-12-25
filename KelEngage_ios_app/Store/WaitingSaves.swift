@@ -7,7 +7,7 @@ import SwiftUI
 struct WaitingSave: Codable, Identifiable, Equatable {
     /// What Kel tapped, to ask the rules again when it's sent.
     struct Replay: Codable, Equatable {
-        enum Kind: String, Codable { case checkOff, planDone }
+        enum Kind: String, Codable { case checkOff, planDone, planWatch }
         let kind: Kind
         let id: String
         /// The day and moment of the tap, and the log entry's id.
@@ -15,7 +15,13 @@ struct WaitingSave: Codable, Identifiable, Equatable {
         let now: Date
         let logID: String
 
-        var request: StoreCopy.Save { kind == .checkOff ? .checkOff(id) : .planDone(id) }
+        var request: StoreCopy.Save {
+            switch kind {
+            case .checkOff: .checkOff(id)
+            case .planDone: .planDone(id)
+            case .planWatch: .planWatch(id, entry: UUID().uuidString.lowercased())
+            }
+        }
     }
 
     let id: String
@@ -78,6 +84,7 @@ extension StoreCopy.Save {
     var canWait: Bool {
         switch self {
         case .typedMeal, .estimatedMeal, .exercise, .weight, .recentMeal, .scannedFood, .planDone, .addTodo, .checkOff: true
+        case .change(let change): change.canWait
         default: false
         }
     }
@@ -90,6 +97,7 @@ extension StoreCopy.Save {
         case .checkOff(let id):
             guard case .string(let title)? = docs["tasks/" + id]?.data?.object?["title"] else { return "Done" }
             return "Done: \(title)"
+        case .change(let change): return change.label
         default: return nil
         }
     }

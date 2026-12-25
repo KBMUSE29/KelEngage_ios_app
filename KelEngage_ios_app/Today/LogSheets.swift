@@ -1,19 +1,28 @@
 import SwiftUI
 
-/// Log Meal. In Kel's words for Engage web to estimate (never-happen #5: nothing is logged until he saves it there), or
-/// after the switch Enter by Hand: his own numbers, saved at once as Engage web's Enter by hand saves them.
-struct MealNoteSheet: View {
-    let log: (Change) -> Void
+/// Log Meal: Estimate with AI, or Enter by Hand with Kel's own numbers, saved as Engage web saves them. With no signal,
+/// Keep for Later leaves the words on this iPhone (MealDrafts) until he finishes the meal.
+struct LogMealSheet: View {
     @Environment(StoreCopy.self) private var copy
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
+    private let draft: MealDrafts.Draft?
+    /// After the meal is saved or kept, so the scanner behind closes too.
+    private let done: () -> Void
+    @State private var text: String
+    @State private var day: Date
     @State private var byHand = false
     @State private var numbers = ["", "", "", ""]
     @State private var problem: String?
-    @State private var day = Date.now
     @State private var estimating = false
     @FocusState private var isFocused: Bool
+
+    init(draft: MealDrafts.Draft? = nil, done: @escaping () -> Void = {}) {
+        self.draft = draft
+        self.done = done
+        _text = State(initialValue: draft?.text ?? "")
+        _day = State(initialValue: draft.flatMap { Days.date($0.day) } ?? .now)
+    }
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var date: String { ISO8601.localDay(day) }
@@ -27,13 +36,11 @@ struct MealNoteSheet: View {
                         .lineLimit(3...8)
                         .focused($isFocused)
                 } footer: {
-                    Text(byHand ? "Leave a macro blank if you don't know it; it counts as 0."
-                         : "Tap the microphone on the keyboard to dictate. In Kel Engage, tap Estimate on this meal to work out its calories.")
+                    Text("Tap the microphone on the keyboard to dictate.")
                 }
-                LogDayRow(day: $day)
                 if save != nil {
                     Section {
-                        Button("Estimate with AI", systemImage: "sparkles") { estimating = true }
+                        Button("Estimate with AI", systemImage: "sparkles") { estimating = true }.bold()
                     } footer: {
                         Text("Claude estimates the calories from your words, a photo or both. You check it before it's saved.")
                     }
@@ -42,7 +49,17 @@ struct MealNoteSheet: View {
                         if byHand {
                             ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
                         }
+                    } footer: {
+                        if byHand { Text("Leave a macro blank if you don't know it; it counts as 0.") }
                     }
+                } else {
+                    Section { Text("This iPhone can't save meals yet. Keep it for later, and finish it once your lists have loaded.").foregroundStyle(.secondary) }
+                }
+                LogDayRow(day: $day)
+                Section {
+                    Button("Keep for Later", systemImage: "tray.and.arrow.down") { keep() }.disabled(trimmed.isEmpty)
+                } footer: {
+                    Text("No connection? Your words stay on this iPhone, under Meals to Finish. They don't count until you finish the meal.")
                 }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
             }
@@ -52,26 +69,45 @@ struct MealNoteSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(byHand ? "Save" : "Send") { submit() }.disabled(trimmed.isEmpty)
+                    if byHand { Button("Save") { submit() }.disabled(trimmed.isEmpty || save == nil) }
                 }
             }
-            .onAppear { isFocused = true }
-            .sheet(isPresented: $estimating) { EstimateMealSheet(text: trimmed, day: day) { dismiss() } }
+            .onAppear { isFocused = draft == nil }
+            .sheet(isPresented: $estimating) {
+                EstimateMealSheet(text: trimmed, day: day, keep: keepDraft) { finish() }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    private func finish() {
+        if let draft { MealDrafts.shared.remove(draft.id) }
+        dismiss()
+        done()
+    }
+
+    /// False when it couldn't be stored.
+    private func keepDraft(_ words: String, _ day: Date) -> Bool {
+        var kept = draft ?? .init(text: "", day: "")
+        kept.text = words
+        kept.day = ISO8601.localDay(day)
+        guard MealDrafts.shared.keep(kept) else { return false }
+        dismiss()
+        done()
+        return true
+    }
+
+    private func keep() {
+        if !keepDraft(trimmed, day) { problem = "This iPhone couldn't store it. Free up some space and try again." }
     }
 
     private func submit() {
-        guard byHand, let save else {
-            log(.mealNote(text: String(trimmed.prefix(500)), date: date))
-            dismiss()
-            return
-        }
+        guard let save else { return }
         let request = StoreCopy.Save.typedMeal(.init(description: trimmed, calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3],
                                                      date: date))
         if case .problem(let message) = copy.check(request) { problem = message; return }
         save.run(request)
-        dismiss()
+        finish()
     }
 }
 

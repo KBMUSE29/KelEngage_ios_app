@@ -55,15 +55,25 @@ struct TrendsData: Decodable {
 }
 
 struct TrainingWeek: Decodable {
-    struct Item: Decodable, Identifiable { let id: String, activity: String, detail: String, note: String, done: Bool; var skipped: Bool? = nil }
+    struct Item: Decodable, Identifiable {
+        let id: String, activity: String, detail: String, note: String, done: Bool
+        var skipped: Bool? = nil
+        // From `KEPhone.trainingPlan`, for changing it.
+        var draft: PlanDraft? = nil, kcal: Double? = nil, tomorrow: String? = nil, other_days: [String]? = nil
+    }
+    struct Goal: Decodable, Identifiable {
+        let id: String, name: String, type: String, date: String, detail: String, type_label: String, summary: String
+        var form: GoalForm { .init(id: id, name: name, type: type, date: date, detail: detail) }
+    }
     struct Day: Decodable, Identifiable { let day: String, label: String, is_today: Bool, past: Bool, items: [Item]; var id: String { day } }
-    struct Earlier: Decodable, Identifiable { let start: String, done: Int, total: Int; var id: String { start } }
+    struct Earlier: Decodable, Identifiable { let start: String, done: Int, total: Int; var items: [Item]? = nil; var id: String { start } }
     let has_plan: Bool
     let goals: [String]
     let schedule: String
     let days: [Day]
     let done: Int, total: Int
     let earlier: [Earlier]
+    var can_edit: Bool? = nil, goal_items: [Goal]? = nil, max_goals: Int? = nil, schedule_form: ScheduleForm? = nil
 }
 
 struct RecipeList: Decodable {
@@ -584,66 +594,6 @@ private struct TrendsPage: View {
     }
 }
 
-// MARK: - Training
-
-struct TrainingView: View {
-    @State private var model = DerivedModel<TrainingWeek>("training")
-
-    var body: some View {
-        StoreGate(model: model) { w in
-            List {
-                if !w.goals.isEmpty || !w.schedule.isEmpty {
-                    Section("Goals") {
-                        ForEach(w.goals, id: \.self) { Text($0) }
-                        if !w.schedule.isEmpty { Text(w.schedule).foregroundStyle(.secondary) }
-                    }
-                }
-                if w.days.isEmpty {
-                    Section {
-                        Text(w.has_plan ? "No plan for this week yet. Plan the week in Kel Engage." : "No training plan yet. Set one up in Kel Engage › Body › Training.")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section { LabeledContent("This week", value: "\(w.done) of \(w.total) done") }
-                    ForEach(w.days) { day in
-                        Section {
-                            if day.items.isEmpty {
-                                Text("Rest day").foregroundStyle(.secondary)
-                            }
-                            ForEach(day.items) { item in
-                                HStack(alignment: .firstTextBaseline) {
-                                    Image(systemName: item.done ? "checkmark.circle.fill" : item.skipped == true ? "forward.circle" : "circle")
-                                        .foregroundStyle(item.done ? Color.green : item.skipped == true ? Color.secondary : day.past ? Color.orange : Color.secondary)
-                                        .accessibilityLabel(item.done ? "Done" : item.skipped == true ? "Skipped" : day.past ? "Missed" : "Not done yet")
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.activity).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
-                                        let detail = [item.detail, item.note, item.skipped == true ? "Skipped" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
-                                        if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                                    }
-                                }
-                            }
-                        } header: {
-                            Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day).foregroundStyle(day.is_today ? Color.accentColor : .secondary)
-                        }
-                    }
-                }
-                if !w.earlier.isEmpty {
-                    Section("Earlier Weeks") {
-                        ForEach(w.earlier) { e in
-                            LabeledContent("Week of \(DayText.short(e.start) ?? e.start)", value: "\(e.done) of \(e.total) done")
-                        }
-                    }
-                }
-                Section {} footer: {
-                    Text("Mark training done from Today's Training. Plans are general guidance, not medical advice. If something hurts, ease off and ask a professional.")
-                }
-                StoreFooter(saves: false)
-            }
-        }
-        .navigationTitle("Training")
-    }
-}
-
 // MARK: - Recipes
 
 struct RecipesView: View {
@@ -658,6 +608,8 @@ private struct RecipesPage: View {
     @State private var model: DerivedModel<RecipeList>
     @State private var query = ""
     @State private var tag: String?
+    @State private var adding = false
+    @State private var made: String?
     @Binding var pick: String
 
     init(sort: String, pick: Binding<String>) {
@@ -691,7 +643,7 @@ private struct RecipesPage: View {
                 }
                 Section {
                     if shown.isEmpty {
-                        Text(list.recipes.isEmpty ? "No recipes yet. Add them in Kel Engage › Body › Recipes." : "No recipes match.").foregroundStyle(.secondary)
+                        Text(list.recipes.isEmpty ? "No recipes yet. Tap + to add one." : "No recipes match.").foregroundStyle(.secondary)
                     }
                     ForEach(shown) { r in
                         NavigationLink { RecipeView(id: r.id) } label: {
@@ -707,63 +659,11 @@ private struct RecipesPage: View {
                 StoreFooter(saves: false)
             }
             .searchable(text: $query, prompt: "Search recipes")
-        }
-    }
-}
-
-struct RecipeView: View {
-    @State private var model: DerivedModel<RecipePage?>
-    @State private var scale = 1.0
-
-    init(id: String) { _model = State(initialValue: DerivedModel<RecipePage?>("recipe", arg: id)) }
-
-    var body: some View {
-        StoreGate(model: model) { page in
-            if let r = page {
-                List {
-                    Section {
-                        LabeledContent("A serving", value: "\(Num.whole(r.per_serving.calories)) cal")
-                        Text("P \(Num.whole(r.per_serving.protein)) g · C \(Num.whole(r.per_serving.carbs)) g · F \(Num.whole(r.per_serving.fat)) g")
-                            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                        if let s = r.servings { LabeledContent("Makes", value: Num.one(s) == "1" ? "1 serving" : "\(Num.one(s)) servings") }
-                        LabeledContent("For a meal now", value: r.suggested_label)
-                        if !r.tags.isEmpty { Text(r.tags.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    if !r.ingredients.isEmpty {
-                        Section {
-                            let lines = r.scaled.first { $0.k == scale }?.lines ?? r.ingredients
-                            ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element) }
-                        } header: {
-                            HStack {
-                                Text("Ingredients")
-                                Spacer()
-                                Picker("Scale", selection: $scale) {
-                                    ForEach(r.scaled.map(\.k), id: \.self) { Text("× \(Num.one($0))").tag($0) }
-                                }
-                                .pickerStyle(.menu)
-                                .textCase(nil)
-                            }
-                        }
-                    } else if !r.items.isEmpty {
-                        Section("Items") { ForEach(Array(r.items.enumerated()), id: \.offset) { Text($0.element) } }
-                    }
-                    if !r.steps.isEmpty {
-                        Section("Steps") {
-                            ForEach(Array(r.steps.enumerated()), id: \.offset) { i, step in
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text("\(i + 1)").monospacedDigit().foregroundStyle(.secondary)
-                                    Text(step)
-                                }
-                            }
-                        }
-                    }
-                    if !r.notes.isEmpty { Section("Notes") { Text(r.notes) } }
-                    Section {} footer: { Text("Log a portion in Kel Engage › Recipes, or as a meal from Today.") }
-                }
-                .navigationTitle(r.name)
-            } else {
-                ContentUnavailableView("Recipe Not Found", systemImage: "book.closed", description: Text("It may have been removed in Kel Engage."))
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { AddRecipeButton { adding = true } }
             }
+            .sheet(isPresented: $adding) { RecipeFormSheet(id: nil) { made = $0 } }
+            .navigationDestination(item: $made) { RecipeView(id: $0) }
         }
     }
 }

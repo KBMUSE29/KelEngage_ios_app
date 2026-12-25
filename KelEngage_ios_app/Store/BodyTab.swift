@@ -75,6 +75,7 @@ private struct BodyPage: View {
         StoreGate(model: model) { log in
             List {
                 WaitingSavesSection(onlyBody: true)
+                if section == .meals { MealDraftsSection(sheet: $sheet) }
                 switch section {
                 case .meals: meals(log)
                 case .exercise: exercise(log)

@@ -110,7 +110,7 @@ struct MindView: View {
                     Text("Level \(p.level ?? 1) of \(p.max_level ?? 1) · best \(p.best ?? 0) of \(p.cards ?? 0)").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("Card Palace").font(.headline)
-                    Text("Set it up in Kel Engage").font(.caption).foregroundStyle(.secondary)
+                    Text("Set it up").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

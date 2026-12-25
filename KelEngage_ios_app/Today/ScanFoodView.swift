@@ -42,7 +42,7 @@ struct ScanFoodView: View {
         }
         .sensoryFeedback(.impact, trigger: step) { _, new in if case .looking = new { true } else { false } }
         .sheet(isPresented: $isWritingNote) {
-            MealNoteSheet { log($0); dismiss() }
+            LogMealSheet { dismiss() }
         }
         .task(id: step) {
             if case .looking(let digits) = step { await look(up: digits) }

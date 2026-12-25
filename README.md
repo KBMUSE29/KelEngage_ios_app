@@ -13,7 +13,7 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   - `TodayView.swift`, `LogSheets.swift` — calories, today's training, to-dos, meal in words, recent meals, weigh-in.
   - `ScanFoodView.swift`, `Food.swift` — the built-in scanner (EAN-13, EAN-8, UPC-A, UPC-E) or typed digits →
     `GET /api/food/<digits>` → servings → Log (`scanned_food`, saved without a Confirm, D-7).
-- `Store/` — the shared store, read only until S-4 (KelEngage IPHONE_PLAN §9, F-015, F-017; H-20261223-1):
+- `Store/` — the shared store, read and saved to since S-4 (KelEngage IPHONE_PLAN §9, F-015, F-017; H-20261223-1):
   - `StoreCopy.swift` — the phone's copy of Kel's documents: `GET /api/store/changes?since=` from 0 pages through all of
     them, then from `seq` it catches up (one small request when nothing changed). Kept in Application Support, readable
     after the first unlock, out of iCloud backup; deleted at once on 401/403 (Full data off or the phone revoked); read

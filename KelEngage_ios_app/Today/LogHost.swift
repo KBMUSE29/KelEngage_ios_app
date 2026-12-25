@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// The log sheets Today and Body share: scan, meal, weigh-in, exercise and a to-do.
-enum LogSheet: String, Identifiable {
+enum LogSheet: Identifiable {
     case scan, meal, weight, todo, exercise
-    var id: String { rawValue }
+    /// A meal kept for later, to finish.
+    case draft(MealDrafts.Draft)
+    var id: String { if case .draft(let draft) = self { draft.id } else { String(describing: self) } }
 }
 
 /// Records one change from a screen: after the switch straight to the shared store, as Engage web saves it; before it,
-/// offline, or for a meal note (Engage web estimates it), through the inbox as before.
+/// or offline, through the inbox as before.
 struct LogChange {
     let run: (Change) -> Void
     func callAsFunction(_ change: Change) { run(change) }
@@ -30,7 +32,8 @@ struct LogHost: ViewModifier {
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .scan: ScanFoodView { record($0) }
-                case .meal: MealNoteSheet { record($0) }
+                case .meal: LogMealSheet()
+                case .draft(let draft): LogMealSheet(draft: draft)
                 case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
                 case .todo: AddTodoSheet { record($0) }
                 case .exercise: LogExerciseSheet()

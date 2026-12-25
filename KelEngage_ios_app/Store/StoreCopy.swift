@@ -190,6 +190,8 @@ final class StoreCopy {
         case deleteEntry(String), restoreEntry(String)
         /// Soul: Working on (add, or set to done / dropped / active) and today's practice.
         case soulFocusAdd(String), soulFocusSet(String, status: String), practice(Bool)
+        /// Training plan, recipe and Card Palace changes (PlanSaves.swift, derive-plan.js).
+        case change(StoreChange)
 
         struct TypedMeal: Codable, Equatable {
             var description: String, calories: String, protein: String, carbs: String, fat: String, date: String
@@ -260,6 +262,7 @@ final class StoreCopy {
             case .soulFocusAdd: "soul_focus_add"
             case .soulFocusSet: "soul_focus_set"
             case .practice: "practice"
+            case .change(let change): change.kind
             }
         }
         var id: String {
@@ -267,6 +270,7 @@ final class StoreCopy {
             case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _, _),
                  .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _),
                  .editWeight(let id, _, _, _), .editExercise(let id, _): id
+            case .change(let change): change.id
             case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice, .typedMeal, .estimatedMeal, .exercise: ""
             }
         }
@@ -292,6 +296,7 @@ final class StoreCopy {
             case .soulFocusAdd(let text): return .object(["text": .string(text)])
             case .soulFocusSet(_, let status): return .object(["status": .string(status)])
             case .practice(let on): return .object(["on": .bool(on)])
+            case .change(let change): return change.data
             default: return nil
             }
         }
@@ -301,6 +306,7 @@ final class StoreCopy {
             case .addTodo: StoreCopy.newID("t")
             case .editMeal(_, let edit) where edit.as_recipe: StoreCopy.newID("rc")
             case .soulFocusAdd: StoreCopy.newID("sf")
+            case .change(let change): change.newID
             case .weight, .recentMeal, .planDone, .scannedFood, .typedMeal, .estimatedMeal, .exercise: UUID().uuidString.lowercased()
             default: nil
             }
@@ -369,7 +375,7 @@ final class StoreCopy {
         isSaving = true
         defer { isSaving = false }
         await refresh()
-        if !request.id.isEmpty, waiting.contains(where: { $0.paths.contains("entries/" + request.id) }) { throw SaveError.stillWaiting }
+        if !request.id.isEmpty, waiting.contains(where: { $0.docs.contains { $0.id == request.id } }) { throw SaveError.stillWaiting }
         // The catch-up failed, so nothing was sent: the caller may keep the change for later (Today's inbox).
         if problem != nil { throw SaveError.offline }
         for attempt in 0..<2 {
@@ -410,6 +416,8 @@ final class StoreCopy {
         switch request {
         case .checkOff(let id): replay = .init(kind: .checkOff, id: id, today: today, now: now, logID: logID)
         case .planDone(let id): replay = .init(kind: .planDone, id: id, today: today, now: now, logID: logID)
+        case .change(let change) where change.kind == "plan_watch":
+            replay = .init(kind: .planWatch, id: change.id, today: today, now: now, logID: logID)
         default: break
         }
         // Only a check-off may change documents that exist (its ops are made again on the latest copy before it's sent);

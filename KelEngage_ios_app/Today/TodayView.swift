@@ -100,6 +100,7 @@ private struct TodayPage: View {
             trainingSection
             soulSection
             WaitingSavesSection()
+            MealDraftsSection(sheet: $sheet)
             if !store.queue.isEmpty { onTheWaySection }
             if uploadStore.usesDeviceToken {
                 Section {

@@ -50,7 +50,8 @@ struct NumberRow: View {
     var body: some View {
         LabeledContent(label) {
             HStack(spacing: 6) {
-                TextField(label, text: $text)
+                // The label is already beside it.
+                TextField(label, text: $text, prompt: Text("–"))
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif

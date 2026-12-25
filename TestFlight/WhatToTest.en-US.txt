@@ -1,3 +1,10 @@
+New in build 13:
+- Log Meal: Estimate with AI is first, Enter by Hand is under it, and Send is gone. No signal for an estimate? Keep for Later saves your words on this iPhone under Meals to Finish, on Today and Body. They don't count until you finish the meal, and a photo isn't kept.
+- Training (Body > Exercise > Plan): add, edit, move, copy, skip or remove a workout, mark one Watch Counted It, and change your goals and weekly schedule. Planning a week with Claude is still in Kel Engage.
+- Recipes: add, edit, duplicate, remove, and Log to Meals by servings or by each ingredient's amount.
+- Card Palace (Mind): build floors, rooms and the map, change characters, and play: learn, place the cards, see your score, practice your weakest room.
+- With no signal, new recipes, logged recipes, Watch Counted It and finished Card Palace runs wait here and go by themselves. Changing a plan, recipe or palace needs a connection, and never writes over a newer version from Kel Engage.
+
 New in build 12:
 - No signal? Everything you log now saves on this iPhone and goes to Kel Engage by itself when you're back online, without opening Kel Engage: meals (typed, recent, scanned, or an estimate you've checked), exercise, weigh-ins, training done, new to-dos and check-offs. It all shows and counts right away. Try it in Airplane Mode.
 - Today lists what hasn't gone yet under Waiting to Send (Body lists meals, exercise and weigh-ins), with Cancel until it may have been sent.

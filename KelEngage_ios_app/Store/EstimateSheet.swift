@@ -90,6 +90,8 @@ struct EstimateMealSheet: View {
     @Environment(\.dismiss) private var dismiss
     let startText: String
     let startDay: Date
+    /// Keeps the words on this iPhone for later; false when they couldn't be stored.
+    let keep: (String, Date) -> Bool
     /// After Save, so Log Meal closes too.
     var saved: () -> Void = {}
 
@@ -112,9 +114,10 @@ struct EstimateMealSheet: View {
     @State private var task: Task<Void, Never>?
     private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
 
-    init(text: String = "", day: Date = .now, saved: @escaping () -> Void = {}) {
+    init(text: String = "", day: Date = .now, keep: @escaping (String, Date) -> Bool, saved: @escaping () -> Void = {}) {
         startText = text
         startDay = day
+        self.keep = keep
         self.saved = saved
     }
 
@@ -189,6 +192,15 @@ struct EstimateMealSheet: View {
             Text("The photo goes to Claude for this estimate only. It isn't kept on this iPhone or anywhere else.")
         }
         LogDayRow(day: $day)
+        if problem != nil, !trimmed.isEmpty {
+            Section {
+                Button("Keep for Later", systemImage: "tray.and.arrow.down") {
+                    if keep(trimmed, day) { dismiss() } else { problem = "This iPhone couldn't store it. Free up some space and try again." }
+                }
+            } footer: {
+                Text("Your words stay on this iPhone, under Meals to Finish. A photo isn't kept.")
+            }
+        }
     }
 
     @ViewBuilder private var review: some View {

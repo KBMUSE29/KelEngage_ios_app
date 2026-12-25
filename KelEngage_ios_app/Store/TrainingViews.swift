@@ -1,0 +1,339 @@
+import SwiftUI
+
+/// Body › Training: this week's plan, the goals and the weekly schedule, changed as Engage web changes them
+/// (derive-plan.js). Planning a week with Claude stays in Engage web for now.
+struct TrainingView: View {
+    @State private var model = DerivedModel<TrainingWeek>("trainingPlan")
+
+    var body: some View {
+        StoreGate(model: model) { TrainingPage(week: $0) }
+            .navigationTitle("Training")
+    }
+}
+
+private struct TrainingPage: View {
+    @Environment(\.storeSave) private var save
+    let week: TrainingWeek
+    @State private var sheet: Sheet?
+    @AppStorage("trainingPastOpen") private var pastOpen = false
+
+    private enum Sheet: Identifiable {
+        case item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm)
+        var id: String {
+            switch self {
+            case .item(let d): "item" + d.id
+            case .add(let day): "add" + day
+            case .goal(let g, _): "goal" + g.id
+            case .schedule: "schedule"
+            }
+        }
+    }
+
+    private var canEdit: Bool { save != nil && week.can_edit == true }
+
+    var body: some View {
+        List {
+            if week.can_edit == false {
+                Section { Label("This iPhone can't read the whole plan, so change it in Kel Engage.", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+            }
+            if week.days.isEmpty {
+                Section { Text("No plan for this week yet. Tap Plan This Week in Engage web, under Body › Training.").foregroundStyle(.secondary) }
+            } else {
+                Section { LabeledContent("This week", value: "\(week.done) of \(week.total) done") }
+                let past = week.days.filter(\.past)
+                if !past.isEmpty {
+                    Section {
+                        DisclosureGroup("Earlier this week", isExpanded: $pastOpen) {
+                            ForEach(past) { day in
+                                Text(DayText.short(day.day) ?? day.day).font(.subheadline.bold()).foregroundStyle(.secondary)
+                                items(day)
+                            }
+                        }
+                    }
+                }
+                ForEach(week.days.filter { !$0.past }) { day in
+                    Section {
+                        items(day)
+                        if canEdit { Button("Add Workout", systemImage: "plus") { sheet = .add(day: day.day) }.font(.callout) }
+                    } header: {
+                        Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day)
+                            .foregroundStyle(day.is_today ? Color.accentColor : .secondary)
+                    }
+                }
+            }
+            goals
+            Section("Weekly Schedule") {
+                Button { if canEdit, let form = week.schedule_form { sheet = .schedule(form) } } label: {
+                    Text(week.schedule).foregroundStyle(.primary)
+                }
+                .disabled(!canEdit)
+            }
+            if !week.earlier.isEmpty {
+                Section("Earlier Weeks") {
+                    ForEach(week.earlier) { e in
+                        DisclosureGroup {
+                            ForEach(e.items ?? []) { WorkoutRow(item: $0, past: true, canEdit: canEdit, edit: nil) }
+                        } label: {
+                            LabeledContent("Week of \(DayText.short(e.start) ?? e.start)", value: "\(e.done) of \(e.total) done")
+                        }
+                    }
+                }
+            }
+            Section {} footer: {
+                Text("Plans are general guidance, not medical advice. If something hurts, ease off and ask a professional.")
+            }
+            StoreFooter(saves: false)
+        }
+        .listSectionSpacing(.compact)
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .item(let draft): PlanItemSheet(draft: draft, was: draft)
+            case .add(let day):
+                PlanItemSheet(draft: .init(id: UUID().uuidString.lowercased(), day: day, activity: "", minutes: "", sets: "", reps: "", note: ""), was: nil)
+            case .goal(let goal, let new): GoalSheet(goal: goal, was: new ? nil : goal)
+            case .schedule(let form): ScheduleSheet(form: form)
+            }
+        }
+    }
+
+    @ViewBuilder private func items(_ day: TrainingWeek.Day) -> some View {
+        if day.items.isEmpty { Text("Rest day").foregroundStyle(.secondary) }
+        ForEach(day.items) { item in
+            WorkoutRow(item: item, past: day.past || day.is_today, canEdit: canEdit) {
+                if let draft = item.draft { sheet = .item(draft) }
+            }
+        }
+    }
+
+    private var goals: some View {
+        Section {
+            if (week.goal_items ?? []).isEmpty {
+                Text("No goals yet. Add each thing you're working toward: a race, a build-up, strength, weight or a trip.").foregroundStyle(.secondary)
+            }
+            ForEach(week.goal_items ?? []) { goal in
+                Button { if canEdit { sheet = .goal(goal.form, new: false) } } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(goal.type_label).font(.caption).foregroundStyle(.secondary)
+                        Text(goal.summary).foregroundStyle(.primary)
+                    }
+                }
+                .disabled(!canEdit)
+            }
+            if canEdit, (week.goal_items ?? []).count < week.max_goals ?? 12 {
+                Button("Add Goal", systemImage: "plus") {
+                    sheet = .goal(.init(id: "goal-" + UUID().uuidString.lowercased().prefix(8), name: "", type: "race", date: "", detail: ""), new: true)
+                }
+            }
+        } header: {
+            Text("Goals")
+        }
+    }
+}
+
+/// One workout: the circle marks it done, a tap edits it, and the menu has the rest.
+private struct WorkoutRow: View {
+    @Environment(\.storeSave) private var save
+    let item: TrainingWeek.Item
+    /// Today or earlier: it can be done, counted, skipped or moved to tomorrow.
+    let past: Bool
+    let canEdit: Bool
+    let edit: (() -> Void)?
+
+    private var skipped: Bool { item.skipped == true }
+    /// Earlier weeks' workouts only offer Watch Counted It, as on the web.
+    private var thisWeek: Bool { edit != nil }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            if canEdit, thisWeek, past, !item.done, !skipped {
+                Button { save?.run(.planDone(item.id)) } label: { icon }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Mark \(item.activity) done")
+            } else {
+                icon.accessibilityLabel(item.done ? "Done" : skipped ? "Skipped" : "Not done")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.activity).strikethrough(item.done).foregroundStyle(item.done || skipped ? .secondary : .primary)
+                let detail = [item.detail, item.kcal.map { "about \(Num.whole($0)) cal" } ?? "", item.note, skipped ? "Skipped" : ""].filter { !$0.isEmpty }
+                if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+            }
+            .editTap(canEdit && thisWeek && !item.done) { edit?() }
+            if canEdit, !item.done {
+                Menu { actions } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect) }
+                    .padding(.trailing, -11).padding(.vertical, -8)
+                    .accessibilityLabel("More for \(item.activity)")
+            }
+        }
+        .disabled(save?.isBusy == true)
+    }
+
+    private var icon: some View {
+        Image(systemName: item.done ? "checkmark.circle.fill" : skipped ? "forward.circle" : "circle").font(.title3)
+            .foregroundStyle(item.done ? Color.green : .secondary)
+            .frame(width: 44, height: 44).contentShape(.rect)
+            .padding(.leading, -11).padding(.vertical, -8)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if past, !skipped {
+            Button("Watch Counted It", systemImage: "applewatch") {
+                let entry = UUID().uuidString.lowercased()
+                save?.run(.planWatch(item.id, entry: entry), undo: .deleteEntry(entry))
+            }
+        }
+        if thisWeek, let draft = item.draft {
+            if !skipped, let tomorrow = item.tomorrow {
+                Button("Move to Tomorrow", systemImage: "arrow.right") { save?.run(.planMove(item.id, to: tomorrow), undo: .planMove(item.id, to: draft.day)) }
+            }
+            if past || skipped {
+                Button(skipped ? "Unskip" : "Skip", systemImage: skipped ? "arrow.uturn.backward" : "forward") {
+                    save?.run(.planSkip(item.id, !skipped), undo: .planSkip(item.id, skipped))
+                }
+            }
+            let days = item.other_days ?? []
+            if !days.isEmpty {
+                Menu("Move to", systemImage: "calendar") {
+                    ForEach(days, id: \.self) { day in
+                        Button(DayText.short(day) ?? day) { save?.run(.planMove(item.id, to: day), undo: .planMove(item.id, to: draft.day)) }
+                    }
+                }
+                Menu("Copy to", systemImage: "plus.square.on.square") {
+                    ForEach(days, id: \.self) { day in
+                        Button(DayText.short(day) ?? day) {
+                            let copy = UUID().uuidString.lowercased()
+                            save?.run(.planCopy(item.id, to: day, copy: copy), undo: .planRemove(copy))
+                        }
+                    }
+                }
+            }
+            Button("Edit", systemImage: "pencil") { edit?() }
+            Button("Remove", systemImage: "trash", role: .destructive) { save?.run(.planRemove(item.id), undo: .planRestore(draft)) }
+        }
+    }
+}
+
+private struct PlanItemSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: PlanDraft
+    let was: PlanDraft?
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Activity", text: $draft.activity)
+                    NumberRow("Minutes", text: $draft.minutes, unit: "min")
+                    NumberRow("Sets", text: $draft.sets)
+                    NumberRow("Reps", text: $draft.reps)
+                    TextField("Note", text: $draft.note, axis: .vertical)
+                } header: {
+                    Text(DayText.short(draft.day) ?? draft.day)
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+            }
+            .navigationTitle(was == nil ? "Add Workout" : "Edit Workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    SaveFormButton(problem: $problem) { .planItem(draft, was: was) } done: { _ in dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct GoalSheet: View {
+    @Environment(\.storeSave) private var save
+    @Environment(\.dismiss) private var dismiss
+    @State var goal: GoalForm
+    let was: GoalForm?
+    @State private var problem: String?
+    @State private var removing = false
+    private static let types = [("race", "Race"), ("build", "Build-up"), ("strength", "Strength"), ("weight", "Weight"), ("trip", "Trip"), ("other", "Other")]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name (half marathon)", text: $goal.name)
+                Picker("Type", selection: $goal.type) { ForEach(Self.types, id: \.0) { Text($0.1).tag($0.0) } }
+                Section {
+                    Toggle("Has a Day", isOn: Binding(get: { !goal.date.isEmpty }, set: { goal.date = $0 ? ISO8601.localDay() : "" }))
+                    if !goal.date.isEmpty {
+                        DatePicker("Day", selection: Binding(get: { Days.date(goal.date) ?? .now }, set: { goal.date = ISO8601.localDay($0) }), displayedComponents: .date)
+                    }
+                }
+                Section {
+                    TextField("One line of detail", text: $goal.detail, axis: .vertical)
+                } footer: {
+                    Text("Keep it short; add another goal for anything else. Nothing from work.")
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+                if was != nil {
+                    Section { Button("Remove Goal", role: .destructive) { removing = true } }
+                }
+            }
+            .confirmationDialog("Remove this goal?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) { save?.run(.goalRemove(goal.id)); dismiss() }
+            }
+            .navigationTitle(was == nil ? "New Goal" : "Goal")
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    SaveFormButton(problem: $problem) { .goal(goal, was: was) } done: { _ in dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct ScheduleSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private let was: ScheduleForm
+    @State private var form: ScheduleForm
+    @State private var problem: String?
+
+    init(form: ScheduleForm) {
+        was = form
+        _form = State(initialValue: form)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                NumberRow("Days a week", text: $form.days)
+                NumberRow("Minutes a session", text: $form.minutes, unit: "min")
+                Section {
+                    TextField("Sunday: strength training", text: $form.pattern, axis: .vertical).lineLimit(4...10)
+                } header: {
+                    Text("Weekly Pattern (Optional)")
+                } footer: {
+                    Text("One line a day, Sunday first. Each week follows it, a little harder each week.")
+                }
+                if !was.notes.isEmpty {
+                    Section {
+                        TextField("Notes", text: $form.notes, axis: .vertical).lineLimit(2...8)
+                    } header: {
+                        Text("Notes for the Planner")
+                    } footer: {
+                        Text("Better as goals: move each part into its own goal and clear this.")
+                    }
+                }
+                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+            }
+            .navigationTitle("Weekly Schedule")
+            .navigationBarTitleDisplayMode(.inline)
+            .keyboardDoneButton()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    SaveFormButton(problem: $problem) { .schedule(form, was: was) } done: { _ in dismiss() }
+                }
+            }
+        }
+    }
+}
