@@ -54,7 +54,8 @@ struct StoreSaving: ViewModifier {
     }
 
     private func run(_ request: StoreCopy.Save, offline: (() -> Void)?, undo: StoreCopy.Save?) {
-        guard !copy.isSaving else { offline?(); return }
+        // A new entry is kept on the phone first, so it never has to wait its turn (its sheet has already closed).
+        guard !copy.isSaving || request.canWait else { offline?(); return }
         Task {
             do {
                 let text = try await copy.save(request)

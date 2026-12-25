@@ -99,6 +99,7 @@ private struct TodayPage: View {
             comingUp
             trainingSection
             soulSection
+            WaitingSavesSection()
             if !store.queue.isEmpty { onTheWaySection }
             if uploadStore.usesDeviceToken {
                 Section {

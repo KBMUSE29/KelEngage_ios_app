@@ -90,7 +90,7 @@ struct ExerciseRow: Codable, Identifiable, Equatable {
     }
 }
 
-private struct ExerciseAnswer: Decodable {
+struct ExerciseAnswer: Decodable {
     struct Units: Decodable { let weight: String, distance: String, imperial: Bool }
     struct Hit: Decodable, Identifiable { let name: String, kind: String; var id: String { name } }
     var row: ExerciseRow? = nil

@@ -31,6 +31,13 @@ final class StoreCopy {
     /// Goes up with every change to `docs`, so a screen works its lists out again only when something changed.
     private(set) var revision = 0
 
+    /// New entries saved here and not yet in the store, oldest first. The screens show and count them.
+    private(set) var waiting: [WaitingSave] = []
+    private(set) var isSending = false
+    /// Waiting entries deleted here, kept for Undo.
+    @ObservationIgnored private var dropped: [String: WaitingSave] = [:]
+    @ObservationIgnored private var retry: Task<Void, Never>?
+
     /// A save is on its way (the buttons wait for it).
     private(set) var isSaving = false
     /// POST /api/store/commit. Nil in previews and read-only tests.
@@ -38,6 +45,8 @@ final class StoreCopy {
     @ObservationIgnored private let changes: (Int) async throws -> StoreChanges
     @ObservationIgnored private let isOn: () -> Bool
     @ObservationIgnored private let file: URL?
+    /// Beside the copy but its own file: forgetting the copy never loses an entry that wasn't sent (never-happen #1).
+    private var waitingFile: URL? { file?.deletingPathExtension().appendingPathExtension("waiting.json") }
 
     static let fileName = "store-copy.json"
     /// About 1,400 documents in pages of 500 or 256 KB: a first load takes a handful. This only stops a runaway.
@@ -55,18 +64,27 @@ final class StoreCopy {
             updatedAt = saved.at
             isComplete = saved.complete
         }
+        if let waitingFile, let data = try? Data(contentsOf: waitingFile) {
+            if let saved = try? JSONDecoder().decode([WaitingSave].self, from: data) {
+                waiting = saved
+            } else {
+                // Never written over: set aside so it can still be recovered.
+                try? FileManager.default.moveItem(at: waitingFile, to: waitingFile.appendingPathExtension("unread-\(Int(Date.now.timeIntervalSince1970))"))
+            }
+        }
     }
 
     /// Brings the copy up to date. Safe to call often: with nothing new it is one small request.
     func refresh() async {
         guard !isRefreshing, isOn() else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer { isRefreshing = false; retryLater() }
         do {
             try await catchUp()
+            await sendWaiting()
         } catch CompanionAPI.StoreError.reload {
             forget()
-            do { try await catchUp() } catch { handle(error) }
+            do { try await catchUp(); await sendWaiting() } catch { handle(error) }
         } catch {
             handle(error)
         }
@@ -120,7 +138,11 @@ final class StoreCopy {
 
     /// The state the web app's rules take: one list per collection, each document with its id, and `meta` from
     /// meta/settings (IPHONE_PLAN §9.4). Lists the rules expect are there even when empty.
-    func state() -> [String: JSONValue] { Self.state(from: docs) }
+    func state() -> [String: JSONValue] {
+        guard !waiting.isEmpty else { return Self.state(from: docs) }
+        // What waits to be sent already shows and counts.
+        return Self.state(from: docs.merging(waiting.flatMap(\.docs).map { ($0.path, $0) }) { stored, _ in stored })
+    }
 
     static func state(from docs: [String: StoreDoc]) -> [String: JSONValue] {
         var lists: [String: [(String, JSONValue)]] = [:]
@@ -292,12 +314,20 @@ final class StoreCopy {
 
     enum SaveError: LocalizedError, Equatable {
         case notSwitched, readOnly, notLoaded, offline, rules(String)
+        /// An edit or delete of an entry that hasn't reached the store.
+        case stillWaiting
+        /// Kept on this iPhone, but the store said no.
+        case refused(String)
+        case notKept
         /// A weigh-in far from the nearest one: shown with Save Anyway.
         case confirm(String)
         var errorDescription: String? {
             switch self {
             case .rules(let message), .confirm(let message): message
             case .offline: "Saving needs a connection. Nothing was changed."
+            case .stillWaiting: "This entry hasn't reached Kel Engage yet. Change it once it's sent. Nothing was changed."
+            case .refused(let why): "It's kept on this iPhone, but Kel Engage didn't take it. \(why)"
+            case .notKept: "This iPhone couldn't store the entry, so it wasn't saved. Free up some space and try again."
             case .notSwitched: "Saving from the iPhone starts when Kel Engage switches to the shared store. Until then, change this in Kel Engage."
             case .readOnly: "Kel Engage is read only right now."
             case .notLoaded: "Kel Engage's lists haven't loaded yet."
@@ -330,9 +360,13 @@ final class StoreCopy {
     @discardableResult
     func save(_ request: Save, today: String = ISO8601.localDay(), now: Date = .now) async throws -> String? {
         guard let commit else { throw SaveError.notSwitched }
+        if case .deleteEntry(let id) = request, try dropWaiting("entries/" + id) { return "Deleted" }
+        if case .restoreEntry(let id) = request, try bringBack("entries/" + id) { return "Restored" }
+        if request.canWait { return try await keepThenSend(request, today: today, now: now) }
         isSaving = true
         defer { isSaving = false }
         await refresh()
+        if !request.id.isEmpty, waiting.contains(where: { $0.paths.contains("entries/" + request.id) }) { throw SaveError.stillWaiting }
         // The catch-up failed, so nothing was sent: the caller may keep the change for later (Today's inbox).
         if problem != nil { throw SaveError.offline }
         for attempt in 0..<2 {
@@ -357,6 +391,131 @@ final class StoreCopy {
             }
         }
         throw CompanionAPI.StoreError.conflict
+    }
+
+    // MARK: - New entries, kept here first
+
+    /// Writes the entry to this iPhone, then sends it. Whatever happens after that (no signal, a lost answer, the app
+    /// closed), it is here until the store has it.
+    private func keepThenSend(_ request: Save, today: String, now: Date) async throws -> String? {
+        guard isComplete else { throw SaveError.notLoaded }
+        guard isSwitched else { throw SaveError.notSwitched }
+        let plan = try plan(request, today: today, now: now)
+        guard !plan.ops.isEmpty else { return nil }
+        // Only documents that don't exist yet may wait: nothing newer can be written over.
+        guard plan.ops.allSatisfy({ op in
+            guard let path = WaitingSave.path(op) else { return false }
+            return op.object?["op"] == .string("set") && docs[path] == nil
+        }) else { throw SaveError.rules("That can't be saved as a new entry.") }
+        let item = WaitingSave(id: Self.newCID(), schema: plan.schema, ops: plan.ops)
+        try setWaiting(waiting + [item])
+        await refresh()
+        // Another refresh was under way and may have passed this one by.
+        while isRefreshing { try? await Task.sleep(for: .milliseconds(50)) }
+        if problem == nil, isComplete, let left = waiting.first(where: { $0.id == item.id }), !left.tried, left.refusal == nil { await refresh() }
+        guard let left = waiting.first(where: { $0.id == item.id }) else { return plan.note }
+        if let refusal = left.refusal { throw SaveError.refused(refusal) }
+        return "Saved on this iPhone. It sends when you're back online."
+    }
+
+    /// Sends what waits, oldest first, right after a catch-up (so an entry whose answer got lost is seen to be there).
+    private func sendWaiting() async {
+        guard !isSending, isComplete, isSwitched, let commit, !waiting.isEmpty else { return }
+        isSending = true
+        defer { isSending = false }
+        var sent = false
+        loop: for id in waiting.map(\.id) {
+            guard let item = waiting.first(where: { $0.id == id }) else { continue }   // deleted meanwhile
+            if item.paths.allSatisfy({ docs[$0] != nil }) { finish(id); continue }
+            update(id) { $0.tried = true }
+            do {
+                let reply = try await commit(id, item.schema, item.ops)
+                let versions = Dictionary(reply.results.map { ($0.path, $0.version) }, uniquingKeysWith: { $1 })
+                for doc in item.docs { docs[doc.path] = StoreDoc(path: doc.path, version: versions[doc.path] ?? 1, data: doc.data) }
+                save()
+                finish(id)
+                sent = true
+            } catch CompanionAPI.APIError.rejected(let status, _) {
+                update(id) { $0.tried = false; $0.refusal = "Kel Engage refused it (\(status))." }
+            } catch CompanionAPI.StoreError.newerSchema {
+                update(id) { $0.tried = false; $0.refusal = CompanionAPI.StoreError.newerSchema.localizedDescription }
+            } catch CompanionAPI.StoreError.conflict {
+                try? await catchUp()
+                if item.paths.allSatisfy({ docs[$0] != nil }) { finish(id) } else { update(id) { $0.tried = false; $0.refusal = "Kel Engage refused it (409)." } }
+            } catch CompanionAPI.StoreError.notAllowed {
+                update(id) { $0.tried = false }
+                handle(CompanionAPI.StoreError.notAllowed)
+                break loop
+            } catch CompanionAPI.StoreError.reload {
+                update(id) { $0.tried = false }
+                forget()
+                break loop
+            } catch {
+                break loop   // no clear answer: sent again as it is, later
+            }
+        }
+        if sent { try? await catchUp() }
+    }
+
+    private func finish(_ id: String) { try? setWaiting(waiting.filter { $0.id != id }) }
+
+    private func update(_ id: String, _ change: (inout WaitingSave) -> Void) {
+        guard let i = waiting.firstIndex(where: { $0.id == id }) else { return }
+        var list = waiting
+        change(&list[i])
+        try? setWaiting(list)
+    }
+
+    /// Changes the list and its file together. When the file can't be written nothing changes, except that an entry the
+    /// store has must leave the list either way (sent again, it would only be recognised).
+    private func setWaiting(_ list: [WaitingSave]) throws {
+        if let waitingFile {
+            do {
+                try FileManager.default.createDirectory(at: waitingFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try JSONEncoder().encode(list)
+                #if os(iOS)
+                try data.write(to: waitingFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                #else
+                try data.write(to: waitingFile, options: .atomic)
+                #endif
+            } catch where list.count > waiting.count {
+                throw SaveError.notKept
+            } catch {}
+        }
+        waiting = list
+        revision += 1
+    }
+
+    /// Deletes an entry that was never sent. False when it isn't waiting; one that may have arrived has to be sent first.
+    private func dropWaiting(_ path: String) throws -> Bool {
+        guard let i = waiting.firstIndex(where: { $0.paths.contains(path) }), !waiting[i].tried else { return false }
+        var list = waiting, gone = waiting[i]
+        list[i].ops.removeAll { WaitingSave.path($0) == path }
+        gone.ops.removeAll { WaitingSave.path($0) != path }
+        if list[i].ops.isEmpty { list.remove(at: i) }
+        try setWaiting(list)
+        dropped[path] = gone
+        return true
+    }
+
+    private func bringBack(_ path: String) throws -> Bool {
+        guard let gone = dropped[path] else { return false }
+        try setWaiting(waiting + [WaitingSave(id: Self.newCID(), schema: gone.schema, ops: gone.ops, created: gone.created)])
+        dropped[path] = nil
+        Task { await refresh() }
+        return true
+    }
+
+    /// While the app runs and something waits, looks again every half minute.
+    private func retryLater() {
+        retry?.cancel()
+        guard waiting.contains(where: { $0.refusal == nil }) else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            self?.retry = nil   // so the refresh below doesn't cancel the task it runs in
+            await self?.refresh()
+        }
     }
 
     func plan(_ request: Save, today: String, now: Date) throws -> SavePlan {

@@ -294,6 +294,112 @@ struct RulesTests {
         #expect(Self.op(ops, "tasks/t6")?["data"]?.object?["status"] == .string("queued"))
     }
 
+    // MARK: Saved with no signal
+
+    private static let offline = CompanionAPI.APIError.temporary("Offline")
+    private static let toast = StoreCopy.Save.typedMeal(.init(description: "Toast made up", calories: "210", protein: "8", carbs: "30", fat: "6", date: "2026-12-23"))
+
+    /// A switched copy whose connection the test turns on and off, kept in `file`.
+    private static func onAndOff(_ file: URL? = nil) async -> (StoreCopy, FakeStore, FakeCommits) {
+        var docs = projectDocs
+        docs[0] = doc("meta/settings", 4, ["schema_version": .number(2), "store": .object(["on": .bool(true), "switched": .string("2026-12-23T18:00:00.000Z")])])
+        let fake = FakeStore(), commits = FakeCommits()
+        fake.pages[0] = .success(StoreChanges(docs: docs, seq: 20, more: false))
+        let copy = StoreCopy(file: file, isOn: { true }, changes: fake.changes)
+        copy.commit = commits.commit
+        await copy.refresh()
+        return (copy, fake, commits)
+    }
+    private static func meals(_ copy: StoreCopy) -> [String] {
+        guard case .array(let entries)? = copy.state()["entries"] else { return [] }
+        return entries.compactMap { if case .string(let d)? = $0.object?["description"] { d } else { nil } }
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aMealTypedOfflineIsKeptShownAndSentOnceWhenBack() async throws {
+        let file = tempFile()
+        let (copy, fake, commits) = await Self.onAndOff(file)
+        fake.pages[20] = .failure(Self.offline)
+        let note = try await copy.save(Self.toast, today: "2026-12-23")
+        #expect(note?.contains("Saved on this iPhone") == true)
+        #expect(commits.made.isEmpty && copy.waiting.map(\.title) == ["Toast made up"])
+        #expect(Self.meals(copy) == ["Toast made up"])                        // shown and counted at once
+
+        // The app is closed and opened again, still offline: it's there.
+        let again = StoreCopy(file: file, isOn: { true }, changes: fake.changes)
+        again.commit = commits.commit
+        #expect(again.waiting == copy.waiting && Self.meals(again) == ["Toast made up"])
+
+        fake.pages[20] = nil
+        await again.refresh()
+        #expect(commits.made.count == 1 && again.waiting.isEmpty && Self.meals(again) == ["Toast made up"])
+        await again.refresh()
+        #expect(commits.made.count == 1)
+        #expect(StoreCopy(file: file, isOn: { true }, changes: fake.changes).waiting.isEmpty)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aLostAnswerIsAskedAgainWithTheSameCidAndOps() async throws {
+        let (copy, _, commits) = await Self.onAndOff()
+        commits.answers = [Self.offline]
+        #expect(try await copy.save(Self.toast, today: "2026-12-23")?.contains("Saved on this iPhone") == true)
+        #expect(copy.waiting.first?.tried == true)
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.isEmpty)
+        #expect(commits.made[0].cid == commits.made[1].cid && commits.made[0].ops == commits.made[1].ops)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func anEntryTheStoreAlreadyHasIsNotSentAgain() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        commits.answers = [Self.offline]
+        _ = try await copy.save(Self.toast, today: "2026-12-23")
+        let path = try #require(copy.waiting.first?.paths.first)
+        fake.pages[20] = .success(StoreChanges(docs: [doc(path, 1, ["description": .string("Toast made up"), "type": .string("meal")])], seq: 21, more: false))
+        await copy.refresh()
+        #expect(commits.made.count == 1 && copy.waiting.isEmpty && Self.meals(copy) == ["Toast made up"])
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aRefusedEntryStaysHereAndSaysWhy() async throws {
+        let (copy, _, commits) = await Self.onAndOff()
+        commits.answers = [CompanionAPI.APIError.rejected(400, "bad commit")]
+        await #expect(throws: StoreCopy.SaveError.refused("Kel Engage refused it (400).")) { try await copy.save(Self.toast, today: "2026-12-23") }
+        #expect(copy.waiting.count == 1 && copy.waiting.first?.refusal != nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aRevokedPhoneKeepsWhatWasntSent() async throws {
+        let (copy, fake, _) = await Self.onAndOff()
+        fake.pages[20] = .failure(CompanionAPI.StoreError.notAllowed)
+        _ = try? await copy.save(Self.toast, today: "2026-12-23")
+        #expect(copy.notAllowed && copy.docs.isEmpty && copy.waiting.count == 1)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func anUnsentEntryIsDeletedWithUndoButNotEditedOffline() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(Self.toast, today: "2026-12-23")
+        let id = try #require(copy.waiting.first?.docs.first?.id)
+        await #expect(throws: StoreCopy.SaveError.stillWaiting) {
+            try await copy.save(.editMeal(id, .init(description: "Other", calories: 1, protein: 0, carbs: 0, fat: 0)), today: "2026-12-23")
+        }
+        #expect(try await copy.save(.deleteEntry(id)) == "Deleted")
+        #expect(copy.waiting.isEmpty && Self.meals(copy).isEmpty)
+        #expect(try await copy.save(.restoreEntry(id)) == "Restored")
+        #expect(Self.meals(copy) == ["Toast made up"] && commits.made.isEmpty)
+        // An edit of something already in the store still needs a connection.
+        await #expect(throws: StoreCopy.SaveError.offline) { try await copy.save(.checkOff("t2"), today: "2026-12-23") }
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func exerciseTypedOfflineWaitsToo() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        let row = try #require(copy.exercise(["op": "blank", "date": "2026-12-23"], as: ExerciseAnswer.self)?.row)
+        let named = try #require(copy.exercise(["op": "update", "row": row.json, "patch": ["activity": "Rowing made up", "minutes": "20", "calories": "150"], "date": "2026-12-23"],
+                                               as: ExerciseAnswer.self)?.row)
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.exercise(date: "2026-12-23", rows: [try #require(named.jsonValue)]), today: "2026-12-23")
+        #expect(copy.waiting.map(\.title) == ["Rowing made up"])
+        fake.pages[20] = nil
+        await copy.refresh()
+        #expect(commits.made.count == 1 && copy.waiting.isEmpty)
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func twoConflictsInARowGiveUp() async {
         let (copy, commits) = await Self.savingCopy(switched: true)
         commits.answers = [CompanionAPI.StoreError.conflict, CompanionAPI.StoreError.conflict]

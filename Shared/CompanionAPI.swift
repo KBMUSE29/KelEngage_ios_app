@@ -82,7 +82,8 @@ struct CompanionAPI {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+            // Sorted, so a repeat is the same text as the first: the store compares them to know a resend.
+            request.httpBody = try JSONSerialization.data(withJSONObject: json, options: .sortedKeys)
         }
         if authorized, let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
 
