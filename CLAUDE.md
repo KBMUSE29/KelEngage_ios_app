@@ -36,10 +36,10 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, delete the built `.app` in DerivedData, build, and check
   `embedded.mobileprovision` › ProvisionedDevices. "No Accounts" means Kel has to sign in again in Xcode › Settings.
 - **TestFlight** (first build, 1.0 (1), uploaded 2026-12-22) comes from this Mac, not Xcode Cloud (Kel, 2026-12-23: it can't
-  read the private rules; `ci_scripts/ci_post_clone.sh` stops its builds). Run `scripts/rules-bundle.sh` first, then raise `CURRENT_PROJECT_VERSION` for all targets, then
-  `xcodebuild … -configuration Release -destination 'generic/platform=iOS' -archivePath <a> -allowProvisioningUpdates archive`
-  and `xcodebuild -exportArchive -archivePath <a> -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates`
-  (plist: method `app-store-connect`, destination `upload`, teamID G2AZVQUD29). Ask Kel before uploading.
+  read the private rules; `ci_scripts/ci_post_clone.sh` stops its builds). Raise `CURRENT_PROJECT_VERSION` for all targets,
+  add "New in build N:" to `TestFlight/WhatToTest.en-US.txt`, commit, then run `scripts/testflight.sh` (`--check` uploads nothing):
+  it refreshes the rules, archives and uploads with Kel's App Store Connect API key in `~/.appstoreconnect` (never in this repo,
+  never printed), so Xcode needs no sign-in. Ask Kel before uploading.
   `NSHealthUpdateUsageDescription` is there only because Apple requires it; the app still asks for read access only.
 - Signing broke once after a keychain reset: if `codesign` fails with errSecInternalComponent, check
   `security find-identity -v -p codesigning`; Kel runs `security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db`
