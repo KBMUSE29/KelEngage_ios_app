@@ -47,8 +47,12 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {
-            case .active: Task { await AppServices.sync.run() }
-            case .background: AppServices.sync.scheduleBackgroundRun()
+            case .active:
+                FeedbackOverlay.shared.start()
+                Task { await AppServices.sync.run() }
+            case .background:
+                if FeedbackCenter.shared.draft != nil { FeedbackCenter.shared.write() }
+                AppServices.sync.scheduleBackgroundRun()
             default: break
             }
         }

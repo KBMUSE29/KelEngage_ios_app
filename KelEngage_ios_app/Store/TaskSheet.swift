@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A to-do's or step's sheet (H-20261224-4): its notes, checklist and link, with every https address the web's rules find
-/// opening in the browser. Each link is its own list row or a button at least 44 pt tall. Saved text never changes here.
+/// opening in the browser from its place in the sentence. Saved text never changes here.
 struct TaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: DerivedModel<TaskDetail?>
@@ -46,23 +46,12 @@ struct TaskSheet: View {
             if !task.notes.isEmpty {
                 Section("Notes") {
                     LinkedText(parts: task.notes).textSelection(.enabled)
-                    ForEach(Array(task.note_links.enumerated()), id: \.offset) { _, part in
-                        if let url = Self.url(part) { Link(destination: url) { Label("Open \(part.text)", systemImage: "link").lineLimit(1).truncationMode(.middle) } }
-                    }
                 }
             }
             if !task.checklist.isEmpty {
                 Section("Checklist") {
                     ForEach(task.checklist) { item in
                         CheckStepRow(task: task.id, item: item)
-                        ForEach(Array(item.links.enumerated()), id: \.offset) { _, part in
-                            if let url = Self.url(part) {
-                                Link(destination: url) { Label("Open \(part.text)", systemImage: "link").lineLimit(1).truncationMode(.middle) }
-                                    .font(.subheadline)
-                                    .frame(minHeight: 44)
-                                    .padding(.leading, 30)
-                            }
-                        }
                     }
                 }
             }
@@ -76,14 +65,28 @@ struct TaskSheet: View {
     }
 }
 
-/// One checklist step; a tap anywhere on it checks or unchecks it. Not a button while the lists are read only.
+/// One checklist step; a tap anywhere on it but a link checks or unchecks it. Not while the lists are read only.
 private struct CheckStepRow: View {
     @Environment(\.storeSave) private var save
     let task: String
     let item: TaskDetail.CheckItem
 
     var body: some View {
-        if let save {
+        if let save, hasLink {
+            // A link inside a button can't be tapped, so here the circle is the button and the words take a tap themselves.
+            let toggle = { save.run(.checkStep(task: task, item: item.id, done: !item.done)) }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Button(action: toggle) { circle.frame(minHeight: 44).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.words)
+                    .accessibilityValue(item.done ? "Done" : "Not done")
+                    .accessibilityHint(item.done ? "Unchecks this step" : "Checks off this step")
+                words
+                Spacer(minLength: 4)
+            }
+            .contentShape(.rect)
+            .onTapGesture(perform: toggle)
+        } else if let save {
             Button { save.run(.checkStep(task: task, item: item.id, done: !item.done)) } label: { row }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.words)
@@ -94,15 +97,22 @@ private struct CheckStepRow: View {
         }
     }
 
+    private var hasLink: Bool { item.parts.contains { TaskSheet.url($0) != nil } }
+    private var circle: some View {
+        Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(item.done ? Color.green : Color.secondary)
+            .accessibilityLabel(item.done ? "Done" : "Not done")
+    }
+    private var words: some View {
+        LinkedText(parts: item.parts, struck: item.done)
+            .foregroundStyle(item.done ? .secondary : .primary)
+    }
+
     private var row: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(item.done ? Color.green : Color.secondary)
-                .accessibilityLabel(item.done ? "Done" : "Not done")
-            Text(item.words)
-                .strikethrough(item.done)
-                .foregroundStyle(item.done ? .secondary : .primary)
+            circle
+            words
             Spacer(minLength: 4)
         }
         .frame(minHeight: 44)
@@ -113,11 +123,13 @@ private struct CheckStepRow: View {
 /// Words with their links inline, as the web's task sheet shows notes. Text stays text: nothing is read as markup.
 struct LinkedText: View {
     let parts: [TaskDetail.Part]
+    var struck = false
 
     var body: some View {
         Text(parts.reduce(into: AttributedString()) { out, part in
             var piece = AttributedString(part.text)
             if let url = TaskSheet.url(part) { piece.link = url; piece.underlineStyle = .single }
+            else if struck { piece.strikethroughStyle = .single }
             out += piece
         })
     }

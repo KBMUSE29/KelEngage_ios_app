@@ -30,8 +30,8 @@ final class Rules {
         ctx.evaluateScript(rules, withSourceURL: rulesURL)
         ctx.evaluateScript(derive, withSourceURL: deriveURL)
         // Body, Mind and Briefing (derive-body.js) add to KEPhone.
-        // Then training, recipe and Card Palace changes (derive-plan.js), the journal (derive-journal.js) and Ask Claude (derive-ask.js).
-        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask"] {
+        // Then training, recipe and Card Palace changes (derive-plan.js), the journal (derive-journal.js) Ask Claude (derive-ask.js) and Feedback (derive-feedback.js).
+        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask", "derive-feedback"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "js"), let more = try? String(contentsOf: url, encoding: .utf8) {
                 ctx.evaluateScript(more, withSourceURL: url)
             } else {
@@ -196,7 +196,7 @@ struct WaitingLists: Decodable, Equatable {
 }
 
 /// One to-do or step's sheet (`KEPhone.task`, H-20261224-4): its words cut into plain text and https links by the web's
-/// `NA.linkParts`, so an address in the notes, a checklist item or the link opens in the browser.
+/// `NA.taskLinkView`, so an address in the notes, a checklist item or the link opens in the browser.
 struct TaskDetail: Decodable, Equatable {
     struct Part: Decodable, Equatable, Hashable {
         let text: String
@@ -206,15 +206,14 @@ struct TaskDetail: Decodable, Equatable {
         let id: String
         let words: String
         let done: Bool
-        let links: [Part]
+        /// The step's sentence with its links in place; an address linked before it stays plain words.
+        let parts: [Part]
     }
     let id: String
     let title: String
     let status: String
     let project: String?
     let notes: [Part]
-    /// Each address in the notes once; the steps leave out any address shown before them.
-    let note_links: [Part]
     let link: Part?
     let checklist: [CheckItem]
 }

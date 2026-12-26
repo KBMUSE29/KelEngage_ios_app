@@ -28,7 +28,7 @@ private struct TodayPage: View {
     @State private var showsSettings = false
     @State private var shortcut: Shortcut?
 
-    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week }
+    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, feedback }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
     @State private var actions = DerivedModel<ActionsLists>("actions")
@@ -59,6 +59,7 @@ private struct TodayPage: View {
                 case .snapshot: SnapshotView()
                 case .projects: ProjectsView()
                 case .waiting: WaitingView()
+                case .feedback: FeedbackView().storeSaving()
                 case .week:
                     #if os(iOS)
                     WeekView(todos: todos)
@@ -66,6 +67,11 @@ private struct TodayPage: View {
                 }
             }
             .toolbar {
+                if uploadStore.usesDeviceToken {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Feedback", systemImage: "exclamationmark.bubble") { shortcut = .feedback }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }

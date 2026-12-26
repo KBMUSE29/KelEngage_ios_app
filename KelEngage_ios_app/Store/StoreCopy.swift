@@ -154,12 +154,13 @@ final class StoreCopy {
             guard var object = doc.data?.object else { continue }
             if object["id"] == nil { object["id"] = .string(doc.id) }
             if doc.path == "meta/settings" { meta = .object(object); continue }
-            if doc.collection == "meta" { continue }
+            // Pictures sent with feedback are big, and no rule reads them.
+            if doc.collection == "meta" || doc.collection == "feedback_pictures" { continue }
             lists[doc.collection, default: []].append((doc.id, .object(object)))
         }
         var state: [String: JSONValue] = ["meta": meta]
         for name in ["groups", "projects", "tasks", "waiting", "docs", "changes", "log", "entries", "plan", "recipes", "mind",
-                     "briefings", "dismissed", "history", "days"] { state[name] = .array([]) }
+                     "briefings", "dismissed", "history", "days", "feedback"] { state[name] = .array([]) }
         for (name, items) in lists { state[name] = .array(items.sorted { $0.0 < $1.0 }.map(\.1)) }
         return state
     }

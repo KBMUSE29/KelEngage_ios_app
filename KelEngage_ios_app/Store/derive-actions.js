@@ -254,32 +254,21 @@ var KEPhone = {
   },
 
   /* One to-do or step's sheet (H-20261224-4): its notes, checklist and link cut into words and https links by the web's
-   * own NA.linkParts, so the phone never decides what is a link. An address is offered once, where it's first mentioned:
-   * notes, then steps; the to-do's own link only when neither has it (Kel, 2026-12-26). null when the task is gone. */
+   * own NA.taskLinkView, so the phone never decides what is a link: each address once, in the sentence that first mentions
+   * it; the to-do's own link only when nothing else has it (Kel, 2026-12-26). null when the task is gone. */
   task: function (S, today, id) {
     var NA = this.NA || globalThis.NA;
     var t = NA.byId(S.tasks, id); if (!t) return null;
-    var p = t.project_id ? NA.byId(S.projects, t.project_id) : null;
-    function parts(x) { return NA.linkParts(x).map(function (q) { return { text: q.text, url: q.url || null }; }); }
-    var link = typeof t.link === 'string' && /^https:\/\//.test(t.link) ? parts(t.link).filter(function (q) { return q.url; })[0] || null : null;
-    var seen = {};
-    function fresh(list) { return list.filter(function (q) { if (!q.url || seen[q.url] === 1) return false; seen[q.url] = 1; return true; }); }
-    var notes = parts(t.notes || ''), noteLinks = fresh(notes);
-    var steps = NA.checklistOf(t).map(function (c) {
-      return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, links: fresh(parts(c.text)) };
+    var p = t.project_id ? NA.byId(S.projects, t.project_id) : null, view = NA.taskLinkView(t), notes = [];
+    function part(q) { return { text: q.text, url: q.url || null }; }
+    view.notes.forEach(function (b, i) {
+      if (i) notes.push(part({ text: '\n\n' }));
+      if (b.kind !== 'ul') { notes = notes.concat(b.parts.map(part)); return; }
+      b.items.forEach(function (item, n) { notes = notes.concat([part({ text: (n ? '\n' : '') + '\u2022 ' })], item.map(part)); });
     });
-    link = link && fresh([link])[0] || null;
-    // Two pages of one site: their buttons say which page, not just the site twice.
-    var all = noteLinks.concat(link ? [link] : [], steps.reduce(function (o, c) { return o.concat(c.links); }, [])), count = {};
-    all.forEach(function (q) { count[q.text] = (count[q.text] || 0) + 1; });
-    function named(q) {
-      var page = q.url.replace(/^https:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '');
-      return count[q.text] > 1 && page.toLowerCase().indexOf(q.text.toLowerCase()) === 0 ? { text: page, url: q.url } : q;
-    }
-    steps.forEach(function (c) { c.links = c.links.map(named); });
     return {
-      id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null,
-      notes: notes, note_links: noteLinks.map(named), link: link && named(link), checklist: steps
+      id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null, notes: notes, link: view.link,
+      checklist: NA.checklistOf(t).map(function (c) { return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, parts: view.steps[c.id].map(part) }; })
     };
   },
 

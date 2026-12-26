@@ -208,7 +208,7 @@ struct RulesTests {
         #expect(task.notes.map(\.text).joined().contains("<b>this</b>"))      // text stays text
         #expect(task.link?.text == "main.example" && task.link?.url == "https://main.example/x")
         #expect(task.checklist.map(\.words) == ["Check credit", "No link here"])
-        #expect(task.checklist[0].links.map(\.url) == ["https://pay.example/billing"] && task.checklist[1].links.isEmpty)
+        #expect(task.checklist[0].parts.compactMap(\.url) == ["https://pay.example/billing"] && task.checklist[1].parts.compactMap(\.url).isEmpty)
         #expect(task.checklist.map(\.done) == [false, true])
 
         let unsafe = try #require(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "t2", as: TaskDetail?.self))
@@ -216,9 +216,9 @@ struct RulesTests {
         #expect(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "gone", as: TaskDetail?.self) == nil)
     }
 
-    /// Kel, 2026-12-26: the same address is offered once, where it's first mentioned: notes, then steps. The to-do's own
+    /// Kel, 2026-12-26: the same address is linked once, in the sentence that first mentions it: notes, then steps. The to-do's own
     /// link shows at the top only when neither has it.
-    @Test(.enabled(if: Rules.shared.isAvailable)) func aRepeatedLinkIsListedOnce() throws {
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aRepeatedLinkIsInItsSentenceOnce() throws {
         func item(_ id: String, _ text: String) -> JSONValue { .object(["id": .string(id), "text": .string(text), "done": .bool(false)]) }
         let docs = [doc("meta/settings", 1, ["schema_version": .number(2)]),
                     doc("tasks/t1", 1, ["title": .string("Set up made up"), "status": .string("next"), "link": .string("https://a.example/start"),
@@ -228,12 +228,11 @@ struct RulesTests {
         let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
         let task = try #require(try Rules.shared.derive("task", state: state, revision: -111, today: "2026-12-26", arg: "t1", as: TaskDetail?.self))
         #expect(task.link == nil)
-        #expect(task.note_links.map(\.url) == ["https://n.example/x"])
-        #expect(task.checklist.map { $0.links.compactMap(\.url) } == [["https://a.example/start"], ["https://a.example/library"], [], []])
+        #expect(task.notes.compactMap(\.url) == ["https://n.example/x"])
+        #expect(task.checklist.map { $0.parts.compactMap(\.url) } == [["https://a.example/start"], ["https://a.example/library"], [], []])
         #expect(task.checklist.map(\.words) == ["Start", "Drive", "Docs", "Read"])
         // Two pages of one site say which page, so they don't look like the same link.
-        #expect(task.checklist.flatMap(\.links).map(\.text) == ["a.example/start", "a.example/library"])
-        #expect(task.note_links.map(\.text) == ["n.example"])
+        #expect(task.checklist.map { $0.parts.map(\.text).joined() } == ["Start: a.example/start", "Drive: a.example/library", "Docs", "Read"])
     }
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func waitingIsSoonestFollowUpFirst() throws {

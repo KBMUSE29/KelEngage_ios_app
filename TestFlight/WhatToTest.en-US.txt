@@ -1,3 +1,10 @@
+New in build 15:
+- Feedback (the speech bubble on Today): send a bug or an idea, see what's queued, and answer Claude's questions. It saves with no signal too.
+- Draw on the app: turn on "Feedback button on every screen", go to any screen and tap the orange button. Draw, point an arrow, box something, add words, or use Move: box a button, then drag it to where it should go.
+- Up to four marked-up screens go with one item, in order, to show how a flow should work. A picture holds everything on that screen, so nothing from work. The keyboard isn't in the picture.
+- Not finished? Close keeps your draft. It's under Feedback, or tap the orange button.
+- To-do details: links are now in the sentence itself, for notes and checklist steps. Tap the link to open it, or the rest of the step to check it off.
+
 New in build 14:
 - Checklist steps: open a to-do's details and tap a step to check it off, or tap again to uncheck it. With no signal it waits here and goes by itself.
 - Each web link in a to-do is listed once, where it's first mentioned. Different pages of the same site now show which page they open.
