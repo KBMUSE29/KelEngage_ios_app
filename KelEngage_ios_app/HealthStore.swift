@@ -17,6 +17,12 @@ final class HealthStore {
     private(set) var runs: [Run] = []
     private(set) var state: LoadState = .idle
 
+    /// Runs given up front, for tests; the app starts empty and reads them from Health.
+    init(runs: [Run] = []) {
+        self.runs = runs
+        if !runs.isEmpty { state = .loaded }
+    }
+
     @ObservationIgnored private let store = HKHealthStore()
     /// Workouts keyed by UUID, kept so detail queries can reference the original HKWorkout.
     @ObservationIgnored private var workouts: [UUID: HKWorkout] = [:]

@@ -73,4 +73,16 @@ struct CompanionContractTests {
         let late = Calendar.current.date(from: c)!
         #expect(ISO8601.localDay(late) == "2026-12-09")
     }
+
+    /// The iPhone's lists are current without Engage web open; the Companion's are from when it last was. Opening the watch
+    /// app used to put the older ones back over the iPhone's (Kel, 2026-12-26: "the watch app doesn't seem to be syncing").
+    @Test func olderListsFromTheCompanionNeverReplaceNewerOnesFromThePhone() {
+        func lists(_ at: String?) -> Snapshot { Snapshot(v: 1, at: at, today: "2026-12-26", focus: nil, todos: [], groups: [], waiting: nil, health: nil) }
+        let phone = lists("2026-12-26T21:00:00.000Z"), web = lists("2026-12-24T09:00:00.000Z"), later = lists("2026-12-26T22:00:00.000Z")
+        #expect(WatchStore.newest(phone, fetched: web) == phone)
+        #expect(WatchStore.newest(phone, fetched: later) == later)
+        #expect(WatchStore.newest(nil, fetched: web) == web)
+        #expect(WatchStore.newest(phone, fetched: nil) == phone)
+        #expect(WatchStore.newest(lists(nil), fetched: web) == web)
+    }
 }

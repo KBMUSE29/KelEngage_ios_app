@@ -1,4 +1,6 @@
 New in build 15:
+- Routes (Body > Exercise): tapping a saved route opens it again, so you can start a run. In builds 10 to 14 the tap did nothing. Your saved routes are still there.
+- Watch: it now gets your lists right after you save something on the iPhone, not only when you open the app. Opening the watch app no longer brings back older lists.
 - Feedback (the speech bubble on Today): send a bug or an idea, see what's queued, and answer Claude's questions. It saves with no signal too.
 - Draw on the app: turn on "Feedback button on every screen", go to any screen and tap the orange button. Draw, point an arrow, box something, add words, or use Move: box a button, then drag it to where it should go.
 - Up to four marked-up screens go with one item, in order, to show how a flow should work. A picture holds everything on that screen, so nothing from work. The keyboard isn't in the picture.

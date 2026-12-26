@@ -70,9 +70,6 @@ struct RunsView: View {
         InStack(embedded) {
             content
                 .navigationTitle("Runs")
-                .navigationDestination(for: Run.self) { run in
-                    RunDetailView(run: run)
-                }
                 .refreshable {
                     try? await healthStore.loadRuns()
                 }
@@ -102,9 +99,7 @@ struct RunsView: View {
             ContentUnavailableView("No Runs", systemImage: "figure.run", description: Text("Running workouts recorded on your Apple Watch will appear here."))
         case .loaded:
             List(healthStore.runs) { run in
-                NavigationLink(value: run) {
-                    RunRow(run: run)
-                }
+                NavigationLink { RunDetailView(run: run) } label: { RunRow(run: run) }
             }
         }
     }

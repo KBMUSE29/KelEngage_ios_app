@@ -99,7 +99,7 @@ final class WatchStore {
         await flush()
         do {
             let state = try await api.state()
-            snapshot = state.snapshot
+            snapshot = Self.newest(snapshot, fetched: state.snapshot)
             inbox = state.inbox
             fetchedAt = .now
             lastError = nil
@@ -115,6 +115,12 @@ final class WatchStore {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// The Companion's lists are only as new as the last time Engage web was open, so ones the iPhone sent since stay.
+    static func newest(_ mine: Snapshot?, fetched: Snapshot?) -> Snapshot? {
+        guard let mine, let fetched else { return fetched ?? mine }
+        return (fetched.at ?? "") >= (mine.at ?? "") ? fetched : mine
     }
 
     /// The lists as the iPhone last fetched them, when newer than the watch's and for the same Companion.

@@ -12,7 +12,7 @@ struct StateResponse: Decodable {
 struct Snapshot: Codable, Equatable {
     let v: Int
     /// When the app built it (ISO 8601). The app only syncs while it's open, so this can be hours old.
-    let at: String?
+    var at: String?
     let today: String?
     let focus: String?
     let todos: [TodoItem]

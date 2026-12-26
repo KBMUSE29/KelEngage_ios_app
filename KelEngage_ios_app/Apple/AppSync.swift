@@ -15,6 +15,7 @@ final class AppSync {
     private var isRunning = false, runAgain = false
     private var changeTask: Task<Void, Never>?
     private var observer: Task<Void, Never>?
+    private var watchTask: Task<Void, Never>?
 
     init(upload: UploadStore, today: TodayStore, calendar: AppleCalendarStore, notifications: NotificationScheduler) {
         self.upload = upload
@@ -26,9 +27,25 @@ final class AppSync {
     /// Follows changes made in the Calendar and Reminders apps. Safe to call more than once.
     func start() {
         guard observer == nil else { return }
+        AppServices.storeCopy.onChange = { [weak self] in self?.listsChanged() }
+        WatchLink.shared.onReady = { [weak self] in self?.sendToWatch() }
         observer = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .EKEventStoreChanged).map({ $0.name }) { self?.changed() }
         }
+    }
+
+    /// Something was saved or arrived: the watch gets it a second later, not only when the app next opens.
+    private func listsChanged() {
+        watchTask?.cancel()
+        watchTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.sendToWatch()
+        }
+    }
+
+    private func sendToWatch() {
+        WatchLink.shared.send(snapshot: lists, inbox: today.inbox, host: upload.companion?.baseURL.host())
     }
 
     /// Many changes come in bursts (an iCloud sync), so this waits for them to settle.
@@ -47,7 +64,7 @@ final class AppSync {
         if refreshingLists {
             await today.refresh()
             await AppServices.storeCopy.refresh()
-            WatchLink.shared.send(snapshot: lists, inbox: today.inbox, host: upload.companion?.baseURL.host())
+            sendToWatch()
         }
         await syncApple()
         await syncNotifications()

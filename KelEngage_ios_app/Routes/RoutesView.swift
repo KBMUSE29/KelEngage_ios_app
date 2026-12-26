@@ -24,14 +24,12 @@ struct RoutesView: View {
                     }
                 } else {
                     List(store.routes) { route in
-                        NavigationLink(value: route.id) { RouteRow(route: route) }
+                        // Not a value link: Body opens this page by an item destination, where a value link did nothing.
+                        NavigationLink { RouteDetailView(id: route.id) } label: { RouteRow(route: route) }
                     }
                 }
             }
             .navigationTitle("Routes")
-            .navigationDestination(for: SavedRoute.ID.self) { id in
-                RouteDetailView(id: id)
-            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New Route", systemImage: "plus") { planning = true }

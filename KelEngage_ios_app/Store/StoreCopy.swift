@@ -30,7 +30,9 @@ final class StoreCopy {
     private(set) var problem: String?
     /// Goes up with every change to `docs`, so a screen works its lists out again only when something changed.
     /// Never the same in two copies: the rules cache the state by it.
-    private(set) var revision = StoreCopy.nextRevision()
+    private(set) var revision = StoreCopy.nextRevision() { didSet { onChange?() } }
+    /// Called after every change to the lists, so the watch gets them (`AppSync`).
+    @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private static var lastRevision = 0
     private static func nextRevision() -> Int { lastRevision += 1; return lastRevision }
 

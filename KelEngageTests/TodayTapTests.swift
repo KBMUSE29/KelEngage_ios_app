@@ -7,7 +7,7 @@ import UIKit
 /// nothing and said nothing.
 @MainActor
 struct TodayTapTests {
-    private static func find(_ label: String, in root: NSObject, depth: Int = 0) -> NSObject? {
+    static func find(_ label: String, in root: NSObject, depth: Int = 0) -> NSObject? {
         guard depth < 60 else { return nil }
         if root.isAccessibilityElement, root.accessibilityLabel?.contains(label) == true { return root }
         var children = (root.accessibilityElements ?? []).compactMap { $0 as? NSObject }
@@ -47,5 +47,56 @@ struct TodayTapTests {
         }
         #expect(store.isCheckedOff("t1"))
         #expect(store.isPlanDone("p1"))
+    }
+}
+
+/// Taps a saved route and a run where Body opens those lists: pushed by an item destination, as `BodyPage` does. From build
+/// 10 to 14 a route's row was a value link, which did nothing there, so no route could be opened to run (Kel, 2026-12-26).
+@MainActor
+struct BodyListTapTests {
+    private struct Host<Pushed: View>: View {
+        let pushed: Pushed
+        @State private var place: Int?
+        var body: some View {
+            NavigationStack {
+                List { Text("Body made up") }
+                    .navigationDestination(item: $place) { _ in pushed }
+                    .task { place = 1 }
+            }
+        }
+    }
+
+    private func tap(_ row: String, in view: some View, opens detail: String) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func wait(_ label: String) async throws -> NSObject? {
+            for _ in 0..<50 {
+                try await Task.sleep(for: .milliseconds(100))
+                if let hit = TodayTapTests.find(label, in: window) { return hit }
+            }
+            return nil
+        }
+        let hit = try #require(try await wait(row), "\(row) isn't in the list")
+        try await Task.sleep(for: .milliseconds(600))   // the push has finished
+        _ = hit.accessibilityActivate()
+        #expect(try await wait(detail) != nil, "tapping \(row) didn't open it")
+    }
+
+    @Test func tappingASavedRouteOpensItToRun() async throws {
+        let store = RouteStore(fileName: "routes-tap-test.json")
+        let route = SavedRoute(name: "Loop made up", mode: .freehand, points: [GeoPoint(lat: 39.7, lon: -105), GeoPoint(lat: 39.71, lon: -105)])
+        store.save(route)
+        defer { store.delete(route.id); store.markSynced(deleted: route.id) }
+        try await tap("Loop made up", in: Host(pushed: RoutesView(embedded: true)).environment(store), opens: "Start Run")
+    }
+
+    @Test func tappingARunOpensIt() async throws {
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        let run = Run(id: UUID(), start: start, end: start + 1800, duration: 1800, distance: 5000, avgHeartRate: 140, maxHeartRate: 160)
+        let view = Host(pushed: RunsView(embedded: true)).environment(HealthStore(runs: [run])).environment(UploadStore())
+        try await tap("3.11 mi", in: view, opens: "Avg Heart Rate")
     }
 }
