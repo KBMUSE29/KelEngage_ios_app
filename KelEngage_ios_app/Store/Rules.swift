@@ -213,6 +213,8 @@ struct TaskDetail: Decodable, Equatable {
     let status: String
     let project: String?
     let notes: [Part]
+    /// Each address in the notes once; the steps leave out any address shown before them.
+    let note_links: [Part]
     let link: Part?
     let checklist: [CheckItem]
 }

@@ -7,18 +7,22 @@ import SwiftUI
 struct WaitingSave: Codable, Identifiable, Equatable {
     /// What Kel tapped, to ask the rules again when it's sent.
     struct Replay: Codable, Equatable {
-        enum Kind: String, Codable { case checkOff, planDone, planWatch }
+        enum Kind: String, Codable { case checkOff, planDone, planWatch, checkStep }
         let kind: Kind
         let id: String
         /// The day and moment of the tap, and the log entry's id.
         let today: String
         let now: Date
         let logID: String
+        /// A checklist step, and whether Kel checked or unchecked it.
+        var item: String?
+        var done: Bool?
 
         var request: StoreCopy.Save {
             switch kind {
             case .checkOff: .checkOff(id)
             case .planDone: .planDone(id)
+            case .checkStep: .checkStep(task: id, item: item ?? "", done: done ?? true)
             case .planWatch: .planWatch(id, entry: UUID().uuidString.lowercased())
             }
         }
@@ -37,7 +41,8 @@ struct WaitingSave: Codable, Identifiable, Equatable {
     var label: String?
     var replay: Replay?
 
-    var isCheckOff: Bool { replay?.kind == .checkOff }
+    /// A to-do or a checklist step: it changes a to-do that's already there.
+    var isCheckOff: Bool { replay?.kind == .checkOff || replay?.kind == .checkStep }
     var isForBody: Bool { !entries.isEmpty }
 
     static func path(_ op: JSONValue) -> String? { if case .string(let p)? = op.object?["path"] { p } else { nil } }
@@ -49,7 +54,8 @@ struct WaitingSave: Codable, Identifiable, Equatable {
             return StoreDoc(path: path, version: 0, data: op.object?["data"])
         }
     }
-    /// The store has it: all the new documents are there (a check-off always adds a log entry).
+    /// The store has it: all the new documents are there (a check-off always adds a log entry; a checklist step makes none,
+    /// so it's asked again: the store answers a repeat, and the rules find it already done).
     func isIn(_ stored: [String: StoreDoc]) -> Bool { !docs.isEmpty && docs.allSatisfy { stored[$0.path] != nil } }
 
     /// `stored` as it will be once this is saved, which is how the screens already show it.
@@ -83,7 +89,7 @@ extension StoreCopy.Save {
     /// always need a connection, so they never go over a newer version (never-happen #2).
     var canWait: Bool {
         switch self {
-        case .typedMeal, .estimatedMeal, .exercise, .weight, .recentMeal, .scannedFood, .planDone, .addTodo, .checkOff: true
+        case .typedMeal, .estimatedMeal, .exercise, .weight, .recentMeal, .scannedFood, .planDone, .addTodo, .checkOff, .checkStep: true
         case .change(let change): change.canWait
         default: false
         }
@@ -97,6 +103,11 @@ extension StoreCopy.Save {
         case .checkOff(let id):
             guard case .string(let title)? = docs["tasks/" + id]?.data?.object?["title"] else { return "Done" }
             return "Done: \(title)"
+        case .checkStep(let task, let item, let done):
+            var words = "step"
+            if case .array(let list)? = docs["tasks/" + task]?.data?.object?["checklist"],
+               case .string(let text)? = list.compactMap(\.object).first(where: { $0["id"] == .string(item) })?["text"] { words = text }
+            return "\(done ? "Checked" : "Unchecked"): \(words)"
         case .change(let change): return change.label
         default: return nil
         }

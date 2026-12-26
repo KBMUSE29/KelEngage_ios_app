@@ -188,6 +188,8 @@ final class StoreCopy {
         case scannedFood(ScannedFood)
         case editMeal(String, MealEdit)
         case deleteEntry(String), restoreEntry(String)
+        /// A checklist step set to done or not (not flipped, so a repeat changes nothing).
+        case checkStep(task: String, item: String, done: Bool)
         /// Soul: Working on (add, or set to done / dropped / active) and today's practice.
         case soulFocusAdd(String), soulFocusSet(String, status: String), practice(Bool)
         /// Training plan, recipe and Card Palace changes (PlanSaves.swift, derive-plan.js).
@@ -242,6 +244,7 @@ final class StoreCopy {
         var kind: String {
             switch self {
             case .checkOff: "check_off"
+            case .checkStep: "check_step"
             case .received: "received"
             case .nudged: "nudged"
             case .snooze: "snooze"
@@ -270,6 +273,7 @@ final class StoreCopy {
             case .checkOff(let id), .received(let id), .nudged(let id), .snooze(let id, _), .mindScore(let id, _, _),
                  .planDone(let id), .editMeal(let id, _), .deleteEntry(let id), .restoreEntry(let id), .soulFocusSet(let id, _),
                  .editWeight(let id, _, _, _), .editExercise(let id, _): id
+            case .checkStep(let task, _, _): task
             case .change(let change): change.id
             case .addTodo, .weight, .recentMeal, .scannedFood, .soulFocusAdd, .practice, .typedMeal, .estimatedMeal, .exercise: ""
             }
@@ -293,6 +297,7 @@ final class StoreCopy {
             case .recentMeal(let key, let date): return .object(["key": .string(key), "date": .string(date)])
             case .scannedFood(let food): return json(food)
             case .editMeal(_, let edit): return json(edit)
+            case .checkStep(_, let item, let done): return .object(["item": .string(item), "done": .bool(done)])
             case .soulFocusAdd(let text): return .object(["text": .string(text)])
             case .soulFocusSet(_, let status): return .object(["status": .string(status)])
             case .practice(let on): return .object(["on": .bool(on)])
@@ -415,6 +420,8 @@ final class StoreCopy {
         var replay: WaitingSave.Replay?
         switch request {
         case .checkOff(let id): replay = .init(kind: .checkOff, id: id, today: today, now: now, logID: logID)
+        case .checkStep(let task, let step, let done):
+            replay = .init(kind: .checkStep, id: task, today: today, now: now, logID: logID, item: step, done: done)
         case .planDone(let id): replay = .init(kind: .planDone, id: id, today: today, now: now, logID: logID)
         case .change(let change) where change.kind == "plan_watch":
             replay = .init(kind: .planWatch, id: change.id, today: today, now: now, logID: logID)
@@ -422,7 +429,7 @@ final class StoreCopy {
         }
         // Only a check-off may change documents that exist (its ops are made again on the latest copy before it's sent);
         // anything else that waits must be new, so nothing newer can be written over.
-        guard replay?.kind == .checkOff || plan.ops.allSatisfy({ op in
+        guard replay?.kind == .checkOff || replay?.kind == .checkStep || plan.ops.allSatisfy({ op in
             guard let path = WaitingSave.path(op) else { return false }
             return op.object?["op"] == .string("set") && docs[path] == nil
         }) else { throw SaveError.rules("That can't be saved as a new entry.") }

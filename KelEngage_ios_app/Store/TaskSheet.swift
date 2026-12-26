@@ -21,6 +21,7 @@ struct TaskSheet: View {
                                            description: Text("It was deleted or moved since you opened it."))
                 }
             }
+            .storeSaving()   // its own, so a note or a problem shows over this sheet, not behind it
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -38,33 +39,25 @@ struct TaskSheet: View {
                     }
                 }
                 if let link = task.link, let url = Self.url(link) {
-                    Link(destination: url) { Label("Open \(link.text)", systemImage: "safari") }
+                    Link(destination: url) { Label("Open \(link.text)", systemImage: "safari").lineLimit(1).truncationMode(.middle) }
                 }
                 Button("Ask Claude", systemImage: "sparkles") { asking = .task(task.id, task.title) }
             }
             if !task.notes.isEmpty {
                 Section("Notes") {
                     LinkedText(parts: task.notes).textSelection(.enabled)
-                    ForEach(Array(task.notes.filter { $0.url != nil }.enumerated()), id: \.offset) { _, part in
-                        if let url = Self.url(part) { Link(destination: url) { Label("Open \(part.text)", systemImage: "link") } }
+                    ForEach(Array(task.note_links.enumerated()), id: \.offset) { _, part in
+                        if let url = Self.url(part) { Link(destination: url) { Label("Open \(part.text)", systemImage: "link").lineLimit(1).truncationMode(.middle) } }
                     }
                 }
             }
             if !task.checklist.isEmpty {
                 Section("Checklist") {
                     ForEach(task.checklist) { item in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(item.done ? Color.green : Color.secondary)
-                                .accessibilityLabel(item.done ? "Done" : "Not done")
-                            Text(item.words)
-                                .strikethrough(item.done)
-                                .foregroundStyle(item.done ? .secondary : .primary)
-                            Spacer(minLength: 4)
-                        }
+                        CheckStepRow(task: task.id, item: item)
                         ForEach(Array(item.links.enumerated()), id: \.offset) { _, part in
                             if let url = Self.url(part) {
-                                Link(destination: url) { Label("Open \(part.text)", systemImage: "link") }
+                                Link(destination: url) { Label("Open \(part.text)", systemImage: "link").lineLimit(1).truncationMode(.middle) }
                                     .font(.subheadline)
                                     .frame(minHeight: 44)
                                     .padding(.leading, 30)
@@ -80,6 +73,40 @@ struct TaskSheet: View {
     static func url(_ part: TaskDetail.Part) -> URL? {
         guard let s = part.url, let url = URL(string: s), url.scheme?.lowercased() == "https", url.host() != nil else { return nil }
         return url
+    }
+}
+
+/// One checklist step; a tap anywhere on it checks or unchecks it. Not a button while the lists are read only.
+private struct CheckStepRow: View {
+    @Environment(\.storeSave) private var save
+    let task: String
+    let item: TaskDetail.CheckItem
+
+    var body: some View {
+        if let save {
+            Button { save.run(.checkStep(task: task, item: item.id, done: !item.done)) } label: { row }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.words)
+                .accessibilityValue(item.done ? "Done" : "Not done")
+                .accessibilityHint(item.done ? "Unchecks this step" : "Checks off this step")
+        } else {
+            row.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: item.done ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(item.done ? Color.green : Color.secondary)
+                .accessibilityLabel(item.done ? "Done" : "Not done")
+            Text(item.words)
+                .strikethrough(item.done)
+                .foregroundStyle(item.done ? .secondary : .primary)
+            Spacer(minLength: 4)
+        }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
     }
 }
 

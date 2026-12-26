@@ -254,19 +254,32 @@ var KEPhone = {
   },
 
   /* One to-do or step's sheet (H-20261224-4): its notes, checklist and link cut into words and https links by the web's
-   * own NA.linkParts, so the phone never decides what is a link. null when the task is gone. */
+   * own NA.linkParts, so the phone never decides what is a link. An address is offered once, where it's first mentioned:
+   * notes, then steps; the to-do's own link only when neither has it (Kel, 2026-12-26). null when the task is gone. */
   task: function (S, today, id) {
     var NA = this.NA || globalThis.NA;
     var t = NA.byId(S.tasks, id); if (!t) return null;
     var p = t.project_id ? NA.byId(S.projects, t.project_id) : null;
     function parts(x) { return NA.linkParts(x).map(function (q) { return { text: q.text, url: q.url || null }; }); }
     var link = typeof t.link === 'string' && /^https:\/\//.test(t.link) ? parts(t.link).filter(function (q) { return q.url; })[0] || null : null;
+    var seen = {};
+    function fresh(list) { return list.filter(function (q) { if (!q.url || seen[q.url] === 1) return false; seen[q.url] = 1; return true; }); }
+    var notes = parts(t.notes || ''), noteLinks = fresh(notes);
+    var steps = NA.checklistOf(t).map(function (c) {
+      return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, links: fresh(parts(c.text)) };
+    });
+    link = link && fresh([link])[0] || null;
+    // Two pages of one site: their buttons say which page, not just the site twice.
+    var all = noteLinks.concat(link ? [link] : [], steps.reduce(function (o, c) { return o.concat(c.links); }, [])), count = {};
+    all.forEach(function (q) { count[q.text] = (count[q.text] || 0) + 1; });
+    function named(q) {
+      var page = q.url.replace(/^https:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '');
+      return count[q.text] > 1 && page.toLowerCase().indexOf(q.text.toLowerCase()) === 0 ? { text: page, url: q.url } : q;
+    }
+    steps.forEach(function (c) { c.links = c.links.map(named); });
     return {
       id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null,
-      notes: parts(t.notes || ''), link: link,
-      checklist: NA.checklistOf(t).map(function (c) {
-        return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, links: parts(c.text).filter(function (q) { return q.url; }) };
-      })
+      notes: notes, note_links: noteLinks.map(named), link: link && named(link), checklist: steps
     };
   },
 
@@ -303,6 +316,11 @@ var KEPhone = {
       else if (r.allWaiting) note = 'Waiting on someone';
       else if (r.planEmpty) note = 'Plan is empty';
       else if (r.repeatsOn) note = 'Back ' + day(r.repeatsOn);
+    } else if (a.kind === 'check_step') {
+      // Set to what Kel tapped, never flipped, so sending it again on a newer checklist can't undo it.
+      var of = NA.byId(S.tasks || [], a.id), step = of && NA.isLive(of) ? NA.byId(NA.checklistOf(of), a.data.item) : null;
+      if (!step) return { ops: [], switched: switched, schema: NA.SCHEMA_VERSION, note: '', problem: 'That step isn’t in Kel Engage anymore.' };
+      if (!!step.done !== !!a.data.done) { ops = NA.toggleCheckItem(S, a.id, a.data.item, a.sent || a.now); note = a.data.done ? 'Checked' : 'Unchecked'; }
     } else if (a.kind === 'received') {
       ops = NA.byId(S.waiting || [], a.id) ? NA.markReceived(S, a.id, a.now) : [];
     } else if (a.kind === 'nudged') {

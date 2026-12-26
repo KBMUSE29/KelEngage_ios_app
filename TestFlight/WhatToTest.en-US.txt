@@ -1,3 +1,7 @@
+New in build 14:
+- Checklist steps: open a to-do's details and tap a step to check it off, or tap again to uncheck it. With no signal it waits here and goes by itself.
+- Each web link in a to-do is listed once, where it's first mentioned. Different pages of the same site now show which page they open.
+
 New in build 13:
 - Log Meal: Estimate with AI is first, Enter by Hand is under it, and Send is gone. No signal for an estimate? Keep for Later saves your words on this iPhone under Meals to Finish, on Today and Body. They don't count until you finish the meal, and a photo isn't kept.
 - Training (Body > Exercise > Plan): add, edit, move, copy, skip or remove a workout, mark one Watch Counted It, and change your goals and weekly schedule. Plan or Adjust This Week with AI drafts the week from your goals; look it over, then Save.

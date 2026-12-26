@@ -216,6 +216,26 @@ struct RulesTests {
         #expect(try Rules.shared.derive("task", state: state, revision: -110, today: "2026-12-24", arg: "gone", as: TaskDetail?.self) == nil)
     }
 
+    /// Kel, 2026-12-26: the same address is offered once, where it's first mentioned: notes, then steps. The to-do's own
+    /// link shows at the top only when neither has it.
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aRepeatedLinkIsListedOnce() throws {
+        func item(_ id: String, _ text: String) -> JSONValue { .object(["id": .string(id), "text": .string(text), "done": .bool(false)]) }
+        let docs = [doc("meta/settings", 1, ["schema_version": .number(2)]),
+                    doc("tasks/t1", 1, ["title": .string("Set up made up"), "status": .string("next"), "link": .string("https://a.example/start"),
+                                        "notes": .string("See https://n.example/x and again https://n.example/x"),
+                                        "checklist": .array([item("ck-1", "Start: https://a.example/start"), item("ck-2", "Drive: https://a.example/library"),
+                                                             item("ck-3", "Docs: https://a.example/library"), item("ck-4", "Read: https://n.example/x")])])]
+        let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }))
+        let task = try #require(try Rules.shared.derive("task", state: state, revision: -111, today: "2026-12-26", arg: "t1", as: TaskDetail?.self))
+        #expect(task.link == nil)
+        #expect(task.note_links.map(\.url) == ["https://n.example/x"])
+        #expect(task.checklist.map { $0.links.compactMap(\.url) } == [["https://a.example/start"], ["https://a.example/library"], [], []])
+        #expect(task.checklist.map(\.words) == ["Start", "Drive", "Docs", "Read"])
+        // Two pages of one site say which page, so they don't look like the same link.
+        #expect(task.checklist.flatMap(\.links).map(\.text) == ["a.example/start", "a.example/library"])
+        #expect(task.note_links.map(\.text) == ["n.example"])
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func waitingIsSoonestFollowUpFirst() throws {
         let lists = try Rules.shared.derive("waiting", state: Self.projectState(), revision: -104, today: "2026-12-23", as: WaitingLists.self)
         #expect(lists.soon.map(\.person) == ["Sam"])                       // received ones are gone
@@ -425,6 +445,69 @@ struct RulesTests {
         #expect(op["op"] == .string("update") && op["if_version"] == .number(7) && op["data"]?.object?["title"] == nil)
         #expect(commits.made.count == 1 && copy.waiting.isEmpty && Self.status(copy, "t2") == .string("done"))
         #expect(copy.docs["tasks/t2"]?.data?.object?["title"] == .string("Hang shelves higher"))
+    }
+
+    // MARK: Checklist steps
+
+    private static func steps(_ done: [Bool], title: String = "Set up made up") -> [String: JSONValue] {
+        ["title": .string(title), "status": .string("queued"), "order": .number(9),
+         "checklist": .array(done.enumerated().map { .object(["id": .string("ck-\($0.offset)"), "text": .string("Step \($0.offset)"), "done": .bool($0.element)]) })]
+    }
+    private static func ticks(_ list: JSONValue?) -> [Bool] {
+        guard case .array(let items)? = list else { return [] }
+        return items.map { $0.object?["done"] == .bool(true) }
+    }
+    private static func ticks(_ copy: StoreCopy) -> [Bool] {
+        guard case .array(let tasks)? = copy.state()["tasks"] else { return [] }
+        return ticks(tasks.compactMap(\.object).first { $0["id"] == .string("tc") }?["checklist"])
+    }
+    private static func withSteps() async -> (StoreCopy, FakeStore, FakeCommits) {
+        let (copy, fake, commits) = await onAndOff()
+        fake.pages[20] = .success(StoreChanges(docs: [doc("tasks/tc", 3, steps([false, false, true]))], seq: 30, more: false))
+        await copy.refresh()
+        return (copy, fake, commits)
+    }
+
+    /// Kel, 2026-12-26: steps on the iPhone couldn't be checked off.
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aChecklistStepIsCheckedAndUnchecked() async throws {
+        let (copy, _, commits) = await Self.withSteps()
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-0", done: true), today: "2026-12-26")
+        let made = try #require(commits.made.first)
+        let op = try #require(Self.op(made.ops, "tasks/tc"))
+        #expect(op["op"] == .string("update") && op["if_version"] == .number(3) && op["data"]?.object?["status"] == nil)
+        #expect(Self.ticks(op["data"]?.object?["checklist"]) == [true, false, true])
+        #expect(copy.waiting.isEmpty && Self.ticks(copy) == [true, false, true])
+        #expect(try await copy.save(.checkStep(task: "tc", item: "ck-0", done: true), today: "2026-12-26") == nil)   // a second tap adds nothing
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-2", done: false), today: "2026-12-26")
+        #expect(commits.made.count == 2 && Self.ticks(copy) == [true, false, false])
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func stepsCheckedOfflineGoOnTheLatestChecklist() async throws {
+        let (copy, fake, commits) = await Self.withSteps()
+        fake.pages[30] = .failure(Self.offline)
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-0", done: true), today: "2026-12-26")
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-1", done: true), today: "2026-12-26")
+        #expect(Self.ticks(copy) == [true, true, true] && commits.made.isEmpty)
+        #expect(copy.waiting.map(\.title) == ["Checked: Step 0", "Checked: Step 1"])
+        // Meanwhile a step was added and one unticked elsewhere: both changes stay.
+        fake.pages[30] = .success(StoreChanges(docs: [doc("tasks/tc", 8, Self.steps([false, false, false, false], title: "Renamed"))], seq: 31, more: false))
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.isEmpty && Self.ticks(copy) == [true, true, false, false])
+        #expect(copy.docs["tasks/tc"]?.data?.object?["title"] == .string("Renamed"))
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func aStepChangedElsewhereAtTheSameMomentIsAskedAgain() async throws {
+        let (copy, fake, commits) = await Self.withSteps()
+        commits.answers = [CompanionAPI.StoreError.conflict, nil]
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-1", done: true), today: "2026-12-26")
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.isEmpty && Self.ticks(copy) == [false, true, true])
+        // A step removed elsewhere says so instead of being lost.
+        fake.pages[30] = .failure(Self.offline)
+        _ = try await copy.save(.checkStep(task: "tc", item: "ck-0", done: true), today: "2026-12-26")
+        fake.pages[30] = .success(StoreChanges(docs: [doc("tasks/tc", 9, Self.steps([]))], seq: 31, more: false))
+        await copy.refresh()
+        #expect(commits.made.count == 2 && copy.waiting.first?.refusal?.contains("anymore") == true)
     }
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func aCheckOffDoneElsewhereIsntSent() async throws {
