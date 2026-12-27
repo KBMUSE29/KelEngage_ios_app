@@ -9,6 +9,15 @@ private extension JSONValue {
     var flag: Bool? { if case .bool(let v) = self { v } else { nil } }
 }
 
+@MainActor struct SpanMissTests {
+    @Test func aMissMarksTheWrongDigits() {
+        func wrong(_ typed: String) -> [Bool] { SpanMiss(typed: typed, correct: "4719").digits.map(\.isWrong) }
+        #expect(wrong("4179") == [false, true, true, false])
+        #expect(wrong("47") == [false, false])
+        #expect(wrong("47195") == [false, false, false, false, true])
+    }
+}
+
 /// Training plan, recipe and Card Palace changes (derive-plan.js), and meal drafts, on made-up documents only.
 @MainActor
 @Suite(.enabled(if: Rules.shared.isAvailable))
@@ -300,6 +309,21 @@ struct PlanSavesTests {
         try w.save(.floorMap(map.id, rects, was: before, in: id))
         #expect(try w.palace().maps?.first?.rooms.first { $0.id == "a" }?.rect.x == 30)
         #expect(try w.plan(.floorMap(map.id, rects, was: before, in: id)).problem?.contains("changed") == true)
+
+        // Unsaved map changes stay when a room is added to the floor, and are refused if that room moved elsewhere.
+        let old = try #require(try w.palace().maps?.first)
+        var draft = PalaceMapDraft(old)
+        draft.undo.append(draft.rects)
+        draft.rects["a"]?.x = 50
+        try w.save(.roomAdd("d", name: "Den", floor: old.id, type: "Room", in: id))
+        let withDen = draft.following(try #require(try w.palace().maps?.first))
+        #expect(withDen.isChanged && withDen.rects["a"]?.x == 50 && withDen.rects["d"] != nil && withDen.undo.first?["d"] != nil)
+        #expect(try w.plan(.floorMap(old.id, withDen.rects, was: withDen.was, in: id)).problem == nil)
+        var elsewhere = PalaceMapDraft(try #require(try w.palace().maps?.first))
+        elsewhere.rects["a"]?.x = 70
+        try w.save(.floorMap(old.id, elsewhere.rects, was: elsewhere.was, in: id))
+        let late = withDen.following(try #require(try w.palace().maps?.first))
+        #expect(try w.plan(.floorMap(old.id, late.rects, was: late.was, in: id)).problem?.contains("changed") == true)
 
         let card = try #require(try w.palace().deck?.first)
         try w.save(.palaceWords("card", card.id, "A made-up hero", was: card.character, in: id))

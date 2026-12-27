@@ -80,9 +80,53 @@ private struct FeedbackItemView: View {
     @State private var isEditing = false
     @State private var askWithdraw = false
     @State private var shown: Shown?
+    @Environment(\.dismiss) private var dismiss
+    /// Set once the save that finishes this item is in: shown for a moment, then the page closes.
+    @State private var finished: String?
+    @State private var isFinishing = false
+    @State private var problem: String?
     struct Shown: Identifiable { let id: String; let image: UIImage }
 
     var body: some View {
+        Group {
+            if let finished {
+                ContentUnavailableView {
+                    Label { Text(finished) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                } description: {
+                    Text("It's under Done or Declined.")
+                }
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            } else {
+                page
+            }
+        }
+        .sensoryFeedback(.success, trigger: finished) { $1 != nil }
+        .alert("Couldn't Save", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+        .onChange(of: copy.revision) { model.update(copy: copy) }
+    }
+
+    /// Saves what ends this item, says so, and closes the page. If it can't be saved, the page stays as it was.
+    private func finish(_ request: StoreCopy.Save, _ says: String) {
+        guard !isFinishing else { return }
+        isFinishing = true
+        Task {
+            defer { isFinishing = false }
+            do {
+                _ = try await copy.save(request)
+            } catch StoreCopy.SaveError.offline {
+                problem = "Saving needs a connection. Nothing was changed."
+                return
+            } catch {
+                if case CompanionAPI.APIError.temporary = error { problem = "Saving needs a connection. Nothing was changed." } else { problem = error.localizedDescription }
+                return
+            }
+            withAnimation(.bouncy) { finished = says }
+            try? await Task.sleep(for: .seconds(1.3))
+            dismiss()
+        }
+    }
+
+    @ViewBuilder private var page: some View {
         if let item = model.lists?.all.first(where: { $0.id == id }) {
             List {
                 Section {
@@ -141,7 +185,7 @@ private struct FeedbackItemView: View {
             case "needs_ok":
                 Button("OK, Build It") { save.run(.feedbackApprove(id)) }
             case "shipped":
-                Button("Works", systemImage: "checkmark") { save.run(.feedbackResult(id, works: true)) }
+                Button("Works", systemImage: "checkmark") { finish(.feedbackResult(id, works: true), "Done. Thanks for Testing!") }
                 if saysBroken {
                     TextField(item.kind == "bug" ? "What is still wrong?" : "What should change?", text: $words, axis: .vertical).lineLimit(2...6)
                     Button("Send Back") { save.run(.feedbackResult(id, works: false, text: words)) }
@@ -150,18 +194,18 @@ private struct FeedbackItemView: View {
                 }
             case "suggested":
                 Button("Build This") { save.run(.feedbackPick(id)) }
-                Button("Not This One") { save.run(.feedbackSkip(id)) }
+                Button("Not This One") { finish(.feedbackSkip(id), "Skipped") }
             default: EmptyView()
             }
             if item.can_edit {
                 Button("Edit") { isEditing = true }
                 Button("Withdraw", role: .destructive) { askWithdraw = true }
                     .confirmationDialog("Withdraw this feedback?", isPresented: $askWithdraw, titleVisibility: .visible) {
-                        Button("Withdraw", role: .destructive) { save.run(.feedbackWithdraw(id)) }
+                        Button("Withdraw", role: .destructive) { finish(.feedbackWithdraw(id), "Withdrawn") }
                     } message: { Text("It won't be built. It stays under Done or Declined.") }
             }
         }
-        .disabled(save.isBusy)
+        .disabled(save.isBusy || isFinishing)
     }
 }
 

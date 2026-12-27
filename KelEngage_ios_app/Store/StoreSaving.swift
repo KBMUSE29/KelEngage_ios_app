@@ -107,17 +107,20 @@ extension View {
 /// Not shown while the lists are read only.
 struct CheckOffCircle: View {
     @Environment(\.storeSave) private var save
+    @Environment(\.checkedOff) private var checkedOff
+    @Environment(\.isCrossedOut) private var isCrossedOut
     let id: String
     let title: String
 
     var body: some View {
         if let save {
-            Button { save.run(.checkOff(id)) } label: {
-                Image(systemName: "circle").font(.title3).foregroundStyle(.secondary)
+            Button { checkedOff?(id); save.run(.checkOff(id)) } label: {
+                Image(systemName: isCrossedOut ? "checkmark.circle.fill" : "circle").font(.title3)
+                    .foregroundStyle(isCrossedOut ? Color.green : Color.secondary)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.borderless)
-            .disabled(save.isBusy)
+            .disabled(save.isBusy && !isCrossedOut)
             .accessibilityLabel("Check off \(title)")
             .padding(.leading, -11)
             .padding(.vertical, -6)
@@ -127,13 +130,14 @@ struct CheckOffCircle: View {
 
 private struct CheckOffSwipe: ViewModifier {
     @Environment(\.storeSave) private var save
+    @Environment(\.checkedOff) private var checkedOff
     let id: String
     let isDone: Bool
 
     func body(content: Content) -> some View {
         if let save, !isDone {
             content.swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button("Done", systemImage: "checkmark") { save.run(.checkOff(id)) }.tint(.green).disabled(save.isBusy)
+                Button("Done", systemImage: "checkmark") { checkedOff?(id); save.run(.checkOff(id)) }.tint(.green).disabled(save.isBusy)
             }
         } else {
             content

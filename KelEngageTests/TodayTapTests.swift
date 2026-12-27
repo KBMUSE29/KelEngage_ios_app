@@ -83,8 +83,9 @@ struct BodyListTapTests {
         try await Task.sleep(for: .milliseconds(600))   // the push has finished
         _ = hit.accessibilityActivate()
         // It has to stay open: a run's page used to show for a moment and then drop back to the list.
+        _ = try #require(try await wait(detail), "tapping \(row) didn't open it")
         try await Task.sleep(for: .seconds(2))
-        #expect(TodayTapTests.find(detail, in: window) != nil, "tapping \(row) didn't open it, or it closed again")
+        #expect(TodayTapTests.find(detail, in: window) != nil, "\(row) opened, then closed again")
     }
 
     @Test func tappingASavedRouteOpensItToRun() async throws {

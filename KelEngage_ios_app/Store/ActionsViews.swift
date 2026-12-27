@@ -55,7 +55,7 @@ struct SnapshotView: View {
                     }
                 }
                 if !lists.next_five.isEmpty {
-                    Section("Next Action") { ForEach(lists.next_five) { ActionRow(item: $0, showsProject: true) } }
+                    Section("Next Action") { LeavingForEach(items: lists.next_five) { ActionRow(item: $0, showsProject: true) } }
                 }
                 Section {
                     Picker("Show", selection: $view) { ForEach(SnapshotMode.allCases, id: \.self) { Text($0.rawValue) } }
@@ -74,7 +74,7 @@ struct SnapshotView: View {
     private func tasks(_ lists: ActionsLists) -> some View {
         Section {
             if lists.todos.top.isEmpty { Text("No to-dos.").foregroundStyle(.secondary) }
-            ForEach(lists.todos.top) { ActionRow(item: $0) }
+            LeavingForEach(items: lists.todos.top) { ActionRow(item: $0) }
             if lists.todos.total > 0 || !lists.later.isEmpty {
                 NavigationLink { TodosView() } label: { Text("All \(lists.todos.total)" + (lists.later.isEmpty ? "" : " · \(lists.later.count) later")) }
             }
@@ -84,7 +84,7 @@ struct SnapshotView: View {
         ForEach(lists.groups) { group in
             Section {
                 if group.items.isEmpty { Text("No next actions in \(group.name).").foregroundStyle(.secondary) }
-                ForEach(group.items) { ActionRow(item: $0, showsProject: true) }
+                LeavingForEach(items: group.items) { ActionRow(item: $0, showsProject: true) }
             } header: {
                 Text(group.name) + Text(group.total > group.items.count ? "  ·  all \(group.total)" : "")
             }
@@ -153,7 +153,7 @@ struct TodosView: View {
                 }
                 Section {
                     if list.isEmpty { Text(search.isEmpty ? "No to-dos." : "No to-dos match.").foregroundStyle(.secondary) }
-                    ForEach(list) { ActionRow(item: $0) }
+                    LeavingForEach(items: list) { ActionRow(item: $0) }
                 } header: {
                     TodosHeader(lists: lists)
                 }
@@ -197,7 +197,7 @@ struct StoreGate<T: Decodable, Content: View>: View {
     var body: some View {
         Group {
             if let lists = model.lists {
-                content(lists)
+                content(lists).exitStage()
             } else if copy.notAllowed {
                 ContentUnavailableView {
                     Label("Not Allowed Yet", systemImage: "lock")
@@ -251,12 +251,13 @@ struct TodosHeader: View {
 struct ActionRow: View {
     let item: ActionsLists.Item
     var showsProject = false
+    @Environment(\.isCrossedOut) private var isCrossedOut
 
     var body: some View {
         HStack(spacing: 6) {
             CheckOffCircle(id: item.id, title: item.title)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(item.title).strikethrough(isCrossedOut).foregroundStyle(isCrossedOut ? .secondary : .primary)
                 if showsProject, let project = item.project, !project.isEmpty {
                     Text(project).font(.caption).foregroundStyle(.secondary)
                 }
@@ -264,7 +265,7 @@ struct ActionRow: View {
             }
             .opensTask(item.id)
         }
-        .checkOffSwipe(item.id)
+        .checkOffSwipe(item.id, isDone: isCrossedOut)
     }
 }
 

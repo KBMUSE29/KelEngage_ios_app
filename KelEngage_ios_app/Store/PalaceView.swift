@@ -36,7 +36,7 @@ struct PalaceView: View {
 
     var body: some View {
         StoreGate(model: model) { p in
-            if p.has, let id = p.id { PalaceHome(p: p, id: id) } else { PalaceSetup() }
+            if p.has, let id = p.id { PalaceHome(p: p, id: id).id(id) } else { PalaceSetup() }
         }
         .navigationTitle("Card Palace")
         .navigationBarTitleDisplayMode(.inline)
@@ -90,11 +90,22 @@ private struct PalaceHome: View {
     @Environment(StoreCopy.self) private var copy
     let p: PalaceData
     let id: String
+    @Environment(\.dismiss) private var dismiss
     @State private var game: PalaceGame?
     @State private var problem: String?
+    /// The floor whose map and rooms show, each floor's unsaved map changes, and the room selected on the map.
+    @State private var floorID: String?
+    @State private var drafts: [String: PalaceMapDraft] = [:]
+    @State private var selected: String?
+    @State private var editing: PalaceData.Stop?
+    @State private var adding: PalaceData.Floor?
+    @State private var leaving = false
+
+    private var unsaved: Bool { drafts.values.contains(where: \.isChanged) }
 
     var body: some View {
-        let rooms = p.route ?? [], level = p.level ?? 1
+        let rooms = p.route ?? [], level = p.level ?? 1, floors = p.floors ?? []
+        let floor = floors.first { $0.id == floorID } ?? floors.first
         List {
             if rooms.isEmpty {
                 Section { Text("Add the rooms in the order you walk through them. Each one holds five cards.").foregroundStyle(.secondary) }
@@ -127,13 +138,11 @@ private struct PalaceHome: View {
                     Text(stats)
                 }
             }
-            Section("Build") {
-                NavigationLink { PalacePage { PalaceRouteView(p: $0, id: $1) } } label: { LabeledContent("Rooms and Route", value: "\(rooms.count)") }
-                if !rooms.isEmpty {
-                    ForEach((p.maps ?? []).filter { !$0.rooms.isEmpty }) { map in
-                        NavigationLink("Map of \(map.name)") { PalaceMapEditor(map: map, palace: id).storeSaving() }
-                    }
-                }
+            if let floor {
+                mapSection(floor, floors)
+                roomsSection(floor)
+            }
+            Section("More") {
                 NavigationLink { PalacePage { PalaceFloorsView(p: $0, id: $1) } } label: { LabeledContent("Floors", value: "\((p.floors ?? []).count)") }
                 NavigationLink("Card Characters") { PalacePage { PalaceCardsView(p: $0, id: $1) } }
                 NavigationLink { PalacePage { p, _ in PalacesView(palaces: p.palaces ?? []) } } label: { LabeledContent("Palaces", value: p.name ?? "My palace") }
@@ -141,6 +150,69 @@ private struct PalaceHome: View {
             StoreFooter(saves: false)
         }
         .fullScreenCover(item: $game) { PalaceGameView(game: $0) }
+        .sheet(item: $editing) { RoomSheet(stop: $0, p: p, id: id) }
+        .sheet(item: $adding) { AddRoomSheet(floor: $0, types: p.types ?? ["Room"], palace: id) }
+        .navigationBarBackButtonHidden(unsaved)
+        .toolbar { if unsaved { ToolbarItem(placement: .cancellationAction) { Button("Back", systemImage: "chevron.backward") { leaving = true } } } }
+        .confirmationDialog("Discard your map changes?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+        } message: {
+            Text("To keep them, tap Save Floor on each floor you changed.")
+        }
+    }
+
+    /// One map, with a tab per floor, as on the web.
+    private func mapSection(_ floor: PalaceData.Floor, _ floors: [PalaceData.Floor]) -> some View {
+        Section("Map") {
+            if floors.count > 1 {
+                Picker("Floor", selection: Binding(get: { floor.id }, set: { floorID = $0; selected = nil })) {
+                    ForEach(floors) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+            }
+            if let map = p.maps?.first(where: { $0.id == floor.id }), !map.rooms.isEmpty {
+                PalaceMapCard(map: map, palace: id, draft: $drafts[floor.id], selected: $selected).id(floor.id)
+            } else {
+                Text("No rooms on \(floor.name) yet. Add one below.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// The shown floor's rooms in route order: add, edit, find on the map, and drag to reorder.
+    private func roomsSection(_ floor: PalaceData.Floor) -> some View {
+        let rooms = floor.rooms
+        return Section {
+            ForEach(rooms) { room in
+                HStack {
+                    Button { editing = p.route?.first { $0.id == room.id } } label: {
+                        LabeledContent {
+                            Text("\(room.first)–\(room.last)").monospacedDigit()
+                        } label: {
+                            Text(room.name).foregroundStyle(.primary)
+                            if room.type != "Room" { Text(room.type) }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(save == nil)
+                    Button("Show \(room.name) on the Map", systemImage: selected == room.id ? "mappin.circle.fill" : "mappin.circle") {
+                        selected = selected == room.id ? nil : room.id
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .onMove { from, to in
+                guard let i = from.first, let target = rooms[safe: to > i ? to - 1 : to], target.id != rooms[i].id else { return }
+                save?.run(.roomMove(rooms[i].id, to: target.id, in: id))
+            }
+            .moveDisabled(save == nil || save?.isBusy == true)
+            if save != nil { Button("Add Room", systemImage: "plus") { adding = floor } }
+        } header: {
+            Text("Route · \(floor.name)")
+        } footer: {
+            Text("Walk the rooms in this order. In each room, look \((p.spots ?? []).joined(separator: ", ")). Tap a room to edit it, or hold and drag it to move it.")
+        }
     }
 
     private var stats: String {
@@ -154,46 +226,6 @@ private struct PalaceHome: View {
     private func play() {
         game = PalaceGame.start(copy: copy)
         problem = game == nil ? "The game couldn't start. Try again." : nil
-    }
-}
-
-/// Every room in route order, by floor: add, edit, and drag to reorder.
-struct PalaceRouteView: View {
-    @Environment(\.storeSave) private var save
-    let p: PalaceData
-    let id: String
-    @State private var editing: PalaceData.Stop?
-    @State private var adding: PalaceData.Floor?
-
-    var body: some View {
-        List {
-            Section {} footer: { Text("Walk the rooms in this order. In each room, look \((p.spots ?? []).joined(separator: ", ")). Hold and drag a room to move it.") }
-            ForEach(p.floors ?? []) { floor in
-                let rooms = floor.rooms
-                Section(floor.name) {
-                    ForEach(rooms) { room in
-                        Button { editing = p.route?.first { $0.id == room.id } } label: {
-                            LabeledContent {
-                                Text("\(room.first)–\(room.last)").monospacedDigit()
-                            } label: {
-                                Text(room.name).foregroundStyle(.primary)
-                                if room.type != "Room" { Text(room.type) }
-                            }
-                        }
-                        .disabled(save == nil)
-                    }
-                    .onMove { from, to in
-                        guard let i = from.first, let target = rooms[safe: to > i ? to - 1 : to], target.id != rooms[i].id else { return }
-                        save?.run(.roomMove(rooms[i].id, to: target.id, in: id))
-                    }
-                    .moveDisabled(save == nil || save?.isBusy == true)
-                    if save != nil { Button("Add Room", systemImage: "plus") { adding = floor } }
-                }
-            }
-        }
-        .navigationTitle("Rooms and Route")
-        .sheet(item: $editing) { RoomSheet(stop: $0, p: p, id: id) }
-        .sheet(item: $adding) { AddRoomSheet(floor: $0, types: p.types ?? ["Room"], palace: id) }
     }
 }
 

@@ -123,6 +123,7 @@ private struct TodayPage: View {
             FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)
         }
         .listSectionSpacing(.compact)
+        .exitStage()
         .refreshable {
             async let a: Void = store.refresh()
             async let b: Void = copy.refresh()
@@ -155,11 +156,11 @@ private struct TodayPage: View {
             if let focus = lists?.focus, !focus.isEmpty {
                 Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
             }
-            ForEach(shownTodos) { todo in todoRow(todo) }
+            LeavingForEach(items: shownTodos) { todo in todoRow(todo) }
             // A to-do picked for Next Action may already be shown above.
             if let next = lists?.next_five.filter({ item in !shownTodos.contains { $0.id == item.id } }).prefix(3), !next.isEmpty {
-                ForEach(Array(next)) { item in
-                    CheckRow(title: item.title, detail: item.project, isDone: store.isCheckedOff(item.id)) {
+                LeavingForEach(items: Array(next)) { item in
+                    CheckRow(title: item.title, detail: item.project, isDone: store.isCheckedOff(item.id), leavesAs: item.id) {
                         guard !store.isCheckedOff(item.id) else { return }
                         record(.checkOff(taskID: item.id, title: item.title))
                     }
@@ -182,7 +183,7 @@ private struct TodayPage: View {
 
     private func todoRow(_ todo: Snapshot.TodoItem) -> some View {
         let done = store.isCheckedOff(todo.id)
-        return CheckRow(title: todo.title, detail: Self.detail(todo), isDone: done) {
+        return CheckRow(title: todo.title, detail: Self.detail(todo), isDone: done, leavesAs: todo.id) {
             if let cid = store.checkOffCID(todo.id) {
                 Task { await store.cancel(cid) }
             } else if !done {
@@ -366,10 +367,18 @@ struct CheckRow: View {
     let title: String
     let detail: String?
     let isDone: Bool
+    /// The to-do this row is, if it leaves the list when it's checked off.
+    var leavesAs: String? = nil
     let action: () -> Void
+    @Environment(\.checkedOff) private var checkedOff
+    @Environment(\.isCrossedOut) private var isCrossedOut
 
     var body: some View {
-        Button(action: action) {
+        let isDone = isDone || isCrossedOut
+        Button {
+            if let leavesAs, !isDone { checkedOff?(leavesAs) }
+            action()
+        } label: {
             HStack(alignment: .firstTextBaseline) {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(isDone ? Color.green : Color.secondary)

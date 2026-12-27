@@ -146,6 +146,7 @@ struct MindGameView: View {
                     Section {
                         Text(g.how)
                         Button(g.today == nil ? "Play" : "Practice", systemImage: "play.fill") { playing = true }
+                            .labelStyle(.titleAndIcon)
                             .buttonStyle(.borderedProminent)
                     } footer: {
                         Text(g.today == nil ? "The first finished play of the day is the one kept." : "Today's score is kept: \(Num.whole(g.today!)) \(g.unit). Another play is practice.")
@@ -183,6 +184,47 @@ struct MindGameView: View {
     }
 }
 
+/// A missed Number Span round: what was typed against what was shown, digit by digit.
+struct SpanMiss: Equatable {
+    struct Digit: Equatable { let text: String, isWrong: Bool }
+    let typed: String
+    let correct: String
+
+    var digits: [Digit] {
+        let right = Array(correct)
+        return typed.enumerated().map { i, c in Digit(text: String(c), isWrong: i >= right.count || right[i] != c) }
+    }
+}
+
+private struct SpanMissView: View {
+    let miss: SpanMiss
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+            row("Yours", miss.typed) { Text(yours) }
+            row("Correct", miss.correct) { Text(miss.correct) }
+        }
+    }
+
+    /// Wrong digits are red and underlined, so color isn't the only sign.
+    private var yours: AttributedString {
+        miss.digits.reduce(into: AttributedString()) { all, d in
+            var c = AttributedString(d.text)
+            if d.isWrong { c.foregroundColor = .red; c.underlineStyle = .single }
+            all += c
+        }
+    }
+
+    private func row(_ title: String, _ number: String, @ViewBuilder text: () -> Text) -> some View {
+        GridRow {
+            Text(title).font(.callout).foregroundStyle(.secondary)
+            text().font(.title.monospaced()).lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(number.map(String.init).joined(separator: " "))")
+    }
+}
+
 /// One play. Puzzles come from the web app's seeded generators; a span game climbs one step after each success and ends
 /// after two misses at one length (NA.spanStep); the word list is scored by NA.scoreWords.
 private struct MindPlayView: View {
@@ -200,6 +242,8 @@ private struct MindPlayView: View {
     @State private var digits = ""
     @State private var lit: Int?
     @State private var typed = ""
+    /// The last Number Span round, when it was missed.
+    @State private var miss: SpanMiss?
     @State private var tapped: [Int] = []
     @State private var rounds: [String] = []
     @State private var words: [String] = []
@@ -259,8 +303,10 @@ private struct MindPlayView: View {
         case .result(let right):
             Label(right ? "Right" : "Not quite", systemImage: right ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.title2).foregroundStyle(right ? .green : .orange)
+            if let miss { SpanMissView(miss: miss) }
             Button("Next") { nextRound() }.buttonStyle(.borderedProminent)
         case .finished:
+            if let miss { SpanMissView(miss: miss) }
             finished(score: span?.best ?? 0)
         }
     }
@@ -299,7 +345,7 @@ private struct MindPlayView: View {
         guard let s = span else { return }
         if s.done { phase = .finished; Task { await save(score: s.best) }; return }
         let seed = ISO8601.localDay() + ":" + game.id + ":" + String(s.trial) + salt
-        typed = ""; tapped = []; slipped = false; oops = nil; oopsCell = nil
+        typed = ""; miss = nil; tapped = []; slipped = false; oops = nil; oopsCell = nil
         if game.id == "numbers" {
             digits = (try? decode(String.self, Rules.shared.call(lib: "NA", fn: "mindNumbers", argsJSON: json([seed, s.level])))) ?? ""
             sequence = digits.compactMap { Int(String($0)) }
@@ -338,6 +384,7 @@ private struct MindPlayView: View {
 
     private func answer(_ right: Bool) {
         guard let s = span else { return }
+        if game.id == "numbers", !right { miss = SpanMiss(typed: typed.filter(\.isNumber), correct: digits) }
         rounds.append("\(s.level) \(right ? "✓" : "✗")")
         span = (try? decode(Span.self, Rules.shared.call(lib: "NA", fn: "spanStep", argsJSON: json([s, right] as [Any])))) ?? s
         if span?.done == true { phase = .finished; Task { await save(score: span?.best ?? 0) } } else { phase = .result(right) }
