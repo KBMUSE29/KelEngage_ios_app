@@ -3,7 +3,8 @@ import CryptoKit
 import Observation
 import SwiftUI
 
-/// Kel's own Google sign-in, used only to save journal entries to Drive (KelEngage IPHONE_PLAN D-8, option C).
+/// Kel's own Google sign-in, used to save journal entries to Drive (KelEngage IPHONE_PLAN D-8, option C)
+/// and to read the Audible Lessons doc when a month's lessons are planned.
 /// Google's iOS flow: its own sign-in page, a one-time code with PKCE, and no client secret. The refresh token stays in
 /// this iPhone's keychain; neither the Companion nor Claude ever sees it.
 @Observable
@@ -169,7 +170,7 @@ struct GoogleSettingsView: View {
                     Button { signIn() } label: { if isBusy { ProgressView() } else { Text("Sign In with Google") } }
                         .disabled(isBusy || clientID.isEmpty)
                 } footer: {
-                    Text("Google will say Kel Engage can see and change all your Drive files, because the narrower permission can't add to days you started in Kel Engage on the web. Kel Engage only opens your journal's docs. The sign-in stays on this iPhone.")
+                    Text("Google will say Kel Engage can see and change all your Drive files, because the narrower permission can't add to days you started in Kel Engage on the web. Kel Engage only opens your journal's docs and your Audible Lessons doc, which it never changes. The sign-in stays on this iPhone.")
                 }
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }

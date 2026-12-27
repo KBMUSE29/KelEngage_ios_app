@@ -1,3 +1,8 @@
+New in build 17:
+- Soul: this week's full lesson, with today's practice to check off and a look-back question on Sundays. All Lessons shows every month.
+- Plan January's Lessons (Soul): Claude picks four lessons from your Audible Lessons doc. Look them over, then Save. It needs your Google sign-in, and work sections are left out.
+- Songs (Soul): Make a Song writes a title, style and lyrics to help you memorize something, or about a moment you describe. Copy them into Suno, then paste the song's link back to keep it here.
+
 New in build 16:
 - Runs (Body > Exercise): a run's Summary shows your average pace per mile. Pauses don't count.
 - Card Palace (Mind): one map with a tab for each floor, and that floor's rooms below it, as on the web. Changes stay when you switch floors; tap Save Floor to keep them. Tap the pin beside a room to find it on the map.

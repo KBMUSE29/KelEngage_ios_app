@@ -35,7 +35,7 @@ extension CompanionAPI {
             switch (status, (try? JSONDecoder().decode([String: String].self, from: Data(body.utf8)))?["error"] ?? "") {
             case (404, _), (503, "estimates not set up"): return .init(message: "This isn't set up on the Companion yet.")
             case (503, _): return .init(message: "Claude is busy. Try again in a minute.")
-            case (429, _): return .init(message: "That's today's 20 plans and recipes. Try again tomorrow.")
+            case (429, _): return .init(message: "That's today's 20 drafts from Claude. Try again tomorrow.")
             case (502, "key refused"): return .init(message: "The Companion's Claude key was refused. Kel needs to check it.")
             case (502, "out of credit"): return .init(message: "The Claude account is out of credit.")
             case (502, "unusable answer"), (502, "request refused"): return .init(message: "Claude's answer couldn't be used. Try again, or say it differently.")
@@ -65,7 +65,7 @@ extension CompanionAPI {
     }
 }
 
-private struct ThinkingOverlay: ViewModifier {
+struct ThinkingOverlay: ViewModifier {
     let words: String?
     func body(content: Content) -> some View {
         content.disabled(words != nil).overlay {

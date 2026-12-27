@@ -105,6 +105,22 @@ extension StoreCopy.Save {
     }
 }
 
+/// Where to get real help, in Engage web's words (NA.SOUL_SAFETY). A section of a list or form.
+struct SafetyCard: View {
+    let card: JournalWriter.Plan.Safety
+    var isSaved = false
+    var body: some View {
+        Section {
+            ForEach(card.lines, id: \.self) { Text($0) }
+            ForEach(card.links, id: \.href) { link in if let url = URL(string: link.href) { Link(link.label, destination: url).bold() } }
+        } header: {
+            Text(card.title)
+        } footer: {
+            if isSaved { Text("Your entry is saved in your journal.") }
+        }
+    }
+}
+
 /// Soul › Write in Your Journal.
 struct JournalWriteView: View {
     @Environment(StoreCopy.self) private var copy
@@ -121,7 +137,7 @@ struct JournalWriteView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let safety { safetyCard(safety) } else { editor }
+                if let safety { List { SafetyCard(card: safety, isSaved: isSaved) } } else { editor }
             }
             .navigationTitle(isSaved ? "Saved" : "Write").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -155,19 +171,6 @@ struct JournalWriteView: View {
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             Button("Need Real Help?") { isTyping = false; if let plan = try? plan() { safety = plan.safety } }
-        }
-    }
-
-    private func safetyCard(_ card: JournalWriter.Plan.Safety) -> some View {
-        List {
-            Section {
-                ForEach(card.lines, id: \.self) { Text($0) }
-                ForEach(card.links, id: \.href) { link in if let url = URL(string: link.href) { Link(link.label, destination: url).bold() } }
-            } header: {
-                Text(card.title)
-            } footer: {
-                if isSaved { Text("Your entry is saved in your journal.") }
-            }
         }
     }
 

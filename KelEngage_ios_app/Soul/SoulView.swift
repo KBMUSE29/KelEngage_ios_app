@@ -13,11 +13,15 @@ struct SoulView: View {
     @State private var state = SoulWidgetState.load()
     @State private var isRefreshing = false
     @State private var isWriting = false
+    @State private var lessonsModel = DerivedModel<SoulLessons>("soulLessons")
+    @State private var planning: SoulLessons.Plan?
 
     var body: some View {
         NavigationStack {
             List {
-                if let card = state.card {
+                if let soul, soul.allowed, let lessons = lessonsModel.lists {
+                    fromStore(soul, lessons)
+                } else if let card = state.card {
                     if card.today != ISO8601.localDay() {
                         Text("From \(card.today). Open Kel Engage in Claude to bring today's in.").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -57,9 +61,7 @@ struct SoulView: View {
                     }
                 }
                 Section {
-                    Button("Write in Your Journal", systemImage: "square.and.pencil") {
-                        if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) }
-                    }
+                    Button("Write in Your Journal", systemImage: "square.and.pencil", action: write)
                     Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(AskPrompt.soulTalk) }
                     Button("Ask My Journal", systemImage: "text.magnifyingglass") { openURL(AskPrompt.soulAsk) }
                 } footer: {
@@ -72,8 +74,50 @@ struct SoulView: View {
             .refreshable { await refresh() }
             .task { await refresh() }
             .sheet(isPresented: $isWriting) { JournalWriteView() }
-            .onChange(of: copy.revision, initial: true) { live.update(copy: copy) }
+            .sheet(item: $planning) { PlanLessonsSheet(plan: $0) }
+            .onChange(of: copy.revision, initial: true) { live.update(copy: copy); lessonsModel.update(copy: copy) }
         }
+    }
+
+    private func write() { if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) } }
+
+    /// The whole page from the shared store: always today's, with the lesson in full.
+    @ViewBuilder private func fromStore(_ soul: SoulData, _ lessons: SoulLessons) -> some View {
+        if let week = lessons.now {
+            Section("This Week's Lesson") {
+                LessonWeekRows(week: week, showsPractice: false)
+                if let practice = soul.practice {
+                    CheckRow(title: practice.text, detail: practice.done ? "Done today" : "Today's practice", isDone: practice.done) { save?.run(.practice(!practice.done)) }
+                        .disabled(save == nil)
+                }
+            }
+            if week.sunday == true, !week.lookback.isEmpty {
+                Section("Sunday Look-Back") {
+                    Text(week.lookback)
+                    Button("Write About It", systemImage: "square.and.pencil", action: write)
+                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(AskPrompt.soulTalk) }
+                }
+            }
+        }
+        if let plan = lessons.plan, save != nil {
+            Section { Button("Plan \(plan.name)'s Lessons", systemImage: "calendar.badge.plus") { planning = plan } } footer: {
+                Text("Four lessons from your Audible Lessons doc, one a week, each with a small daily practice.")
+            }
+        }
+        Section("This Week") {
+            LabeledContent("Practice", value: "\(lessons.practice_days) of 7 days")
+            LabeledContent("Journal", value: "\(lessons.journal_days) \(lessons.journal_days == 1 ? "day" : "days")")
+        }
+        if !lessons.picked.isEmpty {
+            Section("Picked for This Week") {
+                ForEach(lessons.picked, id: \.self) { LessonText(trigger: $0.trigger, move: $0.move, source: $0.source) }
+            }
+        }
+        Section {
+            if !lessons.months.isEmpty { NavigationLink("All Lessons") { LessonMonthsView(months: lessons.months) } }
+            NavigationLink("Songs") { SoulSongsView() }
+        }
+        workingOn(soul)
     }
 
     @ViewBuilder
