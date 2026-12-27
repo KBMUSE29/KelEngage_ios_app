@@ -4,6 +4,8 @@ New in build 16:
 - Number Span (Mind): after a miss you see your number and the correct one, with your wrong digits in red.
 - To-dos: check one off on Today, Snapshot or To-dos. It stays crossed out for a second, then leaves in one of five ways, never the same way twice in a row.
 - Feedback: tapping Works (or Withdraw, or Not This One) shows a check mark, then closes the item and moves it to Done or Declined.
+- Feedback about this app now stays between your iPhone and the Xcode builds and no longer goes through Engage web. What you already sent is still in the list.
+- Today: Briefing, Snapshot, Projects and Waiting are now at the top (your feedback).
 
 New in build 15:
 - Runs (Body > Exercise): tapping a run opens it and it stays open. In builds 10 to 14 it dropped straight back to the list.

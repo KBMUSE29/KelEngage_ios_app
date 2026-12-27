@@ -41,6 +41,33 @@ struct FeedbackTests {
         #expect(field(plan.ops[1], "feedback_id") == field(item, "id"))
     }
 
+    @Test func feedbackAboutThisAppStaysOutOfEngageWebsCollection() throws {
+        #expect(try plan(.feedbackAdd(Self.draft()), Self.docs()).ops.first.flatMap(WaitingSave.path)?.hasPrefix("ios_feedback/fb-") == true)
+        var web = Self.draft()
+        web.isAboutPhone = false
+        #expect(try plan(.feedbackAdd(web), Self.docs()).ops.first.flatMap(WaitingSave.path)?.hasPrefix("feedback/fb-") == true)
+    }
+
+    @Test func itemsFromBothCollectionsShowOnceAndAreSavedWhereTheyAre() throws {
+        func own(_ id: String, _ status: String, _ more: [String: JSONValue] = [:]) -> (String, StoreDoc) {
+            ("ios_feedback/\(id)", StoreDoc(path: "ios_feedback/\(id)", version: 5, data: Self.item(id, status, more.merging(["app": .string("ios")]) { $1 }).1.data))
+        }
+        let docs = Self.docs(own("p", "shipped"), own("q", "needs_answer", ["question": .string("Which?")]), own("n", "new"), own("both", "new"),
+                             Self.item("both", "shipped"), Self.item("old", "shipped", ["app": .string("ios")]))
+        let lists = try Rules.shared.derive("feedback", state: StoreCopy.state(from: docs), revision: -78, today: "2026-12-26",
+                                            arg: StoreCopy.isoTime(Self.now), as: FeedbackLists.self)
+        #expect(Set(lists.needs_you.map(\.id)) == ["p", "q", "old"] && lists.queued.map(\.id).sorted() == ["both", "n"])
+
+        func saved(_ save: StoreCopy.Save) throws -> JSONValue { try #require(try plan(save, docs).ops.first) }
+        let works = try saved(.feedbackResult("p", works: true))
+        #expect(WaitingSave.path(works) == "ios_feedback/p" && field(works, "status") == .string("verified"))
+        #expect(WaitingSave.path(try saved(.feedbackAnswer("q", "The top one"))) == "ios_feedback/q")
+        #expect(WaitingSave.path(try saved(.feedbackEdit("n", kind: .bug, text: "New words", was: "Made up n"))) == "ios_feedback/n")
+        #expect(WaitingSave.path(try saved(.feedbackWithdraw("n"))) == "ios_feedback/n")
+        // One sent before this stays where it is.
+        #expect(WaitingSave.path(try saved(.feedbackResult("old", works: true))) == "feedback/old")
+    }
+
     @Test func wordsOrAPictureAreNeeded() throws {
         #expect(field(try plan(.feedbackAdd(Self.draft(pictures: 1, text: " ")), Self.docs()).ops[0], "text") == .string("(see pictures)"))
         #expect(try plan(.feedbackAdd(Self.draft(pictures: 0, text: " ")), Self.docs()).problem != nil)

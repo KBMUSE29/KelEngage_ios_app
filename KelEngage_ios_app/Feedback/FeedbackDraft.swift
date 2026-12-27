@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-// Feedback from the phone, saved as Engage web saves it (derive-feedback.js). A picture of a screen can be drawn on and
+// Feedback from the phone, by Engage web's rules (derive-feedback.js). About this app, it stays in the store's
+// ios_feedback, which Engage web never reads; about Engage web, it goes to feedback. A picture of a screen can be drawn on and
 // goes with the item. Nothing is sent until Kel taps Send.
 
 /// One picture on a feedback item, already marked up. Small enough that four fit in one save to the store.
@@ -94,7 +95,7 @@ final class FeedbackCenter {
     }
 }
 
-/// Copies of the pictures sent from this iPhone: Engage web moves them out of the store into its own storage.
+/// Copies of the pictures sent from this iPhone: Engage web takes those on its own items out of the store.
 enum FeedbackPictures {
     private static var folder: URL { URL.applicationSupportDirectory.appending(path: "feedback-pictures", directoryHint: .isDirectory) }
     private static func file(_ id: String) -> URL { folder.appending(path: id.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".jpg") }
