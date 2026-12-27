@@ -1,4 +1,8 @@
 New in build 17:
+- Weekly Review: on Today on Sundays and Mondays, and in Snapshot any day. Last week's workouts, exercise, calories, weight and
+  finished to-dos next to the week before, then Plan the Week: a focus, projects, tasks in order and lessons to come back to.
+- Siri and the Action button: "Add a to-do in Engage", "Log my weight in Engage", "What's next in Engage", "Log a meal in
+  Engage", "Scan food in Engage". For the Action button: iPhone Settings, Action Button, Shortcut, then pick one of Engage's.
 - Soul: this week's full lesson, with today's practice to check off and a look-back question on Sundays. All Lessons shows every month.
 - Plan January's Lessons (Soul): Claude picks four lessons from your Audible Lessons doc. Look them over, then Save. It needs your Google sign-in, and work sections are left out.
 - Songs (Soul): Make a Song writes a title, style and lyrics to help you memorize something, or about a moment you describe. Copy them into Suno, then paste the song's link back to keep it here.

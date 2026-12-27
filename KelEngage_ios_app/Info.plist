@@ -21,6 +21,14 @@
 			</array>
 		</dict>
 	</array>
+	<!-- "Engage" also works when talking to Siri. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Engage</string>
+		</dict>
+	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.lucidape.kelengage.refresh</string>

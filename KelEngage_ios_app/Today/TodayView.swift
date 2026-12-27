@@ -28,11 +28,12 @@ private struct TodayPage: View {
     @State private var showsSettings = false
     @State private var shortcut: Shortcut?
 
-    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, feedback }
+    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, feedback, review }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
     @State private var actions = DerivedModel<ActionsLists>("actions")
     @State private var lists = DerivedModel<Snapshot>("snapshot")
+    @State private var review = DerivedModel<WeekReview>("weekReview")
     @State private var soulCard = SoulWidgetState.load().card
     @State private var events: [String: [WeekView.Item]] = [:]
     @AppStorage("bodySection") private var bodySection = BodySection.meals
@@ -60,6 +61,7 @@ private struct TodayPage: View {
                 case .projects: ProjectsView()
                 case .waiting: WaitingView()
                 case .feedback: FeedbackView().storeSaving()
+                case .review: WeeklyReviewView()
                 case .week:
                     #if os(iOS)
                     WeekView(todos: todos)
@@ -78,7 +80,23 @@ private struct TodayPage: View {
             }
         }
         .sheet(isPresented: $showsSettings) { SettingsView() }
+        #if os(iOS)
+        .onChange(of: AppRouter.shared.place, initial: true) { openPlace() }
+        #endif
     }
+
+    #if os(iOS)
+    private func openPlace() {
+        guard let place = AppRouter.shared.place else { return }
+        AppRouter.shared.place = nil
+        showsSettings = false
+        switch place {
+        case .meal: sheet = .meal
+        case .scan: sheet = .scan
+        case .review: sheet = nil; shortcut = .review
+        }
+    }
+    #endif
 
     private var list: some View {
         List {
@@ -113,6 +131,20 @@ private struct TodayPage: View {
                 }
                 .padding(.vertical, 4)
             }
+            if let review = review.lists, review.plan_day, !review.planned {
+                Section {
+                    Button { shortcut = .review } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Weekly Review").font(.headline)
+                                Text("\(review.count == 1 ? "1 thing" : "\(review.count) things") done. Look back, then plan the week.").font(.callout).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "calendar.badge.checkmark").foregroundStyle(.indigo) }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             nextUp
             comingUp
             trainingSection
@@ -136,6 +168,7 @@ private struct TodayPage: View {
             live.update(copy: copy)
             actions.update(copy: copy)
             lists.update(copy: copy)
+            review.update(copy: copy)
         }
     }
 
@@ -154,7 +187,11 @@ private struct TodayPage: View {
         let shownTodos = Array(due.prefix(5)) + Array(todos.filter { $0.due == nil }.prefix(max(0, 3 - due.count)))
         Section {
             if let focus = lists?.focus, !focus.isEmpty {
-                Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
+                Button { shortcut = .review } label: {
+                    Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens your Weekly Review")
             }
             LeavingForEach(items: shownTodos) { todo in todoRow(todo) }
             // A to-do picked for Next Action may already be shown above.

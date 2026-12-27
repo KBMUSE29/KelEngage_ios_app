@@ -1,0 +1,86 @@
+import Foundation
+import Testing
+@testable import KelEngage_ios_app
+
+/// The Weekly Review and the Siri shortcuts. Made-up lists only.
+@MainActor
+@Suite(.serialized, .enabled(if: Rules.shared.isAvailable)) struct WeekTests {
+    private static func s(_ v: String) -> JSONValue { .string(v) }
+    private static func doc(_ path: String, _ data: [String: JSONValue]) -> (String, StoreDoc) {
+        (path, StoreDoc(path: path, version: 1, data: .object(data.merging(["id": s(String(path.split(separator: "/")[1]))]) { a, _ in a })))
+    }
+    /// Sat 2026-12-26: the week that ended is Dec 14 to 20.
+    private static func docs(plan: JSONValue? = nil, focus: JSONValue? = nil) -> [String: StoreDoc] {
+        var meta: [String: JSONValue] = ["schema_version": .number(2), "store": .object(["switched": s("2026-12-23T00:00:00Z")])]
+        meta["week_plan"] = plan
+        meta["week_focus"] = focus
+        return Dictionary(uniqueKeysWithValues: [
+            ("meta/settings", StoreDoc(path: "meta/settings", version: 4, data: .object(meta))),
+            doc("groups/g1", ["name": s("Home"), "order": .number(1)]),
+            doc("projects/p1", ["name": s("Shed"), "group_id": s("g1"), "status": s("active"), "priority": .number(1)]),
+            doc("tasks/t1", ["title": s("Buy hinges"), "status": s("next"), "project_id": s("p1"), "order": .number(1)]),
+            doc("tasks/t2", ["title": s("Call the vet"), "status": s("next"), "project_id": .null, "due": s("2026-12-26")]),
+            doc("log/l1", ["kind": s("done"), "ts": s("2026-12-16T18:00:00Z"), "project_id": s("p1"), "text": s("Shed: Measure the door")]),
+            doc("log/l2", ["kind": s("done"), "ts": s("2026-12-24T18:00:00Z"), "project_id": .null, "text": s("This week, not last")]),
+            doc("entries/e1", ["type": s("exercise"), "date": s("2026-12-15"), "activity": s("Running"), "durationMin": .number(30), "caloriesBurned": .number(300), "distanceKm": .number(5)]),
+            doc("entries/e2", ["type": s("meal"), "date": s("2026-12-15"), "description": s("Soup"), "items": .array([]), "calories": .number(1800), "protein": .number(1), "carbs": .number(1), "fat": .number(1)]),
+            doc("entries/e3", ["type": s("meal"), "date": s("2026-12-16"), "description": s("Soup"), "items": .array([]), "calories": .number(2000), "protein": .number(1), "carbs": .number(1), "fat": .number(1)]),
+            doc("entries/w1", ["type": s("weight"), "date": s("2026-12-12"), "kg": .number(100)]),
+            doc("entries/w2", ["type": s("weight"), "date": s("2026-12-19"), "kg": .number(99)]),
+        ])
+    }
+    private func review(_ docs: [String: StoreDoc], _ revision: Int, today: String = "2026-12-26") throws -> WeekReview {
+        try Rules.shared.derive("weekReview", state: StoreCopy.state(from: docs), revision: revision, today: today, as: WeekReview.self)
+    }
+    private func plan(_ save: StoreCopy.Save, _ docs: [String: StoreDoc]) throws -> StoreCopy.SavePlan {
+        let copy = StoreCopy(file: nil, isOn: { true }, changes: { StoreChanges(docs: [], seq: $0, more: false) })
+        return try StoreCopy.plan(save, state: StoreCopy.state(from: docs), revision: copy.revision, today: "2026-12-26", now: Date(timeIntervalSince1970: 1_798_300_000))
+    }
+
+    @Test func lastWeekInNumbersAndThingsDone() throws {
+        let r = try review(Self.docs(), -951)
+        #expect(r.from == "2026-12-14" && r.to == "2026-12-20" && r.week == "2026-12-21" && !r.planned && !r.ends_today)
+        #expect(r.count == 1 && r.groups.first?.name == "Shed" && r.groups.first?.items == ["Measure the door"])
+        #expect(r.now.exercise_minutes == 30 && r.now.distance == 3.1 && r.now.logged_days == 2 && r.now.calories == 1900)
+        #expect(r.now.weight_change == -2.2 && r.weight_unit == "lb" && r.before.logged_days == 0 && r.before.weight_change == nil)
+        // On a Sunday the week that ends today is the one looked back on.
+        let sunday = try review(Self.docs(), -951, today: "2026-12-27")
+        #expect(sunday.to == "2026-12-27" && sunday.ends_today && sunday.week == "2026-12-28" && sunday.plan_day && sunday.groups.first?.name == "To-dos")
+    }
+
+    @Test func theWeekIsPlannedAsEngageWebDoes() throws {
+        let form = WeekForm(week: "2026-12-21", focus: " Finish the shed ", projects: ["p1"], tasks: ["t2", "t1"], lessons: [Lesson(section: "Home", trigger: "T", move: "M", source: "B")])
+        let ops = try plan(.week(form), Self.docs()).ops
+        #expect(ops.count == 1 && WaitingSave.path(ops[0]) == "meta/settings")
+        let data = try #require(ops[0].object?["data"]?.object)
+        #expect(data["week_plan"]?.object?["tasks"] == .array([Self.s("t2"), Self.s("t1")]) && data["next_five"]?.object?["ids"] == .array([Self.s("t2"), Self.s("t1")]))
+        #expect(data["week_focus"]?.object?["text"] == Self.s("Finish the shed"))
+    }
+
+    @Test func aNewerPlanOrFocusIsNeverWrittenOver() throws {
+        let newer = JSONValue.object(["week": Self.s("2026-12-21"), "projects": .array([]), "tasks": .array([]), "updated": Self.s("2026-12-26T09:00:00Z")])
+        let form = WeekForm(week: "2026-12-21", tasks: ["t1"])
+        #expect(try plan(.week(form), Self.docs(plan: newer)).problem != nil)
+        #expect(try plan(.week(form), Self.docs(focus: .object(["week": Self.s("2026-12-21"), "text": Self.s("From the web")]))).problem != nil)
+        #expect(try plan(.week(WeekForm(week: "2026-12-14")), Self.docs()).problem != nil)
+        var opened = form
+        opened.was = "2026-12-26T09:00:00Z"
+        #expect(try plan(.week(opened), Self.docs(plan: newer)).ops.count == 1)
+    }
+
+    @Test func stepsComeFromThePickedProjects() throws {
+        func choices(_ ids: String) throws -> WeekChoices {
+            try Rules.shared.derive("weekChoices", state: StoreCopy.state(from: Self.docs()), revision: -951, today: "2026-12-26", arg: ids, as: WeekChoices.self)
+        }
+        #expect(try choices("[]").tasks.flatMap { $0.items.map(\.id) } == ["t2"])
+        #expect(try Set(choices(#"["p1"]"#).tasks.flatMap { $0.items.map(\.id) }) == ["t1", "t2"])
+        #expect(try choices("[]").projects.first?.items.first?.detail == "Next: Buy hinges")
+    }
+
+    @Test func siriReadsWhatsNext() throws {
+        let next = try Rules.shared.derive("whatsNext", state: StoreCopy.state(from: Self.docs()), revision: -951, today: "2026-12-26", as: WhatsNextIntent.Next.self)
+        #expect(next.titles.first == "Call the vet")
+        #expect(WhatsNextIntent.words(.init(titles: [], more: 0)) == "Nothing is due. Enjoy the day.")
+        #expect(WhatsNextIntent.words(.init(titles: ["A", "B"], more: 2)).hasSuffix(", and 2 more."))
+    }
+}

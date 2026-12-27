@@ -45,6 +45,7 @@ struct SnapshotView: View {
                 if !lists.focus.isEmpty {
                     Section { Label(lists.focus, systemImage: "scope").font(.callout) } header: { Text("This week's focus") }
                 }
+                Section { NavigationLink { WeeklyReviewView() } label: { Label("Weekly Review", systemImage: "calendar.badge.checkmark") } }
                 if lists.waiting > 0 {
                     Section {
                         NavigationLink { WaitingView() } label: {
