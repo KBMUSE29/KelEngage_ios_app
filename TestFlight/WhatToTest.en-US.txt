@@ -1,4 +1,5 @@
 New in build 15:
+- Runs (Body > Exercise): tapping a run opens it and it stays open. In builds 10 to 14 it dropped straight back to the list.
 - Routes (Body > Exercise): tapping a saved route opens it again, so you can start a run. In builds 10 to 14 the tap did nothing. Your saved routes are still there.
 - Watch: it now gets your lists right after you save something on the iPhone, not only when you open the app. Opening the watch app no longer brings back older lists.
 - Feedback (the speech bubble on Today): send a bug or an idea, see what's queued, and answer Claude's questions. It saves with no signal too.

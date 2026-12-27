@@ -51,7 +51,7 @@ struct TodayTapTests {
 }
 
 /// Taps a saved route and a run where Body opens those lists: pushed by an item destination, as `BodyPage` does. From build
-/// 10 to 14 a route's row was a value link, which did nothing there, so no route could be opened to run (Kel, 2026-12-26).
+/// 10 to 14 their rows were value links: a route didn't open, and a run opened and closed at once (Kel, 2026-12-26).
 @MainActor
 struct BodyListTapTests {
     private struct Host<Pushed: View>: View {
@@ -82,7 +82,9 @@ struct BodyListTapTests {
         let hit = try #require(try await wait(row), "\(row) isn't in the list")
         try await Task.sleep(for: .milliseconds(600))   // the push has finished
         _ = hit.accessibilityActivate()
-        #expect(try await wait(detail) != nil, "tapping \(row) didn't open it")
+        // It has to stay open: a run's page used to show for a moment and then drop back to the list.
+        try await Task.sleep(for: .seconds(2))
+        #expect(TodayTapTests.find(detail, in: window) != nil, "tapping \(row) didn't open it, or it closed again")
     }
 
     @Test func tappingASavedRouteOpensItToRun() async throws {
