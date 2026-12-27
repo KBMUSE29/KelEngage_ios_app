@@ -1,6 +1,11 @@
 New in build 17:
 - Weekly Review: on Today on Sundays and Mondays, and in Snapshot any day. Last week's workouts, exercise, calories, weight and
   finished to-dos next to the week before, then Plan the Week: a focus, projects, tasks in order and lessons to come back to.
+- Meal Plan (Body > Meals): plan the next seven days from your recipes, with your calories for each day. Tap Log to log a planned
+  meal. Plan Dinners with Claude suggests family dinners for the days you pick; you keep the ones you like.
+- Groceries (Body > Meals): one list of everything your planned meals need, added up, plus anything you type.
+- Kroger (on the grocery list, once it's set up): choose your store, find the items with prices, and add them to your Kroger cart.
+  You check out and pay at Kroger.
 - Siri and the Action button: "Add a to-do in Engage", "Log my weight in Engage", "What's next in Engage", "Log a meal in
   Engage", "Scan food in Engage". For the Action button: iPhone Settings, Action Button, Shortcut, then pick one of Engage's.
 - Soul: this week's full lesson, with today's practice to check off and a look-back question on Sundays. All Lessons shows every month.

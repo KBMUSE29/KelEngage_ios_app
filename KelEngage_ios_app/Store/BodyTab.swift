@@ -60,7 +60,7 @@ private struct BodyPage: View {
     @State private var editingExercise: DayLog.Exercise?
     @State private var link: BodyLink?
 
-    enum BodyLink: Hashable { case recent, recipes, plan, runs, routes }
+    enum BodyLink: Hashable { case recent, recipes, mealPlan, groceries, plan, runs, routes }
 
     init(section: BodySection, day: String, range: Int, move: @escaping (Int) -> Void, sheet: Binding<LogSheet?>, range_: Binding<Int>) {
         self.section = section
@@ -91,6 +91,8 @@ private struct BodyPage: View {
                 switch place {
                 case .recent: RecentMealsView(meals: today.lists?.recent ?? store.snapshot?.health?.recent ?? []) { logChange?($0) }
                 case .recipes: RecipesView()
+                case .mealPlan: MealPlanView()
+                case .groceries: GroceriesView()
                 case .plan: TrainingView()
                 case .runs: RunsView(embedded: true)
                 case .routes: RoutesView(embedded: true)
@@ -146,7 +148,12 @@ private struct BodyPage: View {
                     if !(today.lists?.recent ?? store.snapshot?.health?.recent ?? []).isEmpty {
                         TileButton(title: "Recent", systemImage: "clock.arrow.circlepath") { link = .recent }
                     }
+                }
+                .padding(.vertical, 4)
+                HStack {
                     TileButton(title: "Recipes", systemImage: "book") { link = .recipes }
+                    TileButton(title: "Meal Plan", systemImage: "calendar") { link = .mealPlan }
+                    TileButton(title: "Groceries", systemImage: "cart") { link = .groceries }
                 }
                 .padding(.vertical, 4)
             }

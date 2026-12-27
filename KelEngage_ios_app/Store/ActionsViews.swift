@@ -325,9 +325,11 @@ struct StoreFooter: View {
 enum DayText {
     /// "Mon, Dec 22" from YYYY-MM-DD, in the phone's own calendar.
     static func short(_ day: String) -> String? {
+        date(day)?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+    static func date(_ day: String) -> Date? {
         let p = day.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3, let date = Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return nil }
-        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        return p.count == 3 ? Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) : nil
     }
 
     /// "3 STEPS LEFT · 1 H" (the web app's capitals) as "3 steps left · 1 h".
