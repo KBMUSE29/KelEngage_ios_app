@@ -21,6 +21,7 @@ enum AppServices {
     }()
     #if os(iOS)
     static let calendarStore = AppleCalendarStore()
+    static let dailyCalories = DailyCalories()
     static let notifications = NotificationScheduler()
     static let sync = AppSync(upload: uploadStore, today: todayStore, calendar: calendarStore, notifications: notifications)
     #endif
@@ -30,6 +31,9 @@ enum AppServices {
         healthStore.observeWorkouts {
             await uploadStore.autoSync(healthStore: healthStore)
         }
+        #if os(iOS)
+        healthStore.observeActiveCalories { await dailyCalories.sync(health: healthStore, copy: storeCopy, soon: true) }
+        #endif
     }
 }
 

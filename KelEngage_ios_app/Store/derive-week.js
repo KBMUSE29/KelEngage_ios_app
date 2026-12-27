@@ -75,6 +75,9 @@
     return { ops: ops, note: 'The week is planned' };
   };
 
+  /** A to-do Siri heard, with what else was said about it. */
+  BODY.siri_todo = function (S, today, a, NA) { return { ops: NA.addTask(S, a.data, a.now, a.id), note: 'Added' }; };
+
   /** Siri's "what's next": the focus and the first few things to do. */
   KEPhone.whatsNext = function (S, today) {
     var NA = globalThis.NA, due = NA.openTodos(S, today).filter(function (t) { return t.due && t.due <= today; });

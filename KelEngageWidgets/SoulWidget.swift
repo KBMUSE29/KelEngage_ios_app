@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 
 /// Soul on the Home and Lock Screens (D-4, D-8): today's lesson and practice, the week, a journal prompt. Read only;
-/// Write and Talk it through open Kel Engage, where Soul's writing stays.
+/// Write opens Kel Engage in Claude; Talk it through starts a chat in the Claude app.
 struct SoulWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: SoulWidgetState.widgetKind, provider: SoulProvider()) { entry in

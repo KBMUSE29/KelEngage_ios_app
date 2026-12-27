@@ -43,9 +43,10 @@ struct ContentView: View {
         #if os(iOS)
         // A Siri or Action button shortcut asked for a screen; Today opens it.
         .onChange(of: AppRouter.shared.place, initial: true) { if AppRouter.shared.place != nil { tab = .today } }
-        // The Soul widget's Write and Talk it through: Soul's writing and coach are in the web app (D-8).
+        // The Soul widget's buttons: Talk it through is a voice chat in Claude; Write opens the web app (D-8).
         .onOpenURL { url in
-            if url.scheme == "kelengage" { openURL(SoulWidgetState.webApp) }
+            guard url.scheme == "kelengage" else { return }
+            if url == SoulWidgetState.talkURL { Task { await AskPrompt.openTalk(AppServices.storeCopy) } } else { openURL(SoulWidgetState.webApp) }
         }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {

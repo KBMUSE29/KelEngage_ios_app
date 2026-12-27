@@ -64,6 +64,7 @@ final class AppSync {
         if refreshingLists {
             await today.refresh()
             await AppServices.storeCopy.refresh()
+            await AppServices.dailyCalories.sync(health: AppServices.healthStore, copy: AppServices.storeCopy)
             sendToWatch()
         }
         await syncApple()

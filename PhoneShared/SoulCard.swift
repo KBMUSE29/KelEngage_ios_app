@@ -39,9 +39,9 @@ nonisolated struct SoulWidgetState: Codable, Equatable {
     static let widgetKind = "SoulWidget"
     private static let fileName = "soul-card.json"
 
-    /// The Kel Engage web app, where Soul's writing and coach live (D-8).
+    /// The Kel Engage web app, where Soul's writing lives (D-8).
     static let webApp = URL(string: "https://claude.ai/artifact/DViwNjvjEJbyGd46UHe64y")!
-    /// The widget's buttons open the app with these; it opens the web app.
+    /// The widget's buttons open the app with these; it opens Claude.
     static let writeURL = URL(string: "kelengage://soul/write")!
     static let talkURL = URL(string: "kelengage://soul/talk")!
 

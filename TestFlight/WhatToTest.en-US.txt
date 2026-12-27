@@ -3,6 +3,12 @@ New in build 18:
 - Shop for the week: Save the dinners Claude plans, or tap Shop for Meals in the Meal Plan, and you get everything they need to
   review. Untick what you have at home and tap Next. Each item is found at your Kroger with a suggested quantity and price; check
   them, then one button puts them all in your Kroger cart.
+- Soul: "Need Real Help?" is gone from writing in your journal. Talk It Through opens a new chat in the Claude app with what
+  you're working on filled in: send it, then tap Claude's voice button and talk.
+- Active calories: the app reads your day's total from Apple Health when you open it, and about hourly in the background, so the
+  Log Daily Active Calories shortcut isn't needed. See or turn it off in Settings.
+- Siri: say it in your own words, like "Add call the plumber on Tuesday to Engage" or "Add milk to my Engage grocery list". Say
+  "Engage", or Siri may still pick Apple's Reminders. "Add a task in Engage" asks what to add.
 - Grocery List: Put Items in My Kroger Cart is now at the top. Adding something to the list doesn't put it in the cart by itself.
 
 New in build 17:

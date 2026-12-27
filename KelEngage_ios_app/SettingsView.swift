@@ -6,6 +6,9 @@ struct SettingsView: View {
     @State private var pairingCode = ""
     @State private var pairingMessage: String?
     @State private var isPairing = false
+    #if os(iOS)
+    @AppStorage(DailyCalories.key) private var countsCalories = true
+    #endif
     @AppStorage(HeartRateZones.storageKey) private var maxHeartRate = HeartRateZones.defaultMaxHeartRate
     @AppStorage(HeartRateZones.restingStorageKey) private var restingHeartRate = HeartRateZones.defaultRestingHeartRate
 
@@ -24,6 +27,15 @@ struct SettingsView: View {
                     NavigationLink { GoogleSettingsView() } label: {
                         Label("Google Drive", systemImage: "folder")
                     }
+                }
+                Section {
+                    Toggle("Active Calories from Health", isOn: $countsCalories)
+                        .onChange(of: countsCalories) { if countsCalories { Task { await AppServices.sync.run() } } }
+                    if countsCalories, let at = AppServices.dailyCalories.checkedAt {
+                        LabeledContent("Today", value: AppServices.dailyCalories.today.map { "\(Num.whole($0)) cal at \(at.formatted(date: .omitted, time: .shortened))" } ?? "None found")
+                    }
+                } footer: {
+                    Text("The day's total is saved as Daily activity when you open Kel Engage, and about hourly in the background. It replaces the Log Daily Active Calories shortcut. If none are found, open the Health app, tap your picture, then Apps › Kel Engage, and turn on Active Energy.")
                 }
                 #endif
                 Section {

@@ -23,7 +23,7 @@ final class HealthStore {
         if !runs.isEmpty { state = .loaded }
     }
 
-    @ObservationIgnored private let store = HKHealthStore()
+    @ObservationIgnored let store = HKHealthStore()
     /// Workouts keyed by UUID, kept so detail queries can reference the original HKWorkout.
     @ObservationIgnored private var workouts: [UUID: HKWorkout] = [:]
 
@@ -62,6 +62,7 @@ final class HealthStore {
     /// Workouts trigger the upload; routes too, because the Workout app saves a run's route just after the run.
     private static let observedTypes: [HKSampleType] = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
     @ObservationIgnored private var isObserving = false
+    @ObservationIgnored private var isObservingCalories = false
 
     /// Calls `onChange` whenever HealthKit saves a running workout or a workout route, including when HealthKit
     /// wakes the app in the background after a Watch run syncs to the phone. Call once, at launch.
@@ -76,7 +77,16 @@ final class HealthStore {
         Task { await enableBackgroundDelivery() }
     }
 
+    /// Calls `onChange` when active energy is added; in the background, about once an hour. Call once, at launch.
+    func observeActiveCalories(onChange: @escaping @MainActor () async -> Void) {
+        guard !isObservingCalories, HKHealthStore.isHealthDataAvailable() else { return }
+        isObservingCalories = true
+        let descriptor = HKQueryDescriptor(sampleType: HKQuantityType(.activeEnergyBurned), predicate: nil)
+        store.execute(HKObserverQuery(queryDescriptors: [descriptor], updateHandler: Self.observerHandler(onChange)))
+    }
+
     private func enableBackgroundDelivery() async {
+        try? await store.enableBackgroundDelivery(for: HKQuantityType(.activeEnergyBurned), frequency: .hourly)
         for type in Self.observedTypes {
             try? await store.enableBackgroundDelivery(for: type, frequency: .immediate)
         }

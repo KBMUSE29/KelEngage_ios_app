@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Soul tab (D-8): the same read-only card as the widget, plus the Working on list. Writing and the coach stay in
-/// Kel Engage in Claude; the buttons open it.
+/// The Soul tab (D-8): the same read-only card as the widget, plus the Working on list. Talk It Through is a
+/// voice conversation in the Claude app (Kel, 2026-12-27).
 struct SoulView: View {
     @Environment(UploadStore.self) private var uploadStore
     @Environment(StoreCopy.self) private var copy
@@ -50,7 +50,7 @@ struct SoulView: View {
                     Section("Looking Back") {
                         if !soul.sessions.isEmpty {
                             NavigationLink { SoulSessionsView(sessions: soul.sessions) } label: {
-                                LabeledContent("Talk It Through", value: "\(soul.sessions.count)")
+                                LabeledContent("Past Talks", value: "\(soul.sessions.count)")
                             }
                         }
                         if !soul.journal.isEmpty {
@@ -62,11 +62,14 @@ struct SoulView: View {
                 }
                 Section {
                     Button("Write in Your Journal", systemImage: "square.and.pencil", action: write)
-                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(AskPrompt.soulTalk) }
+                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { talk() }
                     Button("Ask My Journal", systemImage: "text.magnifyingglass") { openURL(AskPrompt.soulAsk) }
                 } footer: {
+                    Text("Talk It Through opens Claude with a first message filled in. Send it, then tap the voice button there to talk out loud. If the chat is empty, press and hold in it and tap Paste.")
+                }
+                Section {} footer: {
                     if let at = state.fetchedAt {
-                        Text("Checked \(at, format: .relative(presentation: .named)). \(canWriteHere ? "Talk It Through and Ask My Journal open" : "These open") in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
+                        Text("Checked \(at, format: .relative(presentation: .named)). Ask My Journal \(canWriteHere ? "opens" : "and writing open") in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
                     }
                 }
             }
@@ -79,6 +82,7 @@ struct SoulView: View {
         }
     }
 
+    private func talk() { Task { await AskPrompt.openTalk(copy) } }
     private func write() { if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) } }
 
     /// The whole page from the shared store: always today's, with the lesson in full.
@@ -95,7 +99,7 @@ struct SoulView: View {
                 Section("Sunday Look-Back") {
                     Text(week.lookback)
                     Button("Write About It", systemImage: "square.and.pencil", action: write)
-                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { openURL(AskPrompt.soulTalk) }
+                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { talk() }
                 }
             }
         }
@@ -230,7 +234,7 @@ struct SoulSessionsView: View {
             }
             .accessibilityElement(children: .combine)
         }
-        .navigationTitle("Talk It Through")
+        .navigationTitle("Past Talks")
     }
 }
 

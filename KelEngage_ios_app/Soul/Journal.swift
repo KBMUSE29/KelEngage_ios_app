@@ -105,7 +105,8 @@ extension StoreCopy.Save {
     }
 }
 
-/// Where to get real help, in Engage web's words (NA.SOUL_SAFETY). A section of a list or form.
+/// Where to get real help, in Engage web's words (NA.SOUL_SAFETY). Shown only when the words themselves are about
+/// suicide, self-harm or danger; Kel took the always-there button out (2026-12-27).
 struct SafetyCard: View {
     let card: JournalWriter.Plan.Safety
     var isSaved = false
@@ -142,7 +143,7 @@ struct JournalWriteView: View {
             .navigationTitle(isSaved ? "Saved" : "Write").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if safety != nil, !isSaved { Button("Back") { safety = nil } } else { Button("Close") { close() }.disabled(isSaving) }
+                    Button("Close") { close() }.disabled(isSaving)
                 }
                 if safety == nil {
                     ToolbarItem(placement: .confirmationAction) {
@@ -170,7 +171,6 @@ struct JournalWriteView: View {
                      : "This entry was on its way when something went wrong. Tap Save to finish it; it won't be added twice.")
             }
             if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
-            Button("Need Real Help?") { isTyping = false; if let plan = try? plan() { safety = plan.safety } }
         }
     }
 

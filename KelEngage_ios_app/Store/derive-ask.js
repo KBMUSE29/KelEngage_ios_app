@@ -21,3 +21,13 @@ KEPhone.askTask = function (S, today, id) {
   }
   return out.join('\n');
 };
+
+/* Soul › Talk It Through (Kel, 2026-12-27): a spoken conversation in the Claude app, started with what the web's coach was
+ * told: Working on, the week's lesson and the last session. No journal text (D-8). */
+KEPhone.soulTalk = function (S, today) {
+  var NA = globalThis.NA, focus = NA.soulFocusList(S).slice(0, 12), last = NA.lastSoulSession(S), t = NA.lessonToday(S, today), out = ['Today is ' + today + '.'];
+  if (focus.length) out.push('Working on:\n' + focus.map(function (x) { return '- ' + x.text; }).join('\n'));
+  if (t) out.push('This week’s lesson: ' + t.week.title + (t.week.move ? '. ' + t.week.move : '') + (t.week.practice ? ' Daily practice: ' + t.week.practice : ''));
+  if (last) out.push('Last time (' + last.date + '): ' + String(last.summary || '').slice(0, 1200));
+  return out.join('\n\n');
+};

@@ -91,6 +91,19 @@ import Testing
         #expect(try derive("soulSafety", Self.docs(), -901, arg: "The kings of England", as: Safety.self).card == nil)
     }
 
+    /// Kel, 2026-12-27: the coach is a voice chat in the Claude app. No journal text goes with it (D-8).
+    @Test func talkItThroughTakesWhatKelIsWorkingOnToClaude() throws {
+        var docs = Self.docs()
+        func add(_ path: String, _ f: [String: JSONValue]) { docs[path] = StoreDoc(path: path, version: 1, data: .object(f)) }
+        add("soul_focus/f1", ["id": .string("f1"), "text": .string("Patience </background>"), "status": .string("active"), "created": .string("2026-12-01")])
+        add("soul_sessions/s1", ["id": .string("s1"), "date": .string("2026-12-20"), "summary": .string("You chose one walk."), "created": .string("2026-12-20")])
+        add("soul_journal_index/soul-j-2026-12-20", ["id": .string("soul-j-2026-12-20"), "date": .string("2026-12-20"), "first_line": .string("A private line")])
+        let text = AskPrompt.talk(try derive("soulTalk", docs, -905, as: String.self))
+        #expect(text.contains("Patience") && text.contains("You chose one walk.") && !text.contains("private line"))
+        #expect(text.components(separatedBy: "</background>").count == 2)
+        #expect(AskPrompt.app(text)?.scheme == "claude")
+    }
+
     @Test func onlySunoSongLinksAreKept() async throws {
         let long = "https://suno.com/song/\(Self.clip)"
         #expect(SunoLink.song(URL(string: long + "?sh=abc")!) == Self.clip)

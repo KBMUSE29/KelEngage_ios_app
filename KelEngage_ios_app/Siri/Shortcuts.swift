@@ -117,7 +117,7 @@ struct WeeklyReviewIntent: AppIntent {
 
 struct EngageShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AddTodoIntent(), phrases: ["Add a to-do in \(.applicationName)", "Add a to-do to \(.applicationName)", "New \(.applicationName) to-do"], shortTitle: "Add a To-Do", systemImageName: "plus.circle")
+        AppShortcut(intent: AddTodoIntent(), phrases: ["Add a to-do in \(.applicationName)", "Add a to-do to \(.applicationName)", "New \(.applicationName) to-do", "Add a task in \(.applicationName)", "Add a task to \(.applicationName)", "Quick add in \(.applicationName)"], shortTitle: "Add a To-Do", systemImageName: "plus.circle")
         AppShortcut(intent: LogWeightIntent(), phrases: ["Log my weight in \(.applicationName)", "Log my weight with \(.applicationName)"], shortTitle: "Log My Weight", systemImageName: "scalemass")
         AppShortcut(intent: WhatsNextIntent(), phrases: ["What's next in \(.applicationName)", "What's on my \(.applicationName) list"], shortTitle: "What's Next", systemImageName: "list.bullet")
         AppShortcut(intent: LogMealIntent(), phrases: ["Log a meal in \(.applicationName)", "Log food in \(.applicationName)"], shortTitle: "Log a Meal", systemImageName: "fork.knife")
