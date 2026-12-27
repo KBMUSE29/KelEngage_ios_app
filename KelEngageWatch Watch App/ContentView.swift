@@ -19,6 +19,10 @@ struct ContentView: View {
                 PairView()
             }
         }
+        // Over every page, so a running timer is what the watch shows when the wrist comes up.
+        .fullScreenCover(isPresented: Binding(get: { IntervalRunner.shared.isShown }, set: { if !$0 { IntervalRunner.shared.close() } })) {
+            IntervalRunView(runner: .shared).interactiveDismissDisabled()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refresh() } }
         }

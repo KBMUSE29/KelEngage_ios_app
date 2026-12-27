@@ -133,6 +133,7 @@ struct HealthView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink { IntervalSetupView() } label: { Label("Intervals", systemImage: "timer") }
                 if let health = store.snapshot?.health {
                     if let cal = health.calories, let eaten = cal.eaten {
                         CaloriesRow(eaten: eaten, target: cal.target)

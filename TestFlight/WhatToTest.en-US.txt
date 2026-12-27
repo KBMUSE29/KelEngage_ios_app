@@ -1,3 +1,8 @@
+New in build 19:
+- Watch: an interval timer. In Engage on the watch, scroll to Health and tap Intervals. Turn the Crown to set how long to
+  exercise, how long the break is and how many rounds, then Start. The watch taps your wrist at each change, also with your
+  wrist down. Up to an hour in all. To get it, update Engage in the iPhone's Watch app.
+
 New in build 18:
 - Workouts: a day counts as one workout, however many exercises it has, in the Weekly Review and in your training plan.
 - Shop for the week: Save the dinners Claude plans, or tap Shop for Meals in the Meal Plan, and you get everything they need to
@@ -7,8 +12,7 @@ New in build 18:
   you're working on filled in: send it, then tap Claude's voice button and talk.
 - Active calories: the app reads your day's total from Apple Health when you open it, and about hourly in the background, so the
   Log Daily Active Calories shortcut isn't needed. See or turn it off in Settings.
-- Siri: say it in your own words, like "Add call the plumber on Tuesday to Engage" or "Add milk to my Engage grocery list". Say
-  "Engage", or Siri may still pick Apple's Reminders. "Add a task in Engage" asks what to add.
+- Siri: "Add a to-do in Engage" asks what to add. Or try it in one go: "Create a reminder called call the plumber in Engage".
 - Grocery List: Put Items in My Kroger Cart is now at the top. Adding something to the list doesn't put it in the cart by itself.
 
 New in build 17:
