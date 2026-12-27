@@ -25,6 +25,7 @@ struct RunDetailView: View {
             Section("Summary") {
                 LabeledContent("Distance", value: RunFormat.miles(run.distanceMiles))
                 LabeledContent("Duration", value: RunFormat.duration(run.duration))
+                LabeledContent("Avg Pace", value: RunFormat.pace(run))
                 LabeledContent("Avg Heart Rate", value: RunFormat.bpm(run.avgHeartRate))
                 LabeledContent("Max Heart Rate", value: RunFormat.bpm(run.maxHeartRate))
             }

@@ -151,6 +151,11 @@ struct InStack<Content: View>: View {
 
 /// Shared display formatting for run values.
 enum RunFormat {
+    /// Average minutes per mile over the run's own time, so pauses don't count.
+    static func pace(_ run: Run) -> String {
+        RouteFormat.pace(seconds: run.duration, meters: run.distance ?? 0)
+    }
+
     static func miles(_ miles: Double?) -> String {
         guard let miles else { return "— mi" }
         return miles.formatted(.number.precision(.fractionLength(2))) + " mi"

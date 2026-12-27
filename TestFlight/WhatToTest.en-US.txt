@@ -1,3 +1,6 @@
+New in build 16:
+- Runs (Body > Exercise): a run's Summary shows your average pace per mile. Pauses don't count.
+
 New in build 15:
 - Runs (Body > Exercise): tapping a run opens it and it stays open. In builds 10 to 14 it dropped straight back to the list.
 - Routes (Body > Exercise): tapping a saved route opens it again, so you can start a run. In builds 10 to 14 the tap did nothing. Your saved routes are still there.

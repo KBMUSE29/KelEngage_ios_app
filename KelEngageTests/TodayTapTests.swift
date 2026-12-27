@@ -95,10 +95,19 @@ struct BodyListTapTests {
         try await tap("Loop made up", in: Host(pushed: RoutesView(embedded: true)).environment(store), opens: "Start Run")
     }
 
+    @Test func aRunsAveragePaceIsPerMileWithoutPauses() {
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        func run(_ meters: Double?) -> Run {   // half an hour of running in 40 minutes, with a pause
+            Run(id: UUID(), start: start, end: start + 2400, duration: 1800, distance: meters, avgHeartRate: nil, maxHeartRate: nil)
+        }
+        #expect(RunFormat.pace(run(5000)) == "9:39 /mi")
+        #expect(RunFormat.pace(run(nil)) == "—:— /mi")
+    }
+
     @Test func tappingARunOpensIt() async throws {
         let start = Date(timeIntervalSince1970: 1_798_000_000)
         let run = Run(id: UUID(), start: start, end: start + 1800, duration: 1800, distance: 5000, avgHeartRate: 140, maxHeartRate: 160)
         let view = Host(pushed: RunsView(embedded: true)).environment(HealthStore(runs: [run])).environment(UploadStore())
-        try await tap("3.11 mi", in: view, opens: "Avg Heart Rate")
+        try await tap("3.11 mi", in: view, opens: "Avg Pace")
     }
 }
