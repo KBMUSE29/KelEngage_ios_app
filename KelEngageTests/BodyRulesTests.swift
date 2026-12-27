@@ -329,7 +329,7 @@ struct BodyRulesTests {
             "items": .array([.object(["name": Self.s("Toast"), "quantity": Self.s("2 slices"), "calories": Self.n(200), "p": Self.n(6), "c": Self.n(30), "f": Self.n(2)]),
                              .object(["name": Self.s("Egg"), "quantity": Self.s("1 large"), "calories": Self.n(70), "p": Self.n(6), "c": Self.n(0), "f": Self.n(5)])])])
         let state = StoreCopy.state(from: Dictionary(uniqueKeysWithValues: (Self.docs + [toast]).map { ($0.path, $0) }))
-        let day = try Rules.shared.derive("day", state: state, revision: -811, today: "2026-12-23", arg: "2026-12-23", as: DayLog.self)
+        let day = try Rules.shared.derive("day", state: state, revision: -813, today: "2026-12-23", arg: "2026-12-23", as: DayLog.self)
         let meal = try #require(day.food.flatMap { $0.meals }.first { $0.id == "e8" })
         #expect(meal.items?.map { $0.name } == ["Toast", "Egg"])
         struct Changed: Decodable { let items: [StoreCopy.Save.MealItem]; let totals: [String: Double] }

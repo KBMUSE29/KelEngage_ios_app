@@ -88,6 +88,7 @@ private struct TodayPage: View {
             Section {
                 Button { bodySection = .meals; open(.body) } label: {
                     CaloriesCard(calories: store.calories(live: today?.calories))
+                        .contentShape(.rect)   // the whole row takes the tap, not only the numbers
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Body")

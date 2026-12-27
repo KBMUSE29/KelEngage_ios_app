@@ -585,7 +585,7 @@ struct RulesTests {
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func aLateCheckOffIsDoneAtTheTapButChangedWhenSent() throws {
         let tap = Date(timeIntervalSince1970: 1_798_070_000), sent = tap.addingTimeInterval(7200)
-        let plan = try StoreCopy.plan(.checkOff("t2"), state: Self.projectState(), revision: -111, today: "2026-12-23", now: tap, sent: sent)
+        let plan = try StoreCopy.plan(.checkOff("t2"), state: Self.projectState(), revision: -112, today: "2026-12-23", now: tap, sent: sent)
         let data = try #require(Self.op(plan.ops, "tasks/t2")?["data"]?.object)
         #expect(data["done_at"] == .string(StoreCopy.isoTime(tap)) && data["updated"] == .string(StoreCopy.isoTime(sent)))
     }
