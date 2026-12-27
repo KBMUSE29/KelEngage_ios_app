@@ -30,7 +30,7 @@ private struct TrainingPage: View {
         }
     }
 
-    private var isPlanned: Bool { week.total > 0 }
+    private var isPlanned: Bool { week.days.contains { !$0.items.isEmpty } }
     private var canEdit: Bool { save != nil && week.can_edit == true }
 
     var body: some View {
@@ -45,7 +45,7 @@ private struct TrainingPage: View {
                 }
             } else {
                 Section {
-                    LabeledContent("This week", value: "\(week.done) of \(week.total) done")
+                    LabeledContent("This week", value: "\(week.done) of \(week.total) \(week.total == 1 ? "workout" : "workouts") done")
                     planButton
                 }
                 let past = week.days.filter(\.past)

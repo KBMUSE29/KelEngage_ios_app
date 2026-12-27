@@ -13,6 +13,14 @@ function planFile(S, NA, KH) {
   var f = Object.assign({}, d); delete f.id; delete f.updated;
   var ok = KH.plan.validatePlanFile(f); return ok.success ? ok.data : undefined;
 }
+/** One workout a day, however many exercises it has (Kel, 2026-12-27): done once any of them is. A day with everything
+ * skipped isn't counted. `items` are plan items, `isDone` tells whether one is done. */
+function workoutDays(items, isDone) {
+  var days = {};
+  items.forEach(function (it) { var done = isDone(it); if (it.skipped && !done) return; days[it.day] = days[it.day] || done; });
+  var all = Object.keys(days);
+  return { total: all.length, done: all.filter(function (d) { return days[d]; }).length };
+}
 /** The latest plausible weigh-in on or before a day, as exercise.js's weighIn finds it. */
 function weighIn(S, KH, day) {
   return (S.entries || []).filter(function (e) { return e && e.type === 'weight' && !e.deleted && e.date <= day && KH.weight.isPlausibleWeightKg(e.kg); })

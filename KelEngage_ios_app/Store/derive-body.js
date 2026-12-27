@@ -236,6 +236,7 @@
     if (d) { var f = Object.assign({}, d); delete f.id; delete f.updated; var ok = KH().plan.validatePlanFile(f); file = ok.success ? ok.data : undefined; }
     var P = KH().planWeek, week = file ? P.currentWeek(file, today) : null;
     var entries = (S.entries || []).filter(function (e) { return e && !e.deleted; });
+    function isDone(it) { return P.isItemDone(it, entries); }
     function item(it) {
       var parts = [];
       if (it.sets !== undefined) parts.push(it.sets + ' × ' + (it.reps !== undefined ? it.reps : 10));
@@ -249,12 +250,12 @@
       return { day: day, label: KH().dates.dayLabel(day, today), is_today: day === today, past: day < today, items: week.items.filter(function (it) { return it.day === day; }).map(item) };
     });
     var earlier = P.previousWeeks(file, week.weekStart, 4).filter(function (w) { return w.items.length; }).reverse().map(function (w) {
-      var items = w.items.map(item);
-      return { start: w.weekStart, done: items.filter(function (x) { return x.done; }).length, total: items.length };
+      var n = workoutDays(w.items, isDone);
+      return { start: w.weekStart, done: n.done, total: n.total };
     });
-    var all = week.items.map(item);
+    var all = workoutDays(week.items, isDone);
     return { has_plan: true, goals: goals, schedule: file.goal ? P.scheduleSummary(file.goal) : '', days: days,
-      done: all.filter(function (x) { return x.done; }).length, total: all.length, earlier: earlier };
+      done: all.done, total: all.total, earlier: earlier };
   };
 
   /* Body › Recipes: the live recipes, most logged first (or A to Z when arg is 'az'), with their tags. */

@@ -115,6 +115,16 @@ import Testing
         #expect(KrogerError.from(status: 502, body: #"{"error":"kroger refused the items"}"#)?.kind == .other)
     }
 
+    @Test func enoughPackagesAreSuggested() throws {
+        func n(_ text: String, _ size: String) throws -> Int {
+            KrogerChoices.count(try #require(derive("groceries", after(.groceryAdd(text), Self.docs()), as: GroceryList.self).items.first).buy, size: size)
+        }
+        #expect(try n("3 lb potatoes", "1 lb") == 3 && n("3 lb potatoes", "5 lb") == 1 && n("24 oz kielbasa", "14 oz") == 2)
+        #expect(try n("2 cans white beans", "15 oz") == 2 && n("8 cups broth", "32 fl oz") == 2 && n("4 avocados", "1 each") == 4)
+        #expect(try n("3 eggs", "12 ct") == 1 && n("3 cloves garlic", "1 each") == 1 && n("4 carrots", "2 lb") == 1 && n("Milk", "1 gal") == 1)
+        #expect(KrogerChoices.term("Justin\u{2019}s peanut butter") == "Justin's peanut butter")
+    }
+
     @Test func theProductPickedLastComesBackWhileItsInStock() throws {
         let defaults = try #require(UserDefaults(suiteName: "kroger-tests"))
         defer { defaults.removePersistentDomain(forName: "kroger-tests") }

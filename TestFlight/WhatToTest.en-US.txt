@@ -1,3 +1,10 @@
+New in build 18:
+- Workouts: a day counts as one workout, however many exercises it has, in the Weekly Review and in your training plan.
+- Shop for the week: Save the dinners Claude plans, or tap Shop for Meals in the Meal Plan, and you get everything they need to
+  review. Untick what you have at home and tap Next. Each item is found at your Kroger with a suggested quantity and price; check
+  them, then one button puts them all in your Kroger cart.
+- Grocery List: Put Items in My Kroger Cart is now at the top. Adding something to the list doesn't put it in the cart by itself.
+
 New in build 17:
 - Weekly Review: on Today on Sundays and Mondays, and in Snapshot any day. Last week's workouts, exercise, calories, weight and
   finished to-dos next to the week before, then Plan the Week: a focus, projects, tasks in order and lessons to come back to.

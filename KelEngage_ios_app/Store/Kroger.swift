@@ -57,7 +57,7 @@ extension CompanionAPI {
     }
     func krogerProducts(_ term: String, store: String) async throws -> [KrogerProduct] {
         struct Reply: Decodable { let products: [KrogerProduct] }
-        return try await kroger("products", query: ["term": term, "store": store], as: Reply.self).products
+        return try await kroger("products", query: ["term": KrogerChoices.term(term), "store": store], as: Reply.self).products
     }
     /// Kroger's own sign-in page; anything but Kroger's address is refused.
     func krogerConnect(chain: String) async throws -> URL {
@@ -80,6 +80,8 @@ extension CompanionAPI {
 enum KrogerChoices {
     static let storeKey = "krogerStore", picksKey = "krogerPicks"
     static func store(_ defaults: UserDefaults = .standard) -> KrogerStore? { defaults.data(forKey: storeKey).flatMap { try? JSONDecoder().decode(KrogerStore.self, from: $0) } }
+    /// The iPhone types curly apostrophes, which Kroger's search doesn't know.
+    static func term(_ food: String) -> String { food.replacing("\u{2019}", with: "'").replacing("\u{2018}", with: "'") }
     static func remember(_ upc: String, for food: String, _ defaults: UserDefaults = .standard) {
         var picks = defaults.dictionary(forKey: picksKey) as? [String: String] ?? [:]
         picks[food] = upc
@@ -89,6 +91,18 @@ enum KrogerChoices {
     static func best(_ products: [KrogerProduct], for food: String, _ defaults: UserDefaults = .standard) -> KrogerProduct? {
         let last = (defaults.dictionary(forKey: picksKey) as? [String: String])?[food]
         return products.first { $0.upc == last && !$0.isOut } ?? products.first { !$0.isOut } ?? products.first
+    }
+    /// How many packages cover what's needed: "2 lb" of a "16 oz" is 2. One when the size doesn't say.
+    static func count(_ buy: GroceryList.Buy?, size: String) -> Int {
+        guard let buy else { return 1 }
+        func up(_ n: Double) -> Int { min(20, max(1, Int((n - 0.05).rounded(.up)))) }
+        if buy.u == "pack" { return up(buy.n) }
+        guard let m = size.lowercased().firstMatch(of: /^\s*(\d+(?:\.\d+)?)\s*(fl oz|oz|lb|each|ea|ct)\b/), let n = Double(m.1), n > 0 else { return 1 }
+        switch (buy.u, m.2) {
+        case ("oz", "oz"), ("fl oz", "fl oz"), ("each", "each"), ("each", "ea"), ("each", "ct"): return up(buy.n / n)
+        case ("oz", "lb"): return up(buy.n / (n * 16))
+        default: return 1
+        }
     }
     /// The store's own site for the cart.
     static func cart(_ store: KrogerStore?) -> URL {
@@ -105,6 +119,8 @@ enum KrogerChoices {
     var place: Place?
     var status: CompanionAPI.KrogerStatus?
     var problem: String?
+    /// Products come next, once a store is chosen.
+    private var isShopping = false
 
     func check(_ api: CompanionAPI?) async {
         guard let api else { problem = "Pair this iPhone in Settings to use Kroger."; return }
@@ -116,13 +132,21 @@ enum KrogerChoices {
             problem = nil
         } catch { if !Task.isCancelled { problem = error.localizedDescription } }
     }
+    func shop() {
+        isShopping = KrogerChoices.store() == nil
+        place = isShopping ? .store : .find
+    }
+    func closed() {
+        if isShopping, KrogerChoices.store() != nil { place = .find }
+        isShopping = false
+    }
 }
 
 /// On the grocery list: choose a store, connect, then find the products.
 struct KrogerSection: View {
     @Environment(UploadStore.self) private var uploadStore
     @Environment(\.openURL) private var openURL
-    let kroger: KrogerState, hasItems: Bool
+    let kroger: KrogerState, count: Int
     @AppStorage(KrogerChoices.storeKey) private var storeData = Data()
 
     private var store: KrogerStore? { try? JSONDecoder().decode(KrogerStore.self, from: storeData) }
@@ -132,28 +156,38 @@ struct KrogerSection: View {
             if let status = kroger.status, !status.set_up {
                 Text("Kroger isn't set up on the Companion yet.").foregroundStyle(.secondary)
             } else if let status = kroger.status {
+                if count > 0 {
+                    Button("Put \(count == 1 ? "1 Item" : "\(count) Items") in My Kroger Cart", systemImage: "cart.badge.plus") { kroger.shop() }.bold()
+                }
                 Button { kroger.place = .store } label: {
                     LabeledContent { Text(store?.name ?? "Choose").lineLimit(1) } label: { Label("Store", systemImage: "storefront") }
                 }
                 .foregroundStyle(.primary)
                 if let store {
-                    if hasItems { Button("Find These at \(store.name)", systemImage: "magnifyingglass") { kroger.place = .find } }
                     if status.connected {
                         Button("Open My Cart", systemImage: "cart") { openURL(KrogerChoices.cart(store)) }
                     } else {
-                        Button("Connect My Kroger Account", systemImage: "person.badge.key") { connect(store) }
+                        KrogerConnectButton(store: store) { kroger.problem = $0 }
                     }
                 }
             } else if kroger.problem == nil { ProgressView() }
             if let problem = kroger.problem { Text(problem).foregroundStyle(.orange) }
         } header: { Text("Kroger") } footer: {
-            if kroger.status?.set_up == true { Text("Adds what you pick to your Kroger cart. You check out and pay at Kroger. Kroger sees the names of the foods, nothing else.") }
+            if kroger.status?.set_up == true { Text("What's on this list isn't in your cart yet. You check the products and prices first, then pay at Kroger.") }
         }
     }
+}
 
-    private func connect(_ store: KrogerStore) {
-        guard let api = uploadStore.companion else { return }
-        Task { do { openURL(try await api.krogerConnect(chain: store.chain)) } catch { kroger.problem = error.localizedDescription } }
+/// Opens Kroger's sign-in page in Safari.
+private struct KrogerConnectButton: View {
+    @Environment(UploadStore.self) private var uploadStore
+    @Environment(\.openURL) private var openURL
+    let store: KrogerStore, failed: (String) -> Void
+    var body: some View {
+        Button("Connect My Kroger Account", systemImage: "person.badge.key") {
+            guard let api = uploadStore.companion else { return }
+            Task { do { openURL(try await api.krogerConnect(chain: store.chain)) } catch { failed(error.localizedDescription) } }
+        }
     }
 }
 
@@ -163,15 +197,22 @@ struct KrogerPages: ViewModifier {
     @Environment(\.scenePhase) private var phase
     @Bindable var kroger: KrogerState
     let items: [GroceryList.Item]
+    /// Opens the products by itself, once.
+    let opens: Bool
+    @State private var opened = false
     /// The list as it was when Find opened: added foods leave the list behind it.
     @State private var finding: [GroceryList.Item] = []
 
     func body(content: Content) -> some View {
         content
             // Back from Kroger's sign-in in Safari, it asks again.
-            .task(id: phase) { if phase == .active { await kroger.check(uploadStore.companion) } }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                await kroger.check(uploadStore.companion)
+                if opens, !opened, !items.isEmpty, kroger.status?.set_up == true { opened = true; kroger.shop() }
+            }
             .onChange(of: kroger.place) { if kroger.place == .find { finding = items } }
-            .sheet(item: $kroger.place) { place in
+            .sheet(item: $kroger.place, onDismiss: kroger.closed) { place in
                 let connected = kroger.status?.connected == true
                 switch place {
                 case .store: KrogerStoreSheet(connected: connected) { await kroger.check(uploadStore.companion) }
@@ -251,7 +292,7 @@ struct KrogerFindSheet: View {
     @State private var cid = UUID().uuidString.lowercased()
 
     private var chosen: [(item: GroceryList.Item, product: KrogerProduct)] { items.compactMap { i in skipped.contains(i.id) ? nil : picks[i.id].map { (i, $0) } } }
-    private var total: Double { chosen.reduce(0) { $0 + ($1.product.cost ?? 0) * Double(counts[$1.item.id] ?? 1) } }
+    private var total: Double { chosen.reduce(0) { $0 + ($1.product.cost ?? 0) * Double(count($1.item)) } }
 
     var body: some View {
         NavigationStack {
@@ -264,21 +305,18 @@ struct KrogerFindSheet: View {
                 } else {
                     if let problem { Text(problem).foregroundStyle(.red) }
                     Section { Picker("How", selection: $pickup) { Text("Pickup").tag(true); Text("Delivery").tag(false) }.pickerStyle(.segmented) } footer: {
-                        Text(connected ? "Each starts at one. How much you need is beside its name." : "Connect your Kroger account on the grocery list to add these.")
+                        Text("Check each product and how many. What you need is beside its name. Tap a product to change it.")
                     }
                     ForEach(items) { row($0) }
                     if !chosen.isEmpty { Section { LabeledContent("About", value: total.formatted(.currency(code: "USD"))) } footer: { Text("Prices at \(store.name) now, before tax. Kroger's cart has the final ones.") } }
                 }
             }
             .disabled(isSending)
-            .navigationTitle("Find at Kroger").navigationBarTitleDisplayMode(.inline)
+            .listSectionSpacing(.compact)
+            .safeAreaInset(edge: .bottom) { if added == nil { sendBar } }
+            .navigationTitle("Check Your Cart").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(added == nil ? "Cancel" : "Done") { dismiss() }.disabled(isSending) }
-                if added == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        if isSending { ProgressView() } else { Button(unsure ? "Add Again" : "Add \(chosen.count) to Cart") { send() }.disabled(chosen.isEmpty || !connected || found.count < items.count) }
-                    }
-                }
             }
             .task { await search() }
         }
@@ -290,27 +328,57 @@ struct KrogerFindSheet: View {
             if let list = found[item.id] {
                 if let product = picks[item.id], !skipped.contains(item.id) {
                     NavigationLink { KrogerPickView(food: item.name, products: list, picked: product) { picks[item.id] = $0; fresh() } } label: { KrogerProductRow(product: product) }
-                    Stepper(value: Binding(get: { counts[item.id] ?? 1 }, set: { counts[item.id] = $0; fresh() }), in: 1...50) { Text("Quantity \(counts[item.id] ?? 1)") }
-                    Button("Skip", role: .destructive) { skipped.insert(item.id); fresh() }.font(.callout)
+                    Stepper(value: Binding(get: { count(item) }, set: { counts[item.id] = $0; fresh() }), in: 1...50) {
+                        HStack { Text("Quantity \(count(item))"); Spacer(); Button("Skip", role: .destructive) { skipped.insert(item.id); fresh() }.buttonStyle(.borderless).accessibilityLabel("Skip \(item.name)") }
+                    }
                 } else if list.isEmpty { Text("Not found at this store.").foregroundStyle(.secondary) } else { Button("Skipped. Put It Back") { skipped.remove(item.id); fresh() }.font(.callout) }
-            } else { ProgressView() }
+            } else if problem == nil { ProgressView() } else { Text("Not looked up yet.").foregroundStyle(.secondary) }
         } header: { Text([item.name, item.amount].filter { !$0.isEmpty }.joined(separator: " · ")) }
+    }
+
+    private func count(_ item: GroceryList.Item) -> Int { counts[item.id] ?? picks[item.id].map { KrogerChoices.count(item.buy, size: $0.size) } ?? 1 }
+
+    /// The one button that puts it all in the cart, or what's in the way of it.
+    private var sendBar: some View {
+        VStack(spacing: 6) {
+            if found.count < items.count {
+                if problem == nil { ProgressView("Finding \(found.count + 1) of \(items.count)…") } else { Button("Try Again") { problem = nil; Task { await search() } }.buttonStyle(.borderedProminent) }
+            } else if !connected {
+                KrogerConnectButton(store: store) { problem = $0 }.buttonStyle(.borderedProminent)
+                Text("Sign in once, then come back here to add these.").font(.caption).foregroundStyle(.secondary)
+            } else if isSending { ProgressView("Adding to your cart…") } else {
+                Button(unsure ? "Add Again" : "Add \(chosen.count) to My Kroger Cart", systemImage: "cart.badge.plus") { send() }.buttonStyle(.borderedProminent).disabled(chosen.isEmpty)
+            }
+        }
+        .controlSize(.large).frame(maxWidth: .infinity).padding(.vertical, 10).background(.bar)
     }
 
     /// A changed cart is another request, so it isn't taken for a repeat of the last one.
     private func fresh() { cid = UUID().uuidString.lowercased() }
 
+    /// Four at a time: a week's list is thirty or more.
     private func search() async {
         guard let api = uploadStore.companion else { return }
-        for item in items where found[item.id] == nil {
-            guard !Task.isCancelled else { return }
-            do {
-                let list = item.name.count < 3 ? [] : try await api.krogerProducts(item.name, store: store.id)
-                found[item.id] = list
-                picks[item.id] = KrogerChoices.best(list, for: item.key)
-            } catch {
-                if !Task.isCancelled { problem = error.localizedDescription }
-                return
+        let store = store.id
+        var left = items.filter { found[$0.id] == nil }[...]
+        await withTaskGroup(of: (GroceryList.Item, Result<[KrogerProduct], any Error>).self) { group in
+            func next() {
+                guard let item = left.popFirst() else { return }
+                group.addTask {
+                    do { return (item, .success(item.name.count < 3 ? [] : try await api.krogerProducts(item.name, store: store))) } catch { return (item, .failure(error)) }
+                }
+            }
+            for _ in 0..<4 { next() }
+            for await (item, answer) in group {
+                switch answer {
+                case .success(let list):
+                    found[item.id] = list
+                    picks[item.id] = KrogerChoices.best(list, for: item.key)
+                    next()
+                case .failure(let error):
+                    left = []
+                    if !Task.isCancelled { problem = error.localizedDescription }
+                }
             }
         }
     }
@@ -321,12 +389,12 @@ struct KrogerFindSheet: View {
         if unsure { fresh(); unsure = false }
         isSending = true
         problem = nil
-        let sent = chosen, cid = cid
+        let sent = chosen, quantities = Dictionary(uniqueKeysWithValues: chosen.map { ($0.item.id, count($0.item)) }), cid = cid
         Task {
             defer { isSending = false }
             do {
                 // Two foods with the same product are one line in the cart.
-                let lines = Dictionary(sent.map { ($0.product.upc, counts[$0.item.id] ?? 1) }, uniquingKeysWith: +).sorted { $0.key < $1.key }.map { KrogerCartItem(upc: $0.key, quantity: min($0.value, 50)) }
+                let lines = Dictionary(sent.map { ($0.product.upc, quantities[$0.item.id] ?? 1) }, uniquingKeysWith: +).sorted { $0.key < $1.key }.map { KrogerCartItem(upc: $0.key, quantity: min($0.value, 50)) }
                 _ = try await api.krogerAdd(lines, pickup: pickup, cid: cid)
                 sent.forEach { KrogerChoices.remember($0.product.upc, for: $0.item.key) }
                 added = sent.count

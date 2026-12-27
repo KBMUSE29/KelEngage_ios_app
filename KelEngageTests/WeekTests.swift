@@ -48,6 +48,22 @@ import Testing
         #expect(sunday.to == "2026-12-27" && sunday.ends_today && sunday.week == "2026-12-28" && sunday.plan_day && sunday.groups.first?.name == "To-dos")
     }
 
+    /// Kel, 2026-12-27: ten exercises on five days are five workouts.
+    @Test func aDayIsOneWorkoutHoweverManyExercises() throws {
+        func item(_ id: String, _ day: String, skipped: Bool = false) -> JSONValue {
+            .object(["id": Self.s(id), "day": Self.s(day), "activity": Self.s("Squats"), "sets": .number(3), "reps": .number(10)].merging(skipped ? ["skipped": .bool(true)] : [:]) { $1 })
+        }
+        var docs = Self.docs()
+        let week = JSONValue.object(["weekStart": Self.s("2026-12-13"), "generatedAt": Self.s("2026-12-13T12:00:00Z"), "notes": Self.s(""), "feedback": .array([]),
+                                     "items": .array([item("a", "2026-12-15"), item("b", "2026-12-15"), item("c", "2026-12-15"), item("d", "2026-12-17"), item("e", "2026-12-17"), item("f", "2026-12-18", skipped: true)])])
+        docs["plan/current"] = Self.doc("plan/current", ["schemaVersion": .number(1), "updatedAt": Self.s("2026-12-13T12:00:00Z"), "weeks": .array([week])]).1
+        docs["entries/x1"] = Self.doc("entries/x1", ["type": Self.s("exercise"), "date": Self.s("2026-12-15"), "activity": Self.s("Squats"), "planItemId": Self.s("a"), "durationMin": .number(5), "caloriesBurned": .number(20)]).1
+        let r = try review(docs, -952)
+        #expect(r.now.workouts_planned == 2 && r.now.workouts_done == 1)
+        let training = try Rules.shared.derive("training", state: StoreCopy.state(from: docs), revision: -953, today: "2026-12-18", as: TrainingWeek.self)
+        #expect(training.total == 2 && training.done == 1)
+    }
+
     @Test func theWeekIsPlannedAsEngageWebDoes() throws {
         let form = WeekForm(week: "2026-12-21", focus: " Finish the shed ", projects: ["p1"], tasks: ["t2", "t1"], lessons: [Lesson(section: "Home", trigger: "T", move: "M", source: "B")])
         let ops = try plan(.week(form), Self.docs()).ops

@@ -50,6 +50,10 @@ private struct MealPlanPage: View {
     @State private var editing: MealPlan.Meal?
     @State private var asking = false
     @State private var shopping = false
+    /// What comes after the page that's closing: the review after new dinners, the list after the review.
+    @State private var reviewNext = false
+    @State private var listNext = false
+    @State private var showsList = false
 
     var body: some View {
         List {
@@ -57,7 +61,7 @@ private struct MealPlanPage: View {
                 if save != nil { Button("Plan Dinners with Claude", systemImage: "sparkles") { asking = true } }
                 NavigationLink { GroceriesView() } label: { LabeledContent { Text(plan.groceries > 0 ? "\(plan.groceries)" : "") } label: { Label("Grocery List", systemImage: "cart") } }
                 if plan.to_shop > 0, save != nil {
-                    Button("Add \(plan.to_shop == 1 ? "1 Meal's" : "\(plan.to_shop) Meals'") Ingredients to the List", systemImage: "cart.badge.plus") { shopping = true }
+                    Button("Shop for \(plan.to_shop == 1 ? "1 Meal" : "\(plan.to_shop) Meals")", systemImage: "cart.badge.plus") { shopping = true }
                 }
             }
             if !plan.earlier.isEmpty { Section("Still to Log") { ForEach(plan.earlier) { row($0, showsDay: true) } } }
@@ -78,8 +82,9 @@ private struct MealPlanPage: View {
         .listSectionSpacing(.compact)
         .sheet(item: $adding) { AddPlannedMealSheet(day: $0.day) }
         .sheet(item: $editing) { EditPlannedMealSheet(meal: $0) }
-        .sheet(isPresented: $asking) { PlanDinnersSheet(plan: plan) }
-        .sheet(isPresented: $shopping) { AddToGroceriesSheet() }
+        .sheet(isPresented: $asking, onDismiss: { if reviewNext { reviewNext = false; shopping = true } }) { PlanDinnersSheet(plan: plan) { reviewNext = true } }
+        .sheet(isPresented: $shopping, onDismiss: { if listNext { listNext = false; showsList = true } }) { AddToGroceriesSheet { listNext = true } }
+        .navigationDestination(isPresented: $showsList) { GroceriesView(goesToKroger: true) }
     }
 
     private func row(_ meal: MealPlan.Meal, showsDay: Bool = false) -> some View {
@@ -198,6 +203,7 @@ struct PlanDinnersSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Family.key) private var family = Family.usual
     let plan: MealPlan
+    let saved: () -> Void
     @State private var days: Set<String> = []
     @State private var words = ""
     @State private var drafts: [DinnerDraft]?
@@ -222,7 +228,7 @@ struct PlanDinnersSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if let drafts {
-                        SaveFormButton(problem: $problem) { .dinners(drafts.filter { kept.contains($0.id) }, make: Double(family), id: saveID) } done: { _ in dismiss() }.disabled(kept.isEmpty)
+                        SaveFormButton(problem: $problem) { .dinners(drafts.filter { kept.contains($0.id) }, make: Double(family), id: saveID) } done: { _ in saved(); dismiss() }.disabled(kept.isEmpty)
                     } else { Button("Plan") { ask() }.disabled(isAsking || days.isEmpty) }
                 }
             }

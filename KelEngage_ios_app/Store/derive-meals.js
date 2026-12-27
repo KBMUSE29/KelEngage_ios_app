@@ -47,6 +47,13 @@
       return (t + ' ' + u + (n > 1.001 ? plural : '')).trim();
     }).join(' + ');
   }
+  /** How much to buy, for working out how many packages: ounces, fluid ounces, packages or pieces; null when it can't tell. */
+  function toBuy(list) {
+    var a = (list || []).length === 1 ? list[0] : null, b = a && BASE[a.u];
+    if (!a) return null;
+    if (b) return b[0] === 'w' ? { n: a.n * b[1], u: 'oz' } : b[0] === 'g' ? { n: a.n * b[1] / 28.35, u: 'oz' } : b[0] === 'v' ? { n: a.n * b[1] / 6, u: 'fl oz' } : { n: a.n * b[1] / 29.57, u: 'fl oz' };
+    return /^(can|bunch|package|jar|head|bag|bottle)$/.test(a.u) ? { n: a.n, u: 'pack' } : a.u ? null : { n: a.n, u: 'each' };
+  }
   function rows(S, coll) { return (S[coll] || []).filter(function (x) { return x && !x.removed; }); }
   function meal(S, id) { var m = rows(S, 'planned_meals').filter(function (x) { return x.id === id; })[0]; if (!m) throw new Error('That meal isn’t in the plan anymore.'); return m; }
   function thing(S, id) { var g = rows(S, 'groceries').filter(function (x) { return x.id === id; })[0]; if (!g) throw new Error('That isn’t on the grocery list anymore.'); return g; }
@@ -165,7 +172,7 @@
   };
   KEPhone.groceries = function (S) {
     var NA = globalThis.NA, list = rows(S, 'groceries').sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
-    return { items: list.map(function (g) { return { id: g.id, name: g.name, key: g.key, amount: words(g.amounts, NA), meals: (g.meals || []).length > 2 ? 'For ' + g.meals.length + ' meals' : (g.meals || []).join(', '), checked: !!g.checked, in_cart: !!g.cart }; }) };
+    return { items: list.map(function (g) { return { id: g.id, name: g.name, key: g.key, amount: words(g.amounts, NA), buy: toBuy(g.amounts), meals: (g.meals || []).length > 2 ? 'For ' + g.meals.length + ' meals' : (g.meals || []).join(', '), checked: !!g.checked, in_cart: !!g.cart }; }) };
   };
   BODY.grocery_add = function (S, today, a, NA) {
     var f = food(a.data.text, NA); if (!String(a.data.text || '').trim()) throw new Error('Type what to buy.');

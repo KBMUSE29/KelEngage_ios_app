@@ -6,15 +6,15 @@
   function numbers(S, from, to, today) {
     var NA = globalThis.NA, KH = globalThis.KH, end = to < today ? to : today, u = NA.healthUnits(S.meta), hs = NA.healthSettings(S.meta);
     var out = { workouts_done: 0, workouts_planned: 0, exercise_minutes: 0, distance: 0, calories: null, logged_days: 0, weight_change: null, practice: 0, journal: 0, mind: 0 };
-    var file = planFile(S, NA, KH), entries = live(S), seen = {};
+    var file = planFile(S, NA, KH), entries = live(S), seen = {}, items = [];
     if (file) {
       var P = KH.planWeek, cur = P.currentWeek(file, today), weeks = P.previousWeeks(file, cur ? cur.weekStart : NA.addDays(today, 1), 6).concat(cur ? [cur] : []);
       weeks.forEach(function (w) { (w.items || []).forEach(function (it) {
         if (seen[it.id] || it.day < from || it.day > to) return;
-        seen[it.id] = 1; var done = P.isItemDone(it, entries);
-        if (it.skipped && !done) return;
-        out.workouts_planned++; if (done) out.workouts_done++;
+        seen[it.id] = 1; items.push(it);
       }); });
+      var w = workoutDays(items, function (it) { return P.isItemDone(it, entries); });
+      out.workouts_planned = w.total; out.workouts_done = w.done;
     }
     var km = 0, total = 0, mind = {};
     for (var d = from; d <= end; d = NA.addDays(d, 1)) {

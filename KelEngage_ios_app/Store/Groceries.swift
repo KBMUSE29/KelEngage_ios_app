@@ -5,7 +5,9 @@ import SwiftUI
 
 /// What `KEPhone.groceries` returns.
 struct GroceryList: Decodable {
-    struct Item: Decodable, Identifiable, Equatable { let id: String, name: String, key: String, amount: String, meals: String, checked: Bool, in_cart: Bool }
+    struct Item: Decodable, Identifiable, Equatable { let id: String, name: String, key: String, amount: String, buy: Buy?, meals: String, checked: Bool, in_cart: Bool }
+    /// How much, in `oz`, `fl oz`, `pack` or `each`.
+    struct Buy: Decodable, Equatable { let n: Double, u: String }
     let items: [Item]
 }
 /// What `KEPhone.toShop` returns.
@@ -28,13 +30,15 @@ extension StoreCopy.Save {
 }
 
 struct GroceriesView: View {
+    /// Straight on to Kroger's products, after the week's ingredients were reviewed.
+    var goesToKroger = false
     @State private var model = DerivedModel<GroceryList>("groceries")
-    var body: some View { StoreGate(model: model) { GroceriesPage(list: $0) }.navigationTitle("Grocery List") }
+    var body: some View { StoreGate(model: model) { GroceriesPage(list: $0, goesToKroger: goesToKroger) }.navigationTitle("Grocery List") }
 }
 
 private struct GroceriesPage: View {
     @Environment(\.storeSave) private var save
-    let list: GroceryList
+    let list: GroceryList, goesToKroger: Bool
     @State private var text = ""
     @State private var clearing = false
     @FocusState private var isTyping: Bool
@@ -53,13 +57,13 @@ private struct GroceriesPage: View {
                     }
                 }
             }
+            #if os(iOS)
+            KrogerSection(kroger: kroger, count: left.count)
+            #endif
             Section {
                 if left.isEmpty { Text(got.isEmpty ? "Nothing on the list. Add things here, or from your Meal Plan." : "You've got everything.").foregroundStyle(.secondary) }
                 ForEach(left) { row($0) }
             } header: { if !left.isEmpty { Text("\(left.count) to Get") } }
-            #if os(iOS)
-            KrogerSection(kroger: kroger, hasItems: !left.isEmpty)
-            #endif
             if !got.isEmpty {
                 Section {
                     ForEach(got) { row($0) }
@@ -71,7 +75,7 @@ private struct GroceriesPage: View {
             if !left.isEmpty { ToolbarItem(placement: .primaryAction) { ShareLink(item: left.map { [$0.amount, $0.name].filter { !$0.isEmpty }.joined(separator: " ") }.joined(separator: "\n")) } }
         }
         #if os(iOS)
-        .modifier(KrogerPages(kroger: kroger, items: left))
+        .modifier(KrogerPages(kroger: kroger, items: left, opens: goesToKroger))
         #endif
         .confirmationDialog("Clear what you've got?", isPresented: $clearing, titleVisibility: .visible) { Button("Clear \(got.count)", role: .destructive) { save?.run(.groceryClear) } }
     }
@@ -106,8 +110,9 @@ private struct GroceriesPage: View {
     }
 }
 
-/// What the planned meals need: untick what's already in the kitchen.
+/// What the planned meals need: untick what's already in the kitchen, then on to the list and Kroger.
 struct AddToGroceriesSheet: View {
+    let added: () -> Void
     @Environment(StoreCopy.self) private var copy
     @Environment(\.dismiss) private var dismiss
     @State private var need: ToShop?
@@ -125,12 +130,12 @@ struct AddToGroceriesSheet: View {
                             if picked.remove(item.id) == nil { picked.insert(item.id) }
                         }
                     }
-                } header: { Text("\(picked.count) to Buy") } footer: { Text("Untick what you already have. Amounts are for the servings you're making.") }
+                } header: { Text("\(picked.count) to Buy") } footer: { Text("Untick what you already have at home. Amounts are for the servings you're making. Next puts the rest on your grocery list, then finds it at Kroger. Nothing goes in your cart until you say so.") }
             }
-            .navigationTitle("Add to the List").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Review Groceries").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { SaveFormButton(title: "Add", problem: $problem) { .groceriesFromPlan(meals: need?.meals ?? [], items: Array(picked), id: id) } done: { _ in dismiss() }.disabled(need == nil) }
+                ToolbarItem(placement: .confirmationAction) { SaveFormButton(title: "Next", problem: $problem) { .groceriesFromPlan(meals: need?.meals ?? [], items: Array(picked), id: id) } done: { _ in added(); dismiss() }.disabled(need == nil) }
             }
         }
         .onAppear {
