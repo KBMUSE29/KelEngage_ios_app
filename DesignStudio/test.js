@@ -84,6 +84,13 @@ for (const c of ['find', 'help', 'replace', 'newScreen']) { command(c); if (c !=
   select(named('today', 'Briefing').id); command('copy'); await wait(200); await COMMANDS.paste[1](); ok('then a part copied here pastes', label(E([...sel][0]).el) === 'Briefing');
   newScreen('phone', blank('phone')); ok('a new screen covers nothing', !covers(byId.get([...sel][0])).length, covers(byId.get([...sel][0]))); }
 
+// Finished work: ids carry over, and only what Kel hasn't touched since is cleared
+{ const from = clone(byId.get('todos')), to = clone(from); let n = 0; flat(to.els).forEach(x => { x.e.id = 'z' + n++; }); const list = flat(to.els).find(x => x.e.t === 'section' && x.e.kids?.length > 2).e, was = flat(from.els).map(x => x.e); list.kids.splice(0, 0, { id: 'zz', t: list.kids[0].t, title: 'New one' }); const last = list.kids.at(-1), lastId = was[flat(to.els).findIndex(x => x.e === last) - 1].id; last.title = 'Other words'; carryIds(from, to);
+  ok('parts keep their ids around a new one', flat(to.els).filter(x => was.some(e => e.id === x.e.id)).length === was.length && last.id === lastId && !was.some(e => e.id === list.kids[0].id));
+  edit(() => { D.comments.push({ id: 'q1', n: 90, tab: 'iphone', screen: 'mind', x: 9, y: 9, text: 'One' }, { id: 'q2', n: 91, tab: 'iphone', screen: 'mind', x: 9, y: 9, text: 'Two, then more' }); byId.get('mind').notes = 'Bigger'; });
+  let d; edit(() => { d = takeFinished([{ screens: [{ id: 'mind', was: content(byId.get('mind')), notes: 'Bigger' }], comments: [{ id: 'q1', was: JSON.stringify(['One', []]), reply: 'Done' }, { id: 'q2', was: JSON.stringify(['Two', []]) }], asks: [{ screen: 'mind', text: 'Which ring?' }] }]); });
+  const q = id => D.comments.find(c => c.id === id); ok('finished work is cleared', d.screens[0] === 'Mind' && !byId.get('mind').notes && q('q1').done && q('q1').replies[0].text === 'Done'); ok('later words are kept', !q('q2').done && d.kept.length === 1); ok('Claude can ask', D.comments.some(asked) && d.asks === 1); }
+
 // Saving, undoing everything
 await flush(); const saved = JSON.parse(await webkit.messageHandlers.studio.postMessage({ do: 'load' })); ok('saved to disk', saved.flows.length === 1 && saved.screens.length === D.screens.length);
 D.dark = false; let steps = 0; while (undoStack.length && steps < 200) { travel(undoStack, redoStack); steps++; }

@@ -34,3 +34,5 @@ main{flex:1;display:flex;min-height:0}aside{width:264px;flex:none;display:flex;f
 .hit{outline:4px solid var(--note)!important;outline-offset:-4px;border-radius:14px}.can{cursor:pointer}.can:hover{filter:brightness(.93)}.arw{position:absolute;right:-60px;top:50%;font-size:32px;color:var(--note)}
 .exporting #top,.exporting aside,.exporting #hint,.exporting .hdl,.exporting .sbox,.exporting .hbox,.exporting #toast{display:none!important}
 #flow text{font:700 26px -apple-system;fill:#fff;text-anchor:middle;dominant-baseline:central}
+
+.pin.ask{background:#ff9500}.said{margin:3px 0 6px;white-space:pre-wrap;-webkit-user-select:text;user-select:text}.said.claude{border-left:3px solid #ff9500;padding-left:8px}

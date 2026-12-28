@@ -25,7 +25,8 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 | Mark up | C comment, P pen, M marker, A arrow, R box, T note. |
 | Try another idea | ⌘D on a screen makes a variation next to it. |
 | Compare with the app today | Hold \ |
-| Build it | Changes › Copy for Claude, then paste into Claude Code. |
+| Build it | Ask Claude Code to "implement my Studio changes", or paste Changes › Copy for Claude. |
+| Answer Claude | An orange ? is a question from Claude. Click it and type your answer. |
 
 ⌘/ lists every shortcut. The Checks panel lists small buttons, buttons that open nothing, and screens nothing opens.
 
@@ -37,13 +38,26 @@ The design saves itself to `~/Library/Application Support/Kel Engage Studio/`, n
 - `web/library.js`, `web/screens.css`: the parts, and how they look.
 - `web/screens.js`: the apps' screens as they are today, with **made-up data only**.
 - `web/app.js`, `web/app.css`: the canvas.
+- `web/finish.js`, `markup.js`: taking in what Claude has built (below).
 
 The screens open in dark mode, like Kel's phone (View › Dark Appearance switches). Colors, spacing and rows were matched to the app on an
 iPhone 16 Pro Max simulator on 2026-12-28; the search fields on Projects, To-dos, Waiting, Recipes and Card Characters are left out
 because the app hides them until you pull down.
 
+**When Kel asks for his Studio changes** (Claude):
+
+1. `node DesignStudio/markup.js read` prints every change, comment and drawing, with a picture of each marked-up screen. Look at the pictures.
+2. Build them in the apps. Draw each screen as built in `web/screens.js` and raise `SEED_VERSION`.
+3. Run the checks below, then `DesignStudio/build.sh --install`.
+4. `node DesignStudio/markup.js done …` lists what's finished, by the ids `read` printed; run it alone for how. List only what is really
+   built. For something unclear or partly done, use `ask:` and leave its comment out.
+
+Studio then saves a version, shows those screens as built, resolves the comments and clears the drawings. It does this when it opens, or in a
+few seconds if it's open and idle. Anything Kel changed after `read` is left alone. Never edit `design.json` by hand.
+If `Studio.swift` changed, Studio has to be quit and opened again.
+
 **When an app screen changes**, change it in `web/screens.js` too and raise `SEED_VERSION`: screens Kel hasn't touched update,
-and his own changes stay. Keep existing `id`s. Then run both checks:
+and his own changes stay. Keep existing screen `id`s (parts keep theirs by themselves). Then run both checks:
 
 ```bash
 node DesignStudio/check-screens.js

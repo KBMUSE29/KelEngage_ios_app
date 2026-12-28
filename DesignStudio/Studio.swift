@@ -96,6 +96,12 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
         buildMenus()
         web.load(URLRequest(url: URL(string: "studio://app/index.html")!))
         if !isTest { NSApp.activate() }
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isClosing, FileManager.default.fileExists(atPath: self.home.appending(path: "finished.json").path(percentEncoded: false)) else { return }
+                self.web.evaluateJavaScript("window.studioLook?.()", completionHandler: nil)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
@@ -114,6 +120,7 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
         web.callAsyncJavaScript(script, in: nil, in: .page) { result in
             switch result {
             case .success(let value): print(value)
+            case .failure where self.web.isLoading: return   // The canvas started again; the script runs again with it.
             case .failure(let error): print("FAILED:", (error as NSError).userInfo)
             }
             fflush(stdout)
@@ -146,6 +153,11 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             case "copy":
                 board.clearContents()
                 board.setString(text, forType: .string)
+            case "finished":
+                return (try? String(contentsOf: home.appending(path: "finished.json"), encoding: .utf8), nil)
+            case "finishedTaken":   // Only the list that was taken in: one written since stays for next time.
+                let url = home.appending(path: "finished.json")
+                if (try? String(contentsOf: url, encoding: .utf8)) == text { try FileManager.default.removeItem(at: url) }
             case "symbols":
                 return (StudioFiles.symbolNames, nil)
             case "saveVersion":

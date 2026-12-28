@@ -52,8 +52,8 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
 - `Shared/` compiles into both the iPhone and the watch app: keep it within watchOS 10 and run both test targets
   (`KelEngageTests`, `KelEngageWatch Watch AppTests`) after changing it.
 - `DesignStudio/` is **Kel Engage Studio**, the Mac app Kel designs these screens in (its README says how). When a screen changes in
-  the app, change it in `DesignStudio/web/screens.js` and raise `SEED_VERSION`. Kel's hand-off ("Copy for Claude") is saved in
-  `~/Library/Application Support/Kel Engage Studio/handoff.md`.
+  the app, change it in `DesignStudio/web/screens.js` and raise `SEED_VERSION`. For Kel's markup run `node DesignStudio/markup.js read`,
+  and after building it `node DesignStudio/markup.js done …`, which clears what's finished (steps in its README).
 - `PhoneShared/` compiles into the iPhone app and `KelEngageWidgetsExtension` (Soul widget, run Live Activity); both use
   the App Group. Update `TestFlight/WhatToTest.en-US.txt` with each change that goes to TestFlight.
 - The calendar copy sends only the default calendar unless Kel picks others (KelEngage never-happen: no work information).

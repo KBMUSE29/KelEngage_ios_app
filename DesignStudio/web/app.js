@@ -54,15 +54,18 @@ function index() {
 function bringUpToDate() {
   if (D.seed === SEED_VERSION) return;
   if ((D.seed || 1) < 2) D.dark = true;   // version 2 matched the screens to the app on Kel's phone, which is in dark mode
-  const old = new Map(D.base.map(s => [s.id, s]));
+  const old = new Map(D.base.map(s => [s.id, s])), next = SEED.map(s => old.has(s.id) ? carryIds(old.get(s.id), clone(s)) : clone(s)), added = new Set();
   let kept = 0;
-  for (const s of SEED) {
+  for (const s of next) {
     const mine = D.screens.find(x => x.id === s.id);
-    if (!mine) { if (!old.has(s.id)) D.screens.push(clone(s)); continue; }
+    if (!mine) { if (!old.has(s.id)) { D.screens.push(clone(s)); added.add(s.id); } continue; }
     if (old.has(s.id) && content(mine) === content(old.get(s.id))) Object.assign(mine, clone(s), { x: mine.x, y: mine.y }); else kept++;
   }
-  D.base = clone(SEED); D.seed = SEED_VERSION;
+  // Screens the app no longer has go too, unless Kel changed them.
+  for (const s of [...D.screens]) if (old.has(s.id) && !next.some(q => q.id === s.id) && content(s) === content(old.get(s.id))) retire(s);
+  D.base = clone(next); D.seed = SEED_VERSION;
   toast(`Screens updated to match the app.${kept ? ` ${kept} you changed were left alone.` : ''}`);
+  return added;
 }
 
 // ---------- Changes, undo, saving ----------
@@ -169,7 +172,7 @@ function overlay() {
       if (el.free || el.h) html.push(`<button class="hdl sz" data-h="size" title="Drag to resize" style="left:${r.x + r.w - 6}px;top:${r.y + r.h - 6}px"></button>`);
     }
   }
-  if (!D.hideNotes) visibleComments().forEach(k => { const p = commentPlace(k); if (p) html.push(`<button class="pin ${k.done ? 'done' : ''}" data-c="${k.id}" style="left:${c.x + p.x * c.z}px;top:${c.y + p.y * c.z}px" title="${esc(k.text)}">${k.n}</button>`); });
+  if (!D.hideNotes) visibleComments().forEach(k => { const p = commentPlace(k); if (p) html.push(`<button class="pin ${k.done ? 'done' : asked(k) ? 'ask' : ''}" data-c="${k.id}" style="left:${c.x + p.x * c.z}px;top:${c.y + p.y * c.z}px" title="${esc(asked(k) ? k.replies.at(-1).text : k.text)}">${asked(k) ? '?' : k.n}</button>`); });
   o.innerHTML = html.join('');
 }
 
@@ -194,16 +197,18 @@ function commentPlace(k) {
   if (k.screen) { const s = byId.get(k.screen); return s && { x: s.x + k.x, y: s.y + k.y }; }
   return { x: k.x, y: k.y };
 }
+const thread = k => (k.text ? `<p class="said">${esc(k.text)}</p>` : '') + (k.replies || []).map(r => `<p class="said ${r.by === 'Claude' ? 'claude' : ''}"><b>${esc(r.by)}</b> ${esc(r.text)}</p>`).join('');
 function commentPop(k, x, y) {
-  const p = popup(`<div style="width:290px"><textarea rows="4" placeholder="What should change here?">${esc(k.text)}</textarea><div class="row" style="margin-top:7px;justify-content:space-between"><span class="row"><button data-a="done">${k.done ? 'Reopen' : 'Resolve'}</button><button data-a="del">Delete</button></span><button class="main" data-a="ok">Save</button></div></div>`, x, y, () => save());
+  const answering = asked(k);   // Claude asked something: the words here are Kel's answer
+  const p = popup(`<div style="width:290px">${answering ? thread(k) : ''}<textarea rows="4" placeholder="${answering ? 'Your answer' : 'What should change here?'}">${answering ? '' : esc(k.text)}</textarea>${answering ? '' : thread({ ...k, text: '' })}<div class="row" style="margin-top:7px;justify-content:space-between"><span class="row"><button data-a="done">${k.done ? 'Reopen' : 'Resolve'}</button><button data-a="del">Delete</button></span><button class="main" data-a="ok">Save</button></div></div>`, x, y, () => save());
   const t = p.querySelector('textarea'), isNew = !D.comments.includes(k); let over = false;
-  const save = () => { if (over) return; over = true; const text = t.value.trim(); if (isNew ? text : text !== k.text) edit(() => { k.text = text; if (isNew) D.comments.push(k); }); else render(); };
+  const save = () => { if (over) return; over = true; const text = t.value.trim(); if (answering) return text ? edit(() => { k.replies.push({ by: 'Kel', text, at: new Date().toISOString() }); }) : render(); if (isNew ? text : text !== k.text) edit(() => { k.text = text; if (isNew) D.comments.push(k); }); else render(); };
   t.focus();
   t.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closePop(); } e.stopPropagation(); if (e.key === 'Escape') closePop(); };
   p.onclick = e => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'ok') closePop();
-    if (a === 'done' && !isNew) { over = true; closePop(); edit(() => { k.text = t.value.trim(); k.done = !k.done; }); }
+    if (a === 'done' && !isNew) { over = true; closePop(); edit(() => { const text = t.value.trim(); if (!answering) k.text = text; else if (text) k.replies.push({ by: 'Kel', text, at: new Date().toISOString() }); k.done = !k.done; }); }
     if (a === 'del') { over = true; closePop(); if (!isNew) edit(() => { D.comments = D.comments.filter(c => c !== k); }); }
   };
 }
@@ -365,9 +370,9 @@ function makeRoom(n, after) {
   const by = n.x + n.w + 90 - Math.min(...[...band].map(o => o.x));
   if (by > 0 && band.size) for (const o of band) o.x += by;
 }
-/** After an update a screen may be taller than before: rows it now reaches move down. Left alone when there's ink, which wouldn't move along. */
+/** After an update a screen may be taller than before: rows it now reaches move down. Left alone when there's ink off the screens, which wouldn't move along. */
 function clearRows() {
-  if (D.ink.length) return;
+  if (D.ink.some(i => !i.screen)) return;
   const all = shown().sort((a, b) => a.y - b.y);
   for (const a of all) for (const b of all) {
     const by = a.y + heightOf(a) + 90 - b.y;
@@ -713,9 +718,9 @@ function sidePanel() {
     } else { const k = thing(id); html = `<h3>Drawing</h3>${k?.kind === 'words' ? `<textarea data-f="text" rows="4">${esc(k.text)}</textarea>` : ''}<div class="row" style="margin-top:8px"><button data-cmd="delete">Delete</button></div>`; }
   } else if (sideTab === 'comments') {
     const list = [...D.comments].filter(c => !c.done || D.showDone);
-    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-a="newc">Add a Comment</button><button data-a="showdone" class="${D.showDone ? 'on' : ''}">Show Resolved</button></div>` + (list.map(c => { const s = byId.get(c.screen), e = at.get(c.el)?.el; return `<div class="card"><b>${c.n}</b> <span class="dim">${esc(s?.name || 'Canvas')}${e ? ' › ' + esc(describe(e)) : ''}</span><p>${esc(c.text)}</p><div class="row"><button data-cg="${c.id}">Show</button><button data-cd="${c.id}">${c.done ? 'Reopen' : 'Resolve'}</button></div></div>`; }).join('') || '<p class="empt">No comments. Press C, then click where the comment goes.</p>');
+    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-a="newc">Add a Comment</button><button data-a="showdone" class="${D.showDone ? 'on' : ''}">Show Resolved</button></div>` + (list.map(c => { const s = byId.get(c.screen), e = at.get(c.el)?.el; return `<div class="card"><b>${c.n}</b> <span class="dim">${esc(s?.name || 'Canvas')}${e ? ' › ' + esc(describe(e)) : ''}</span>${thread(c)}<div class="row"><button data-cg="${c.id}">Show</button><button data-cd="${c.id}">${c.done ? 'Reopen' : 'Resolve'}</button></div></div>`; }).join('') || '<p class="empt">No comments. Press C, then click where the comment goes.</p>');
   } else if (sideTab === 'changes') {
-    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="handoff" ${n || open ? '' : 'disabled'}>Copy for Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>` + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
+    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="handoff" ${n || open || D.ink.length ? '' : 'disabled'}>Copy for Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>` + (D.news ? `<div class="card"><b>Claude finished, ${new Date(D.news.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</b><ul>${D.news.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="dim">Your design from before is in File › Versions.</p><div class="row"><button data-a="hidenews">Hide</button></div></div>` : '') + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
   } else {
     const list = checks();
     html = `<p class="dim" style="margin:0 2px 10px">On the ${TABS.find(t => t[0] === T)[1]} tab. These are things to look at, not all are mistakes.</p>` + list.map(([title, items]) => `<div class="gh">${esc(title)} (${items.length})</div>${items.slice(0, 40).map(([id, text]) => `<button class="li" data-go="${esc(id)}"><span title="${esc(text)}">${esc(text)}</span></button>`).join('') || '<p class="dim" style="margin:0 8px">None.</p>'}`).join('');
@@ -752,6 +757,7 @@ $('#side').addEventListener('click', e => {
   if (d.cg) { const c = D.comments.find(x => x.id === d.cg); goTo(c.screen); const p = commentPlace(c); if (!c.screen && c.tab !== T) setTab(c.tab); if (!c.screen && p) fitTo([{ x: p.x - 300, y: p.y - 300, w: 600, h: 600 }]); sideTab = 'comments'; sidePanel(); }
   if (d.cd) edit(() => { const c = D.comments.find(x => x.id === d.cd); c.done = !c.done; });
   if (d.a === 'newc') setTool('comment');
+  if (d.a === 'hidenews') edit(() => { delete D.news; });
   if (d.a === 'showdone') edit(() => { D.showDone = !D.showDone; });
   if (d.a === 'link') linkMenu(id, r.left - 40, r.bottom + 4);
   if (d.a === 'follow') goTo(i.el.link);
@@ -795,7 +801,7 @@ function diffs() {
         const v = x => k === 'link' ? screenName(x) : x == null ? 'none' : typeof x === 'object' ? Object.entries(x).map(([a, c]) => `${a} ${c}`).join(' ') : `“${x}”`;
         lines.push(`${describe(o.e)}: ${NAMES[k] || (TYPES[e.t].fields.find(f => f[0] === k)?.[1] || k).toLowerCase()} from ${v(o.e[k])} to ${v(e[k])}`);
       }
-      if (e.note) lines.push(`${describe(e)}, note: ${e.note}`);
+      if (e.note && e.note !== o.e.note) lines.push(`${describe(e)}, note: ${e.note}`);
     }
     // New order among parts that were already together.
     for (const [l1, l2, nm] of [[b.els, s.els, 'the screen'], ...now.filter(x => x.e.kids && baseAt.get(x.e.id)?.e.kids).map(x => [baseAt.get(x.e.id).e.kids, x.e.kids, describe(x.e)])]) {
@@ -814,10 +820,11 @@ function handoff() {
   for (const [tab, name] of TABS) {
     const here = ds.filter(d => (byId.get(d.id) || base.get(d.id)).tab === tab); if (!here.length) continue;
     out.push(`## ${name}`, '');
-    for (const d of here) { const s = byId.get(d.id); out.push(`### ${d.name}`, '', ...(d.src ? [`Source: \`${d.src}\``, ''] : []), ...d.lines.map(l => `- ${l.replace(/\n/g, ' / ')}`), ''); if (s) out.push('How it should be now:', '', outline(s), ''); }
+    for (const d of here) { const s = byId.get(d.id); out.push(`### ${d.name} [${d.id}]`, '', ...(d.src ? [`Source: \`${d.src}\``, ''] : []), ...d.lines.map(l => `- ${l.replace(/\n/g, ' / ')}`), ''); if (s) out.push('How it should be now:', '', outline(s), ''); }
   }
-  if (open.length) out.push('## Comments', '', ...open.map(c => { const e = at.get(c.el)?.el; return `${c.n}. ${byId.get(c.screen)?.name || 'Canvas'}${e ? ` › ${describe(e)}` : ''}: ${c.text.replace(/\n/g, ' / ')}`; }), '');
-  const words = D.ink.filter(i => i.kind === 'words'); if (words.length) out.push('## Notes on the canvas', '', ...words.map(i => `- ${byId.get(i.screen)?.name || 'Canvas'}: ${i.text.replace(/\n/g, ' / ')}`), '');
+  if (open.length) out.push('## Comments', '', ...open.map(c => { const e = at.get(c.el)?.el; return `${c.n}. ${byId.get(c.screen)?.name || 'Canvas'}${e ? ` › ${describe(e)}` : ''}: ${[c.text, ...(c.replies || []).map(r => `${r.by}: ${r.text}`)].filter(Boolean).join(' / ').replace(/\n/g, ' / ')} [comment:${c.n}]`; }), '');
+  const words = D.ink.filter(i => i.kind === 'words'); if (words.length) out.push('## Notes on the canvas', '', ...words.map(i => `- ${byId.get(i.screen)?.name || 'Canvas'}: ${i.text.replace(/\n/g, ' / ')} [ink:${i.id}]`), '');
+  const marks = D.ink.filter(i => i.kind !== 'words'); if (marks.length) out.push('## Drawings', '', 'The pictures from `markup.js read` show them.', '', ...marks.map(i => `- ${{ pen: 'Pen', mark: 'Marker', arrow: 'Arrow', box: 'Box' }[i.kind] || i.kind} on ${byId.get(i.screen)?.name || 'the canvas'} [ink:${i.id}]`), '');
   if (D.flows.length) out.push('## Saved flows', '', ...D.flows.map(f => `- ${f.name}: ${f.steps.map(s => screenName(s.s) + (s.press && at.has(s.press) ? ` (press ${describe(at.get(s.press).el)})` : '')).join(' → ')}`), '');
   return out.join('\n');
 }
@@ -905,7 +912,7 @@ const doVersions = attempt(async () => {
   const list = await mac('versions'); if (!list.length) return toast('No versions yet. ⌘S saves one.');
   chooser('Open a version', list.map(f => [f.replace(/^\d+ |\.json$/g, ''), new Date(parseInt(f) * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }), attempt(async () => adopt(await mac('openVersion', { name: f }), 'Version opened. Undo goes back.'))]));
 });
-function adopt(text, words) { const next = JSON.parse(text); if (!Array.isArray(next.screens) || !Array.isArray(next.base)) throw new Error("That isn't a Kel Engage Studio design."); undoStack.push(pack()); const images = { ...D.images, ...next.images }; D = { comments: [], ink: [], flows: [], ...next, images }; Object.assign(IMAGES, images); redoStack = []; lastAt = Date.now(); drawn.forEach(n => n.node.remove()); drawn.clear(); bringUpToDate(); changed(); toast(words); }
+function adopt(text, words) { const next = JSON.parse(text); if (!Array.isArray(next.screens) || !Array.isArray(next.base)) throw new Error("That isn't a Kel Engage Studio design."); undoStack.push(pack()); const images = { ...D.images, ...next.images }; D = { comments: [], ink: [], flows: [], ...next, images }; Object.assign(IMAGES, images); redoStack = []; lastAt = Date.now(); drawn.forEach(n => n.node.remove()); drawn.clear(); const added = bringUpToDate(); index(); added?.forEach(id => placeNew(byId.get(id))); changed(); toast(words); }
 function replaceText() {
   const p = popup(`<h2>Replace Text</h2><div class="fr"><label>Find</label><input data-r="a"></div><div class="fr"><label>Replace with</label><input data-r="b"></div><p class="dim" data-r="n">On all three tabs. Capital letters matter.</p><div class="row" style="justify-content:flex-end"><button class="main" data-r="go" disabled>Replace All</button></div>`), g = k => p.querySelector(`[data-r=${k}]`), KEYS = ['title', 'text', 'detail', 'value', 'header', 'headerRight', 'footer', 'caption', 'ph', 'badge', 'note'];
   const hits = () => { const a = g('a').value, out = []; if (a) for (const { el } of at.values()) for (const k of KEYS) if (typeof el[k] === 'string' && el[k].includes(a)) out.push([el, k]); return out; };
@@ -931,7 +938,7 @@ const COMMANDS = {
   saveVersion: ['Save Version', () => promptBox('Name this version', new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), attempt(async name => { await mac('saveVersion', { name, text: JSON.stringify(D) }); toast(`Saved “${name}”. Find it under File › Versions.`); }))], versions: ['Versions', doVersions],
   export: ['Save a Copy', attempt(async () => { const n = await mac('export', { name: 'Kel Engage design', text: JSON.stringify(D) }); if (n) toast(`Saved ${n}.`); })], import: ['Open Design File', attempt(async () => { const t = await mac('import'); if (t) adopt(t, 'Opened. Undo goes back.'); })],
   picture: ['Export Picture', attempt(() => picture(false))], copyPicture: ['Copy Picture', attempt(() => picture(true))],
-  handoff: ['Copy Changes for Claude', attempt(async () => { const text = handoff(); let where = ''; if (bridge) where = await mac('handoff', { text }); await mac('copy', { text: where ? `Please make the design changes in ${where}\n\n${text}` : text }); toast('Copied. Paste it into Claude Code.'); })],
+  handoff: ['Copy Changes for Claude', attempt(async () => { const text = handoff(); let where = ''; if (bridge) where = await mac('handoff', { text }); await mac('copy', { text: where ? `Please make the design changes in ${where} (DesignStudio/README.md says how to read them, and how to clear them once they're built).\n\n${text}` : text }); toast('Copied. Paste it into Claude Code.'); })],
   find: ['Find', () => chooser('Jump to a screen, or run a command', [...D.screens.map(s => [s.name, `${TABS.find(t => t[0] === s.tab)[1]} · ${s.group}`, () => goTo(s.id)]), ...Object.entries(COMMANDS).filter(([k]) => !['find', 'tab1', 'tab2', 'tab3'].includes(k)).map(([, [n, f]]) => [n, 'Command', () => f()])])], replace: ['Replace Text', replaceText], help: ['Shortcuts', help],
 };
 function command(id) { closePop(); return COMMANDS[id]?.[1](); }
@@ -984,14 +991,25 @@ addEventListener('resize', () => { overlay(); if (!$('#play').hidden) drawPlay()
   let text = null, isNew = false;
   try { text = await mac('load'); } catch (e) { toast('Your saved design couldn’t be read: ' + (e?.message || e)); }
   try { if (text) { const d = JSON.parse(text); if (!Array.isArray(d.screens) || !Array.isArray(d.base)) throw new Error('not a design'); D = { comments: [], ink: [], flows: [], images: {}, ...d }; } } catch { await mac('keepBroken').catch(() => {}); toast('Your saved design was damaged. A copy was kept, and this is a new one.'); }
-  const older = D && D.seed !== SEED_VERSION;
-  if (!D) { D = fresh(); isNew = true; } else bringUpToDate();
+  const older = D && D.seed !== SEED_VERSION, before = text;
+  let list = null, taken = null;
+  try { list = D && await waitingFinished(); if (list && newest(list) > SEED_VERSION) list = null; if (list) await mac('saveVersion', { name: 'Before Claude’s update', text: before }); } catch (e) { list = null; toast('Claude’s finished work couldn’t be taken in: ' + (e?.message || e)); }
+  let added = new Set();
+  if (!D) { D = fresh(); isNew = true; } else added = bringUpToDate() || added;
+  if (list) { taken = takeFinished(list, added); D.news = { at: new Date().toISOString(), lines: finishedLines(taken) }; }
   Object.assign(IMAGES, D.images);
   index();
   if (isNew) for (const [t] of TABS) { T = t; drawn.forEach(n => n.node.remove()); drawn.clear(); for (const s of shown()) { const node = screenNode(s); $('#screens').append(node); drawn.set(s.id, { key: '', node, height: node.offsetHeight }); } tidy(t); }
   T = 'iphone'; drawn.forEach(n => n.node.remove()); drawn.clear();
+  if (older || taken) {
+    for (const [t] of TABS) { setTab(t); for (const id of added) { const s = byId.get(id); if (s?.tab === t) placeNew(s); } clearRows(); render(); cams[t] = null; }
+  }
   setTab('iphone');
-  if (older) { clearRows(); render(); }
-  if (isNew || older) saveSoon();
+  try { const v = JSON.parse(sessionStorage.getItem('view')); sessionStorage.removeItem('view'); if (v) { Object.assign(cams, v.cams); sideTab = v.sideTab; setTab(v.T); } } catch {}
+  if (isNew || older || taken) { saveSoon(); await flush(); }
+  if (taken && !unsaved) {
+    await mac('finishedTaken', { text: JSON.stringify(list, null, 1) }).catch(() => {});
+    toast(finishedLines(taken).join('. ') + '.', taken.asks ? 'Show Questions' : 'Show', () => { sideTab = taken.asks ? 'comments' : 'changes'; sidePanel(); });
+  }
   window.studioReady = true;
 })();
