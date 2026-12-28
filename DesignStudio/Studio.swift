@@ -144,8 +144,8 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
                 try Data(text.utf8).write(to: url, options: .atomic)
                 return (url.path(percentEncoded: false), nil)
             case "copy":
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
+                board.clearContents()
+                board.setString(text, forType: .string)
             case "symbols":
                 return (StudioFiles.symbolNames, nil)
             case "saveVersion":
@@ -171,7 +171,9 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             case "picture":
                 return (try await picture(body, name: name), nil)
             case "simulator":
-                return (try await simulatorScreenshot(), nil)
+                return (try await simulatorScreenshot(of: body["family"] as? String ?? "iOS"), nil)
+            case "clipboardPicture":
+                return (clipboardPicture(), nil)
             default:
                 return (nil, "Unknown request: \(what)")
             }
@@ -195,8 +197,8 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             return path
         }
         if body["copy"] as? Bool == true {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setData(png, forType: .png)
+            board.clearContents()
+            board.setData(png, forType: .png)
             return "Clipboard"
         }
         let panel = NSSavePanel()
@@ -209,14 +211,37 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
 
     private struct SimulatorError: LocalizedError { let errorDescription: String? }
 
-    /// What the running simulator shows, as a data URI.
-    private func simulatorScreenshot() async throws -> String {
+    /// Tests use a clipboard of their own, so they never touch Kel's.
+    private let board = CommandLine.arguments.contains("--script") ? NSPasteboard(name: .init("studio-test")) : NSPasteboard.general
+
+    /// A picture copied in another app, or a picture file copied in the Finder, as a data URI.
+    private func clipboardPicture() -> String? {
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]]) as? [URL]
+        // A copied file also carries its icon as a picture: the file itself is what was meant.
+        let copiedFile = board.types?.contains(.fileURL) == true
+        guard let image = files?.first.flatMap(NSImage.init(contentsOf:)) ?? (copiedFile ? nil : NSImage(pasteboard: board)),
+              let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return nil }
+        return "data:image/png;base64," + png.base64EncodedString()
+    }
+
+    /// What the running iPhone or Watch simulator shows, as a data URI.
+    private func simulatorScreenshot(of family: String) async throws -> String {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: file) }
-        let status = try await Task.detached {
+        let status: Int32 = try await Task.detached {
+            // Both kinds can be running at once: take the one this tab is about.
+            let list = Process(), out = Pipe()
+            list.executableURL = URL(filePath: "/usr/bin/xcrun")
+            list.arguments = ["simctl", "list", "devices", "booted", "-j"]
+            list.standardOutput = out
+            list.standardError = FileHandle.nullDevice
+            try list.run()
+            let found = try JSONSerialization.jsonObject(with: out.fileHandleForReading.readDataToEndOfFile()) as? [String: Any]
+            let devices = found?["devices"] as? [String: [[String: Any]]] ?? [:]
+            guard let id = devices.filter({ $0.key.contains(".\(family)-") }).values.joined().first?["udid"] as? String else { return 1 }
             let run = Process()
             run.executableURL = URL(filePath: "/usr/bin/xcrun")
-            run.arguments = ["simctl", "io", "booted", "screenshot", file.path(percentEncoded: false)]
+            run.arguments = ["simctl", "io", id, "screenshot", file.path(percentEncoded: false)]
             run.standardOutput = FileHandle.nullDevice
             run.standardError = FileHandle.nullDevice
             try run.run()
@@ -224,7 +249,7 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             return run.terminationStatus
         }.value
         guard status == 0, let data = try? Data(contentsOf: file) else {
-            throw SimulatorError(errorDescription: "No simulator is running. Start one in Xcode, open the screen, then try again.")
+            throw SimulatorError(errorDescription: "No \(family == "watchOS" ? "Apple Watch" : "iPhone") simulator is running. Start one in Xcode, open the screen, then try again.")
         }
         return "data:image/png;base64," + data.base64EncodedString()
     }

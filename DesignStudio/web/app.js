@@ -329,8 +329,8 @@ function addPart(t, where) {
 // ---------- Cut, copy, paste, delete ----------
 function copy() {
   const ids = tops(), scr = pickScreens();
-  if (ids.length) { clip = { kind: 'els', from: at.get(ids[0]).screen.id, items: ids.map(id => clone(at.get(id).el)) }; return ids.length; }
-  if (scr.length) { clip = { kind: 'screens', items: scr.map(id => clone(byId.get(id))) }; return scr.length; }
+  if (ids.length) { clip = { kind: 'els', from: at.get(ids[0]).screen.id, items: ids.map(id => clone(at.get(id).el)) }; onClipboard(clip.items); return ids.length; }
+  if (scr.length) { clip = { kind: 'screens', items: scr.map(id => clone(byId.get(id))) }; onClipboard(clip.items); return scr.length; }
   toast('Click something first.'); return 0;
 }
 function cut() { const n = copy(); if (!n) return; clip.cut = true; remove(true); toast(`Cut ${n === 1 ? '1 item' : n + ' items'}. Point where it goes and press ⌘V.`); }
@@ -359,11 +359,14 @@ function paste() {
 /** Moves what's to the right along, a whole shelf at a time, so `n` covers nothing. */
 function makeRoom(n, after) {
   const right = D.screens.filter(o => o.tab === n.tab && o !== after && o.x > after.x), band = new Set();
-  let top = n.y, end = n.y + heightOf(after), more = true;
+  let top = n.y, end = n.y + Math.max(n.h, heightOf(after)), more = true;
   while (more) { more = false; for (const o of right) if (!band.has(o) && o.y < end && o.y + heightOf(o) > top) { band.add(o); top = Math.min(top, o.y); end = Math.max(end, o.y + heightOf(o)); more = true; } }
   const by = n.x + n.w + 90 - Math.min(...[...band].map(o => o.x));
   if (by > 0 && band.size) for (const o of band) o.x += by;
 }
+/** Copying here also goes on the Mac's clipboard, so a picture there is always the newer thing to paste. */
+async function pasteAny() { const spot = { ...pointer }, pic = bridge && await mac('clipboardPicture'); if (pic) await addPicture(pic, 'Pasted picture', spot.on ? spot.x : null, spot.y); else paste(); }
+const onClipboard = items => { if (bridge) mac('copy', { text: items.map(i => i.name || describe(i)).join('\n') }).catch(() => {}); };
 function duplicate() {
   const ids = tops(), scr = pickScreens();
   if (scr.length && !ids.length) {
@@ -379,12 +382,16 @@ function nudge(dx, dy, big) {
   const { el, list } = at.get(ids[0]), i = list.indexOf(el), j = i + (dx + dy > 0 ? 1 : -1);
   if (j >= 0 && j < list.length) edit(() => { list.splice(i, 1); list.splice(j, 0, el); }, 'order');
 }
-function newScreen(kind, els, more = {}) {
+/** Slides a panel right until it covers nothing. */
+function clearSpot(s) { for (let i = 0; i < 400; i++) { const o = D.screens.find(q => q !== s && q.tab === s.tab && q.x < s.x + s.w + 30 && q.x + q.w + 30 > s.x && q.y < s.y + s.h + 60 && q.y + heightOf(q) + 60 > s.y); if (!o) return; s.x = o.x + o.w + (T === 'iphone' ? 90 : 50); } }
+function newScreen(kind, els, more = {}, place = null) {
   const size = { phone: [440, 956], sheet: [440, 956], cover: [440, 956], dialog: [440, 420], widget: [364, 170], watch: [184, 224], face: [184, 224], comp: [100, 100] }[kind];
   const r = $('#stage').getBoundingClientRect(), near = byId.get(pickScreens()[0]) || at.get(pickEls()[0])?.screen, w = toWorld(r.left + r.width / 2, r.top + 100);
   const s = { id: uid(), tab: T, group: near?.group || 'New', name: 'New screen', kind, src: '', w: size[0], h: size[1], status: 'Idea', els: els || [], x: Math.round(w.x - size[0] / 2), y: Math.round(w.y), ...more };
-  if (near) { const row = shown().filter(o => o.group === near.group); s.y = near.y; s.x = Math.max(...row.filter(o => o.y === near.y).map(o => o.x + o.w)) + (T === 'iphone' ? 90 : 50); }
-  edit(() => D.screens.push(s));
+  if (place) { s.group = 'Pictures'; s.x = Math.round(place.x - s.w / 2); s.y = Math.round(place.y - 40); clearSpot(s); edit(() => D.screens.push(s)); select(s.id); return s; }
+  let last = null;
+  if (near) { const row = shown().filter(o => o.group === near.group); s.y = near.y; s.x = Math.max(...row.filter(o => o.y === near.y).map(o => o.x + o.w)) + (T === 'iphone' ? 90 : 50); last = row.filter(o => o.y === near.y).sort((a, b) => a.x - b.x).at(-1); } else clearSpot(s);
+  edit(() => { if (last) makeRoom(s, last); D.screens.push(s); });
   goTo(s.id);
   return s;
 }
@@ -531,7 +538,7 @@ stage.addEventListener('contextmenu', e => {
   const id = e.target.closest('#screens [data-id]')?.dataset.id || e.target.closest('.scr')?.dataset.s || e.target.closest('[data-l]')?.dataset.l || e.target.closest('[data-ink]')?.dataset.ink;
   if (id && !sel.has(id)) select(id);
   const x = e.clientX, y = e.clientY, el = at.get(id), has = !!id;
-  menuPop([['Cut', '⌘X', cut, has], ['Copy', '⌘C', copy, has], ['Paste Here', '⌘V', paste, !!clip], ['Duplicate', '⌘D', duplicate, has], ['Delete', '⌫', remove, has], null,
+  menuPop([['Cut', '⌘X', cut, has], ['Copy', '⌘C', copy, has], ['Paste Here', '⌘V', () => command('paste')], ['Duplicate', '⌘D', duplicate, has], ['Delete', '⌫', remove, has], null,
     ...(el ? [['Add Below…', '+', () => addMenu(x, y)], ['Opens…', 'L', () => linkMenu(id, x, y)], ['Select What It’s In', 'esc', () => select(el.parent?.id || el.screen.id)], [el.el.hidden ? 'Unfade' : 'Fade Out', '', () => edit(() => { pickEls().forEach(i => { const q = at.get(i).el; q.hidden ? delete q.hidden : q.hidden = true; }); })], null] : []),
     ['Comment Here', '', () => { const k = { id: uid(), n: Math.max(0, ...D.comments.map(c => c.n)) + 1, tab: T, text: '' }; placeComment(k, { clientX: x, clientY: y }); commentPop(k, x, y); }], ['Play From Here', '⌘↩', () => command('play'), has]], x, y);
 });
@@ -547,17 +554,25 @@ $('#leftBody').addEventListener('pointerdown', e => {
   const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (!d) return addPart(t); d.ghost.remove(); showLanding(null); if (d.l) select(edit(() => put(d.e, d.l.screen, d.l.parent, d.l.index, d.l.at)).id); };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 });
-addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', attempt(async e => { e.preventDefault(); const x = e.clientX, y = e.clientY; for (const f of e.dataTransfer.files) if (f.type.startsWith('image/')) await addPicture(await readFile(f), f.name.replace(/\.\w+$/, ''), x, y); }));
+addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; if ($('#play').hidden) showLanding(landing({ t: 'image' }, e.clientX, e.clientY)); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) showLanding(null); });
+addEventListener('drop', attempt(async e => { e.preventDefault(); showLanding(null); if (!$('#play').hidden) return; const x = e.clientX, y = e.clientY, all = [...e.dataTransfer.files], pics = all.filter(f => f.type.startsWith('image/')); if (!pics.length) return toast('Only picture files can be dropped here.'); const onScreen = !!landing({ t: 'image' }, x, y); for (const f of pics) await addPicture(await readFile(f), f.name.replace(/\.\w+$/, ''), x, y, onScreen); }));
 const readFile = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("That picture couldn't be read.")); r.readAsDataURL(f); });
 /** A picture onto a screen becomes a component; onto the empty canvas, a screen of its own. */
-async function addPicture(src, name, x, y) {
-  const img = new Image(); img.src = src; await img.decode();
+async function addPicture(src, name, x, y, onScreen = true) {
+  const r = stage.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top) x = null;
+  const img = new Image(); img.src = src;
+  try { await img.decode(); } catch { throw new Error("That picture couldn't be opened."); }
+  // Every save holds every picture, so a camera photo is kept at a size that still looks sharp here.
+  const big = Math.max(img.width, img.height) / 2900;
+  if (big > 1) { const c = document.createElement('canvas'); c.width = img.width / big; c.height = img.height / big; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); src = c.toDataURL(src.startsWith('data:image/png') ? 'image/png' : 'image/jpeg', .88); }
   const id = uid(); D.images[id] = IMAGES[id] = src;
-  const e = { id: uid(), t: 'image', img: id }, l = x != null ? landing(e, x, y) : null;
+  const e = { id: uid(), t: 'image', img: id }, l = x != null && onScreen ? landing(e, x, y) : null;
   if (l && !l.free) { const w = l.screen.w - 40; e.h = Math.round(w * img.height / img.width); return select(edit(() => put(e, l.screen, l.parent, l.index)).id); }
+  if (l) { const at1 = toWorld(x, y), w = Math.min(100, l.screen.w * .6), h = w * img.height / img.width; e.free = { w: Math.round(w), h: Math.round(h) }; return select(edit(() => put(e, l.screen, null, undefined, { x: at1.x - l.screen.x - w / 2, y: at1.y - l.screen.y - h / 2 })).id); }
   const kind = T === 'watch' ? 'watch' : T === 'faces' ? 'face' : 'phone', w = kind === 'phone' ? 440 : 184, h = Math.round(w * img.height / img.width);
-  newScreen(kind, [{ ...e, h, free: { x: 0, y: 0, w, h } }], { name: name || 'Screenshot', w, h, shot: true });
+  newScreen(kind, [{ ...e, h, free: { x: 0, y: 0, w, h } }], { name: name || 'Screenshot', w, h, shot: true }, x != null ? toWorld(x, y) : null);
 }
 
 // ---------- Typing on the canvas ----------
@@ -892,7 +907,7 @@ const KEYS_HELP = [['Move around', [['Scroll', 'Move the canvas'], ['Pinch, or �
 function help() { popup(`<h2>Shortcuts</h2>${KEYS_HELP.map(([h, l]) => `<div class="gh">${h}</div>${l.map(([k, d]) => `<div class="mi"><span>${esc(d)}</span><span class="k">${esc(k)}</span></div>`).join('')}`).join('')}`); }
 
 const COMMANDS = {
-  undo: ['Undo', () => travel(undoStack, redoStack)], redo: ['Redo', () => travel(redoStack, undoStack)], cut: ['Cut', cut], copy: ['Copy', () => { const n = copy(); if (n) toast(`Copied ${n === 1 ? '1 item' : n + ' items'}. Point where it goes and press ⌘V.`); }], paste: ['Paste', paste], duplicate: ['Duplicate', duplicate], delete: ['Delete', () => remove()],
+  undo: ['Undo', () => travel(undoStack, redoStack)], redo: ['Redo', () => travel(redoStack, undoStack)], cut: ['Cut', cut], copy: ['Copy', () => { const n = copy(); if (n) toast(`Copied ${n === 1 ? '1 item' : n + ' items'}. Point where it goes and press ⌘V.`); }], paste: ['Paste', attempt(pasteAny)], duplicate: ['Duplicate', duplicate], delete: ['Delete', () => remove()],
   selectAll: ['Select All', () => { const id = pickEls()[0]; select(id ? at.get(id).list.map(e => e.id) : shown().map(s => s.id)); }],
   tab1: ['iPhone', () => setTab('iphone')], tab2: ['Watch', () => setTab('watch')], tab3: ['Complications', () => setTab('faces')],
   zoomIn: ['Zoom In', () => zoomAt(cam().z * 1.25)], zoomOut: ['Zoom Out', () => zoomAt(cam().z / 1.25)], zoom100: ['Actual Size', () => zoomAt(1)], zoomFit: ['Show Everything', () => fitTo(shown().map(screenRect))],
@@ -902,7 +917,7 @@ const COMMANDS = {
   original: ['Show Original', () => { showOriginal = !showOriginal; $('#hint').textContent = showOriginal ? 'The app as it is today. Press Original again to go back to your design.' : ''; render(); }], panels: ['Hide or Show Side Panels', () => { document.body.classList.toggle('nopanels'); overlay(); }],
   tidy: ['Tidy Up the Canvas', () => { edit(() => tidy(T)); fitTo(shown().map(screenRect)); toast('Lined up by group.', 'Undo', () => travel(undoStack, redoStack)); }],
   newScreen: ['New Screen', () => { const k = T === 'iphone' ? ['phone', 'sheet', 'cover', 'dialog', 'widget'] : T === 'watch' ? ['watch'] : ['face', 'comp']; if (k.length === 1) newScreen(k[0], blank(k[0])); else chooser('New…', k.map(x => [KINDS[x], '', () => newScreen(x, blank(x))])); }],
-  simulator: ['Add Simulator Screenshot', attempt(async () => { toast('Taking the screenshot…'); await addPicture(await mac('simulator'), 'Simulator'); })],
+  simulator: ['Add Simulator Screenshot', attempt(async () => { toast('Taking the screenshot…'); await addPicture(await mac('simulator', { family: T === 'iphone' ? 'iOS' : 'watchOS' }), 'Simulator'); toast('Added the simulator’s screen.'); })],
   saveVersion: ['Save Version', () => promptBox('Name this version', new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), attempt(async name => { await mac('saveVersion', { name, text: JSON.stringify(D) }); toast(`Saved “${name}”. Find it under File › Versions.`); }))], versions: ['Versions', doVersions],
   export: ['Save a Copy', attempt(async () => { const n = await mac('export', { name: 'Kel Engage design', text: JSON.stringify(D) }); if (n) toast(`Saved ${n}.`); })], import: ['Open Design File', attempt(async () => { const t = await mac('import'); if (t) adopt(t, 'Opened. Undo goes back.'); })],
   picture: ['Export Picture', attempt(() => picture(false))], copyPicture: ['Copy Picture', attempt(() => picture(true))],

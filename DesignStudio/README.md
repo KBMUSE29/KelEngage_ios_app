@@ -19,6 +19,8 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 | Cut, copy, paste | ⌘X or ⌘C, point where it goes, ⌘V. |
 | Add a button | Add panel: click or drag. Or the + under the selection. |
 | Say what it opens | Drag its arrow handle to a screen, or press L. |
+| Add a picture | Drop it from the Finder, or copy it in any app and press ⌘V: onto a screen, or empty canvas for a panel of its own. |
+| Bring in the real app | File › Add Simulator Screenshot: the iPhone simulator, or the Watch one on the Watch and Complications tabs. |
 | See the flow | ⌘↩ plays: each button pressed adds the next screen beside the last. Save it to replay or draw it on the canvas. |
 | Mark up | C comment, P pen, M marker, A arrow, R box, T note. |
 | Try another idea | ⌘D on a screen makes a variation next to it. |

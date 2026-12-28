@@ -33,8 +33,8 @@ let count = at.size; { const t = named('today', 'Meal').id, [x, y] = mid(t), to 
 
 // Cut, copy, paste, delete, buttons
 const btnId = named('today', 'The Week Ahead').id; click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
-{ const r = nodeOf(named('today-off', 'Book the dentist').id).getBoundingClientRect(); fire('pointermove', r.left + 60, r.bottom - 3); command('paste'); ok('paste where pointing', E(btnId)?.screen.id === 'today-off' && E(btnId).parent.t === 'section' && !!E(btnId).el.link, E(btnId)?.screen.id); }
-command('paste'); ok('second paste is a new copy', new Set([...at.keys()]).size === flat(D.screens.flatMap(s => s.els)).length);
+{ const r = nodeOf(named('today-off', 'Book the dentist').id).getBoundingClientRect(); fire('pointermove', r.left + 60, r.bottom - 3); await COMMANDS.paste[1](); ok('paste where pointing', E(btnId)?.screen.id === 'today-off' && E(btnId).parent.t === 'section' && !!E(btnId).el.link, E(btnId)?.screen.id); }
+await COMMANDS.paste[1](); ok('second paste is a new copy', new Set([...at.keys()]).size === flat(D.screens.flatMap(s => s.els)).length);
 command('delete'); command('undo'); ok('delete undoes', at.has(btnId));
 select('today'); count = at.size; addPart('button'); ok('add button', at.size === count + 2 || at.size === count + 1, at.size - count);
 { $('[data-lt=add]').click(); const p = $('[data-part=button]').getBoundingClientRect(), r = drawn.get('today-off').node.getBoundingClientRect(); count = at.size; fire('pointerdown', p.left + 20, p.top + 20); for (const [x, y] of [[p.left + 60, p.top + 60], [r.left + r.width / 2, r.top + r.height * .8]]) dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y })); dispatchEvent(new PointerEvent('pointerup', {})); ok('drag from Add', at.size > count && E([...sel][0])?.screen.id === 'today-off'); $('[data-lt=screens]').click(); }
@@ -66,6 +66,23 @@ command('tab2'); show('watch-now'); { const id = named('watch-now', '+ To-do').i
 command('original'); ok('original shown', true); ok('original blocks edits', (() => { const p = pack(); edit(() => { D.screens.pop(); }); return pack() === p; })()); command('original');
 command('dark'); command('largeText'); command('dark'); command('largeText');
 for (const c of ['find', 'help', 'replace', 'newScreen']) { command(c); if (c !== 'newScreen') ok(c + ' opens', !!$('.pop')); closePop(); }
+
+// Pictures: dropped on a screen, on empty canvas and on a watch face; pasted; and ones that can't be used
+{ const cv = document.createElement('canvas'); cv.width = 600; cv.height = 300; cv.getContext('2d').fillRect(0, 0, 600, 300);
+  const pic = async (type, name) => new File([await new Promise(r => cv.toBlob(r, type))], name, { type }), covers = s => shown().filter(o => o !== s && o.x < s.x + s.w && o.x + o.w > s.x && o.y < s.y + heightOf(s) && o.y + heightOf(o) > s.y).map(o => o.name);
+  const drop = async (files, x, y) => { const dataTransfer = new DataTransfer(); files.forEach(f => dataTransfer.items.add(f)); for (const t of ['dragover', 'drop']) fire(t, x, y, { dataTransfer }, DragEvent); await wait(300); };
+  setTab('iphone'); show('today', 'today-off'); let r = drawn.get('today-off').node.getBoundingClientRect(); await drop([await pic('image/png', 'photo.png')], r.left + r.width / 2, r.top + r.height * .8);
+  ok('picture dropped on a screen', E([...sel][0])?.el.t === 'image' && E([...sel][0]).screen.id === 'today-off' && E([...sel][0]).el.h === 200); ok('drop line cleared', !document.querySelector('.drop,.into'));
+  const x = r.left - 200, y = $('#stage').getBoundingClientRect().bottom - 60; fitTo(shown().map(screenRect)); cam().y += 700; moveCam(); n = D.screens.length; const was = { ...cam() }; await drop([await pic('image/jpeg', 'a.v2.jpg'), await pic('image/png', 'b.png')], 900, 200); const t1 = performance.now(); while (D.screens.length < n + 2 && performance.now() - t1 < 4000) await wait(50); const late = Math.round(performance.now() - t1);
+  const two = D.screens.slice(n), w = toWorld(900, 200); ok('two pictures on empty canvas', two.map(s => s.name).join() === 'a.v2,b' && Math.abs(two[0].x + two[0].w / 2 - w.x) < 2, [late, $('#toast').innerText, two.map(s => [s.name, s.x, s.y])]); ok('they cover nothing', !two.flatMap(covers).length, two.flatMap(covers)); ok('the view stays put', cam().x === was.x && cam().z === was.z);
+  let p = pack(); await drop([new File(['hi'], 'x.txt', { type: 'text/plain' })], 900, 200); ok('other files refused', pack() === p && $('#toast').innerText.includes('Only picture'));
+  await drop([new File(['junk'], 'bad.png', { type: 'image/png' })], 900, 200); ok('a damaged picture says so', pack() === p && $('#toast').innerText.includes("couldn't be opened"), $('#toast').innerText);
+  setTab('faces'); r = drawn.get('face-modular').node.getBoundingClientRect(); n = D.screens.length; await drop([await pic('image/png', 'face.png')], r.left + r.width / 2, r.top + r.height / 2); ok('picture dropped on a watch face', D.screens.length === n && E([...sel][0])?.el.free.w === 100 && E([...sel][0]).screen.id === 'face-modular');
+  // ⌘V: a picture from the clipboard, then something copied here, which is newer
+  setTab('iphone'); show('today', 'today-off'); await webkit.messageHandlers.studio.postMessage({ do: 'picture', copy: true, name: 'x', rect: [0, 0, 200, 100] });
+  r = drawn.get('today-off').node.getBoundingClientRect(); fire('pointermove', r.left + r.width / 2, r.top + r.height * .7); n = D.screens.length; const m = at.size; await COMMANDS.paste[1](); ok('picture pasted where pointing', at.size === m + 1 && E([...sel][0]).el.t === 'image' && E([...sel][0]).screen.id === 'today-off', [at.size - m, D.screens.length - n]);
+  select(named('today', 'Briefing').id); command('copy'); await wait(200); await COMMANDS.paste[1](); ok('then a part copied here pastes', label(E([...sel][0]).el) === 'Briefing');
+  newScreen('phone', blank('phone')); ok('a new screen covers nothing', !covers(byId.get([...sel][0])).length, covers(byId.get([...sel][0]))); }
 
 // Saving, undoing everything
 await flush(); const saved = JSON.parse(await webkit.messageHandlers.studio.postMessage({ do: 'load' })); ok('saved to disk', saved.flows.length === 1 && saved.screens.length === D.screens.length);
