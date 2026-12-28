@@ -102,6 +102,13 @@ struct InboxItem: Codable, Equatable, Identifiable {
     /// Set on `scanned_food` (and `date` on every Health kind).
     var date: String? = nil
     var calories: Double? = nil
+    /// `weight`, `meal_note` and `recent_meal`: what waits on the iPhone's Today for a tap.
+    var kg: Double? = nil
+    var text: String? = nil
+    var key: String? = nil
+    var name: String? = nil
+    /// True when the Companion saved the change to the shared store at once: it never was in the inbox.
+    var applied: Bool? = nil
 }
 
 /// A food from the barcode lookup with the servings Kel set: `scanned_food` sends these totals, and Kel Engage logs

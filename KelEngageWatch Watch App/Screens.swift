@@ -297,10 +297,12 @@ struct MoreView: View {
                     ForEach(store.queue) { item in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.change.summary).lineLimit(2)
-                            Text(item.isSent ? (item.change.waitsForPhone ? "sent · confirm on your phone" : "sent · waiting for your phone") : (item.lastError ?? "queued"))
+                            Text(item.applied == true ? "saved" : item.isSent ? (item.change.waitsForPhone ? "sent · confirm on your phone" : "sent · waiting for your phone") : (item.lastError ?? "queued"))
                                 .font(.caption2).foregroundStyle(.secondary)
-                            Button("Cancel", role: .destructive) { Task { await store.cancel(item.cid) } }
-                                .font(.caption)
+                            if item.applied != true {
+                                Button("Cancel", role: .destructive) { Task { await store.cancel(item.cid) } }
+                                    .font(.caption)
+                            }
                         }
                     }
                 }

@@ -24,7 +24,7 @@ struct ContentView: View {
             IntervalRunView(runner: .shared).interactiveDismissDisabled()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.refresh() } }
+            if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
         }
         .task { await store.refresh() }
     }
@@ -72,7 +72,7 @@ struct TaskRow: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(done ? "Checked off, waiting for your phone" : "Check off \(task.title)")
+            .accessibilityLabel(done ? "Checked off" : "Check off \(task.title)")
 
             VStack(alignment: .leading, spacing: 2) {
                 if let project = task.project {
@@ -89,7 +89,7 @@ struct TaskRow: View {
                         }
                         .font(.caption)
                     } else {
-                        Label("waiting for your phone", systemImage: "clock").font(.caption2).foregroundStyle(.secondary)
+                        Label(store.isWaitingForPhone(task.id) ? "waiting for your phone" : "saving", systemImage: "clock").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }

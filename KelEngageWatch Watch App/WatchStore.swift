@@ -22,6 +22,8 @@ final class WatchStore {
         var nextTry: Date
         var serverID: String?
         var lastError: String?
+        /// The Companion saved it to the shared store: it's done, and goes with the next lists.
+        var applied: Bool?
         var id: String { cid }
         var isSent: Bool { serverID != nil }
     }
@@ -96,9 +98,9 @@ final class WatchStore {
         guard isPaired, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        await flush()
+        await send()
         do {
-            let state = try await api.state()
+            let state = try await api.state(today: ISO8601.localDay())
             snapshot = Self.newest(snapshot, fetched: state.snapshot)
             inbox = state.inbox
             fetchedAt = .now
@@ -137,25 +139,52 @@ final class WatchStore {
     /// Queues a change and tries to send it straight away. Returns its client id (for Undo).
     @discardableResult
     func enqueue(_ change: Change) -> String {
-        let pending = Pending(cid: UUID().uuidString, change: change, created: .now, nextTry: .now)
+        // A check-off waits out its Undo: once sent it's saved for good.
+        let wait: TimeInterval = if case .checkOff = change { Self.undoTime } else { 0 }
+        let pending = Pending(cid: UUID().uuidString, change: change, created: .now, nextTry: .now.addingTimeInterval(wait))
         queue.append(pending)
         saveQueue()
         publishComplication()
-        Task { await flush() }
+        if wait > 0 { scheduleRetry() } else { Task { await flush() } }
         return pending.cid
     }
 
-    /// Sends every queued change that is due, oldest first.
+    /// How long Undo shows after a check-off, and a little more.
+    static let undoTime: TimeInterval = 3.5
+
+    /// Sends what is due, then reads the lists again if something was saved, so the next step shows.
     func flush() async {
-        guard isPaired else { return }
+        if await send() { await refresh() }
+    }
+
+    /// The app is leaving the screen: send now what was waiting out its Undo, while the watch still lets it.
+    func sendBeforeLeaving() {
+        guard queue.contains(where: { !$0.isSent && $0.attempts == 0 }) else { return }
+        for item in queue where !item.isSent && item.attempts == 0 { update(item.cid) { $0.nextTry = .now } }
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Sending changes") { expired in
+            guard !expired else { return }
+            let done = DispatchSemaphore(value: 0)
+            Task { @MainActor in await self.flush(); done.signal() }
+            _ = done.wait(timeout: .now() + 20)
+        }
+    }
+
+    /// Sends every queued change that is due, oldest first. True when one was saved to the shared store.
+    @discardableResult
+    private func send() async -> Bool {
+        guard isPaired else { return false }
+        var saved = false
         for item in queue where !item.isSent && item.nextTry <= .now {
+            // Undone while an earlier one was being sent.
+            guard queue.contains(where: { $0.cid == item.cid }) else { continue }
             do {
-                let echoed = try await api.post(item.change, cid: item.cid)
-                update(item.cid) { $0.serverID = echoed.id; $0.lastError = nil }
+                let echoed = try await api.post(item.change, cid: item.cid, liveToday: ISO8601.localDay())
+                update(item.cid) { $0.serverID = echoed.id; $0.applied = echoed.applied; $0.lastError = nil }
+                if echoed.applied == true { saved = true }
             } catch CompanionAPI.APIError.unauthorized {
                 unpair()
                 lastError = CompanionAPI.APIError.unauthorized.errorDescription
-                return
+                return false
             } catch CompanionAPI.APIError.rejected(let status, _) {
                 // Retrying can't help; drop it and say why (design §4).
                 queue.removeAll { $0.cid == item.cid }
@@ -170,11 +199,12 @@ final class WatchStore {
         }
         saveQueue()
         scheduleRetry()
+        return saved
     }
 
     /// Undo / Cancel: drops a change still on the watch, or deletes it from the inbox if it was sent.
     func cancel(_ cid: String) async {
-        guard let item = queue.first(where: { $0.cid == cid }) else { return }
+        guard let item = queue.first(where: { $0.cid == cid }), item.applied != true else { return }
         if let serverID = item.serverID {
             do { try await api.cancel(inboxID: serverID) } catch { lastError = error.localizedDescription; return }
         }
@@ -195,6 +225,9 @@ final class WatchStore {
         queue.contains { if case .planDone(let id, _, _) = $0.change { id == itemID } else { false } }
             || inbox.contains { $0.kind == "plan_done" && $0.item_id == itemID }
     }
+
+    /// Checked off here and handed over, but not in Kel Engage yet.
+    func isWaitingForPhone(_ taskID: String) -> Bool { inbox.contains { $0.kind == "check_off" && $0.task_id == taskID } }
 
     func pendingCID(forCheckOff taskID: String) -> String? {
         queue.first { if case .checkOff(let id, _) = $0.change { id == taskID } else { false } }?.cid

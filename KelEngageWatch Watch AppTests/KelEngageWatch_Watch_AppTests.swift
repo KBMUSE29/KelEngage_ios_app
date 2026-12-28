@@ -85,4 +85,13 @@ struct CompanionContractTests {
         #expect(WatchStore.newest(phone, fetched: nil) == phone)
         #expect(WatchStore.newest(lists(nil), fetched: web) == web)
     }
+
+    @Test func aChangeSavedAtOnceSaysSo() throws {
+        let saved = try JSONDecoder().decode(InboxItem.self, from: Data(#"{"id":"w1","kind":"check_off","task_id":"t","title":"x","applied":true}"#.utf8))
+        #expect(saved.applied == true)
+        // A queue written by an earlier build still opens.
+        let old = #"[{"cid":"abc12345","change":{"addTodo":{"title":"Milk","top":false}},"created":0,"attempts":0,"nextTry":0}]"#
+        #expect(try JSONDecoder().decode([WatchStore.Pending].self, from: Data(old.utf8)).first?.applied == nil)
+        #expect(WatchStore.undoTime > 3, "sent only after Undo is gone")
+    }
 }

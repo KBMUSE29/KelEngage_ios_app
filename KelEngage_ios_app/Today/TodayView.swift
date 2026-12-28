@@ -150,6 +150,7 @@ private struct TodayPage: View {
             trainingSection
             soulSection
             WaitingSavesSection()
+            FromWatchSection(sheet: $sheet)
             MealDraftsSection(sheet: $sheet)
             if !store.queue.isEmpty { onTheWaySection }
             FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)

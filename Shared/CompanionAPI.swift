@@ -49,8 +49,10 @@ struct CompanionAPI {
         return try JSONDecoder().decode(Paired.self, from: data).token
     }
 
-    func state() async throws -> StateResponse {
-        let data = try await send("api/state", method: "GET")
+    /// `today` (the device's day) asks for lists made from the shared store now, which needs Full data; otherwise, or
+    /// from an older Companion, they are the copy Engage web last sent.
+    func state(today: String? = nil) async throws -> StateResponse {
+        let data = try await send("api/state", method: "GET", query: today.map { [URLQueryItem(name: "today", value: $0)] } ?? [])
         do {
             return try JSONDecoder().decode(StateResponse.self, from: data)
         } catch {
@@ -59,8 +61,11 @@ struct CompanionAPI {
     }
 
     /// POST /api/inbox. A repeat with the same cid answers with the first change (200), so retries are safe.
-    func post(_ change: Change, cid: String) async throws -> InboxItem {
-        let data = try await send("api/inbox", method: "POST", json: change.body(cid: cid, from: from))
+    /// `liveToday` (the device's day) asks for it to be saved to the shared store at once; `applied` says it was.
+    func post(_ change: Change, cid: String, liveToday: String? = nil) async throws -> InboxItem {
+        var body = change.body(cid: cid, from: from)
+        if let liveToday { body["live"] = true; body["today"] = liveToday }
+        let data = try await send("api/inbox", method: "POST", json: body)
         return try JSONDecoder().decode(InboxItem.self, from: data)
     }
 

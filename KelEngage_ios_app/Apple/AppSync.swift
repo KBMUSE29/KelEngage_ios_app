@@ -102,7 +102,9 @@ final class AppSync {
     private var lists: Snapshot? {
         let copy = AppServices.storeCopy
         if upload.usesDeviceToken, copy.isComplete, !copy.notAllowed,
-           let snap = try? Rules.shared.derive("snapshot", state: copy.state(), revision: copy.revision, today: ISO8601.localDay(), as: Snapshot.self) {
+           // Dated when this copy was read, not now: the watch reads the store too, and must not get older lists as newer ones.
+           let snap = try? Rules.shared.derive("snapshot", state: copy.state(), revision: copy.revision, today: ISO8601.localDay(),
+                                               arg: copy.updatedAt.map(StoreCopy.isoTime), as: Snapshot.self) {
             return snap
         }
         return today.snapshot

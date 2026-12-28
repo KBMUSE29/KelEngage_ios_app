@@ -1,3 +1,9 @@
+New in build 20:
+- Watch: your lists now come straight from the shared database, so they're current without opening Engage on the iPhone or the web.
+  Check-offs, new to-dos and finished training save there at once. A check-off is sent after its Undo goes away.
+- Today: weights and meals you send from the watch wait under To Confirm. Tap Save, or Estimate for a meal in words. Swipe to
+  dismiss one. Update Engage in the iPhone's Watch app to get the watch part.
+
 New in build 19:
 - Watch: an interval timer. In Engage on the watch, scroll to Health and tap Intervals. Turn the Crown to set how long to
   exercise, how long the break is and how many rounds, then Start. The watch taps your wrist at each change, also with your

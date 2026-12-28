@@ -81,6 +81,7 @@ final class TodayStore {
             queue = Self.stillWaiting(queue, inbox: state.inbox, asked: asked)
             if persists { Files.write(Cache(snapshot: snapshot, inbox: inbox, fetchedAt: .now), to: Self.cacheFile) }
             saveQueue()
+            await dropHandled()
         } catch {
             problem = error.localizedDescription
         }
@@ -156,6 +157,38 @@ final class TodayStore {
         }
         queue.removeAll { $0.cid == cid }
         saveQueue()
+    }
+
+    // MARK: - From the watch or the work page
+
+    /// Weights and meals sent from the watch or the work page: each waits for Kel's tap here (never-happen #5).
+    var toConfirm: [InboxItem] {
+        let mine = Set(queue.compactMap(\.serverID))
+        return inbox.filter { ["weight", "meal_note", "recent_meal"].contains($0.kind) && $0.date != nil && !mine.contains($0.id) && !handled.contains($0.id) }
+    }
+
+    /// Saved or dismissed here. Remembered until the Companion has dropped it, so one whose removal didn't get through
+    /// never shows, or saves, a second time.
+    private(set) var handled: [String] = UserDefaults.standard.stringArray(forKey: "handledInbox") ?? []
+
+    func finish(_ id: String) {
+        if !handled.contains(id) { handled.append(id) }
+        saveHandled()
+        Task { await dropHandled() }
+    }
+
+    private func dropHandled() async {
+        guard let api = companion() else { return }
+        for id in handled where inbox.contains(where: { $0.id == id }) {
+            guard (try? await api.cancel(inboxID: id)) != nil else { continue }
+            inbox.removeAll { $0.id == id }
+        }
+    }
+
+    private func saveHandled() {
+        // The inbox keeps an item 30 days; 300 is far more than arrive in that time.
+        handled = Array(handled.suffix(300))
+        if persists { UserDefaults.standard.set(handled, forKey: "handledInbox") }
     }
 
     // MARK: - What the screens ask
