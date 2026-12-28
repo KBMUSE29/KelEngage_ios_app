@@ -119,6 +119,8 @@ struct ActionsLists: Decodable, Equatable {
     let groups: [Group]
     let projects: [ProjectGroup]
     let all_todos: [Item]
+    /// Checked off today, project steps too, the latest first.
+    var done: [Item]? = nil
     /// The same to-dos' ids with a due day first, soonest on top (NA.dueFirst).
     let due_first: [String]
     let later: [Item]

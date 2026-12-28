@@ -121,6 +121,7 @@ struct DayLogView: View {
         DayLogPage(day: day, move: move)
             .id(day)
             .navigationTitle("Logger")
+            .appPage()
             .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -503,6 +504,7 @@ struct TrendsView: View {
         TrendsPage(range: range, pick: $range)
             .id(range)
             .navigationTitle("Trends")
+            .appPage()
     }
 }
 
@@ -600,7 +602,7 @@ struct RecipesView: View {
     @AppStorage("recipesSort") private var sort = "logged"
 
     var body: some View {
-        RecipesPage(sort: sort, pick: $sort).id(sort).navigationTitle("Recipes")
+        RecipesPage(sort: sort, pick: $sort).id(sort).navigationTitle("Recipes").appPage()
     }
 }
 

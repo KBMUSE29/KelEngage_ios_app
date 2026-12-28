@@ -186,6 +186,39 @@ var BODY = {
     var e = NA.byId(S.entries || [], a.id);
     if (!e || !e.deleted) return { ops: [], note: '' };
     return { ops: NA.restoreEntry(S, a.id, a.now), note: 'Restored' };
+  },
+  /* Undo of a check-off, at once or later the same day: what Engage web's Undo saves (NA.checkOff › undo), worked out
+   * from the to-do's log entry. Nothing is deleted: the entry is marked undone and a repeat's next copy is archived. */
+  uncheck: function (S, today, a, NA) {
+    function upd(path, data) { return { op: 'update', path: path, data: Object.assign(data, { updated: a.now }) }; }
+    var t = NA.byId(S.tasks || [], a.id);
+    if (!t || !NA.isLive(t)) throw new Error('That to-do isn’t in Kel Engage anymore.');
+    if (t.status !== 'done') return { ops: [], note: '' };
+    var entry = (S.log || []).filter(function (l) { return l && l.task_id === t.id && !l.undone && (l.kind || 'done') === 'done'; })
+      .sort(function (x, y) { return x.ts < y.ts ? 1 : x.ts > y.ts ? -1 : 0; })[0];
+    var ops = [], next = entry ? NA.byId(S.tasks || [], 't-r-' + entry.id) : null;
+    if (next && next.status === 'done') throw new Error('It has come back and been done again since, so undo that one first.');
+    var waits = (S.waiting || []).some(function (w) { return w && w.task_id === t.id && !w.received_at && !w.archived; });
+    ops.push(upd('tasks/' + t.id, { status: waits ? 'waiting' : 'queued', done_at: null }));
+    if (entry) ops.push(upd('log/' + entry.id, { undone: true }));
+    if (next && NA.isLive(next)) ops.push(upd('tasks/' + next.id, { status: 'archived', archived_at: a.now }));
+    if (t.project_id) {
+      // One op per document: the plan's own order decides which step is next.
+      NA.normalizePlan(NA.applyOps(S, ops), t.project_id, a.now).forEach(function (o) {
+        var mine = ops.filter(function (x) { return x.path === o.path; })[0];
+        if (mine) Object.assign(mine.data, o.data); else ops.push(o);
+      });
+    }
+    return { ops: ops, note: 'Back on your list' };
+  },
+  /* Undo of a workout's Done: removes the entry that tap made. Other exercise that day still counts. */
+  plan_undone: function (S, today, a, NA, KH) {
+    var week = KH.planWeek.currentWeek(planFile(S, NA, KH), today);
+    var it = week ? week.items.filter(function (x) { return x.id === a.id; })[0] : null;
+    if (!it) throw new Error('That training item isn’t in this week’s plan anymore.');
+    var mine = (S.entries || []).filter(function (e) { return e && !e.deleted && KH.planWeek.isItemLogged(it, [e]); })[0];
+    if (!mine) throw new Error('It’s done because other exercise is logged that day. To undo it, delete that exercise in Body.');
+    return { ops: NA.removeEntry(S, mine.id, a.now), note: it.activity + ' isn’t done' };
   }
 };
 
@@ -215,6 +248,9 @@ var KEPhone = {
         }) };
       }),
       all_todos: NA.openTodos(S, today).map(function (t) { return slim(t); }),
+      done: (S.tasks || []).filter(function (t) { return t && NA.isLive(t) && t.status === 'done' && t.done_at && NA.localDate(t.done_at) === today; })
+        .sort(function (x, y) { return x.done_at < y.done_at ? 1 : x.done_at > y.done_at ? -1 : 0; })
+        .map(function (t) { return slim(t, t.project_id ? NA.byId(S.projects || [], t.project_id) : null); }),
       due_first: NA.dueFirst(NA.openTodos(S, today)).map(function (t) { return t.id; }),
       later: NA.comingBack(S, today).map(function (t) { return slim(t); }),
       todos_time: NA.todosTimeLabel(S, today) || ''

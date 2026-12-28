@@ -78,6 +78,7 @@ struct RunDetailView: View {
                 }
             }
         }
+        .appPage()
         .task {
             do {
                 detailed = try await healthStore.loadDetails(for: run)

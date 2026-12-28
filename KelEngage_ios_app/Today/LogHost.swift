@@ -32,8 +32,8 @@ struct LogHost: ViewModifier {
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .scan: ScanFoodView { record($0) }
-                case .meal: LogMealSheet()
-                case .draft(let draft): LogMealSheet(draft: draft)
+                case .meal: LogMealSheet(log: record)
+                case .draft(let draft): LogMealSheet(draft: draft, log: record)
                 case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
                 case .todo: AddTodoSheet { record($0) }
                 case .exercise: LogExerciseSheet()
@@ -42,10 +42,18 @@ struct LogHost: ViewModifier {
             .sensoryFeedback(.success, trigger: logged)
     }
 
+    private static func undo(_ request: StoreCopy.Save) -> StoreCopy.Save? {
+        switch request {
+        case .checkOff(let id): .uncheck(id)
+        case .planDone(let id): .planUndone(id)
+        default: nil
+        }
+    }
+
     private func record(_ change: Change) {
         logged += 1
         if let storeSave, let request = StoreCopy.Save(change) {
-            storeSave.run(request) { _ = store.enqueue(change) }
+            storeSave.run(request, undo: Self.undo(request)) { _ = store.enqueue(change) }
         } else {
             _ = store.enqueue(change)
         }

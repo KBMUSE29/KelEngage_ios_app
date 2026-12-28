@@ -8,6 +8,7 @@ struct TrainingView: View {
     var body: some View {
         StoreGate(model: model) { TrainingPage(week: $0) }
             .navigationTitle("Training")
+            .appPage()
     }
 }
 
@@ -47,27 +48,24 @@ private struct TrainingPage: View {
                 Section {
                     LabeledContent("This week", value: "\(week.done) of \(week.total) \(week.total == 1 ? "workout" : "workouts") done")
                     planButton
+                } footer: {
+                    if canEdit { Text("Touch and hold a workout, then drag it to another day.") }
                 }
                 let past = week.days.filter(\.past)
                 if !past.isEmpty {
                     Section {
-                        DisclosureGroup("Earlier this week", isExpanded: $pastOpen) {
-                            ForEach(past) { day in
-                                Text(DayText.short(day.day) ?? day.day).font(.subheadline.bold()).foregroundStyle(.secondary)
-                                items(day)
+                        Button { withAnimation { pastOpen.toggle() } } label: {
+                            HStack {
+                                Text("Earlier This Week").foregroundStyle(Color.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.bold()).rotationEffect(.degrees(pastOpen ? 90 : 0))
                             }
                         }
+                        .accessibilityValue(pastOpen ? "Open" : "Closed")
                     }
+                    if pastOpen { ForEach(past) { daySection($0) } }
                 }
-                ForEach(week.days.filter { !$0.past }) { day in
-                    Section {
-                        items(day)
-                        if canEdit { Button("Add Workout", systemImage: "plus") { sheet = .add(day: day.day) }.font(.callout) }
-                    } header: {
-                        Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day)
-                            .foregroundStyle(day.is_today ? Color.accentColor : .secondary)
-                    }
-                }
+                ForEach(week.days.filter { !$0.past }) { daySection($0) }
             }
             goals
             Section("Weekly Schedule") {
@@ -93,6 +91,9 @@ private struct TrainingPage: View {
             StoreFooter(saves: false)
         }
         .listSectionSpacing(.compact)
+        .reorderContainer(for: Slot.self, in: String.self, isEnabled: canEdit) { change in
+            for id in change.sources { moved(id, to: change.destination.collectionID) }
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .ai(let adjust): PlanWithAISheet(adjust: adjust)
@@ -109,13 +110,40 @@ private struct TrainingPage: View {
         if canEdit { Button(isPlanned ? "Adjust This Week with AI" : "Plan This Week with AI", systemImage: "sparkles") { sheet = .ai(adjust: isPlanned) } }
     }
 
-    @ViewBuilder private func items(_ day: TrainingWeek.Day) -> some View {
-        if day.items.isEmpty { Text("Rest day").foregroundStyle(.secondary) }
-        ForEach(day.items) { item in
-            WorkoutRow(item: item, past: day.past || day.is_today, canEdit: canEdit) {
-                if let draft = item.draft { sheet = .item(draft) }
-            }
+    /// A day's rows for dragging. iOS won't drop onto a day with no rows, so a rest day has one of its own.
+    private struct Slot: Identifiable {
+        let id: String
+        let item: TrainingWeek.Item?
+        static func of(_ day: TrainingWeek.Day) -> [Slot] {
+            day.items.isEmpty ? [Slot(id: "rest-" + day.day, item: nil)] : day.items.map { Slot(id: $0.id, item: $0) }
         }
+    }
+
+    /// Every day takes a dropped workout, so a missed one can move to a later day.
+    private func daySection(_ day: TrainingWeek.Day) -> some View {
+        Section {
+            ForEach(Slot.of(day)) { slot in
+                if let item = slot.item { row(item, day) } else { Text("Rest day").foregroundStyle(.secondary) }
+            }
+            .reorderable(collectionID: day.day)
+            if canEdit, !day.past { Button("Add Workout", systemImage: "plus") { sheet = .add(day: day.day) }.font(.callout) }
+        } header: {
+            Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day)
+                .foregroundStyle(day.is_today ? Color.accentColor : .secondary)
+        }
+    }
+
+    private func row(_ item: TrainingWeek.Item, _ day: TrainingWeek.Day) -> some View {
+        WorkoutRow(item: item, past: day.past || day.is_today, canEdit: canEdit) {
+            if let draft = item.draft { sheet = .item(draft) }
+        }
+    }
+
+    /// A workout dropped on another day moves there. A finished one, or one dropped on its own day, stays where it was.
+    private func moved(_ id: String, to day: String) {
+        guard canEdit, save?.isBusy != true, let item = week.days.flatMap(\.items).first(where: { $0.id == id }),
+              !item.done, let from = item.draft?.day, from != day else { return }
+        save?.run(.planMove(id, to: day), undo: .planMove(id, to: from))
     }
 
     private var goals: some View {
@@ -147,7 +175,7 @@ private struct TrainingPage: View {
 private struct WorkoutRow: View {
     @Environment(\.storeSave) private var save
     let item: TrainingWeek.Item
-    /// Today or earlier: it can be done, counted, skipped or moved to tomorrow.
+    /// Today or earlier: it can be done, counted or skipped.
     let past: Bool
     let canEdit: Bool
     let edit: (() -> Void)?
@@ -159,9 +187,13 @@ private struct WorkoutRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             if canEdit, thisWeek, past, !item.done, !skipped {
-                Button { save?.run(.planDone(item.id)) } label: { icon }
+                Button { save?.run(.planDone(item.id), undo: .planUndone(item.id)) } label: { icon }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Mark \(item.activity) done")
+            } else if canEdit, thisWeek, item.done {
+                Button { save?.run(.planUndone(item.id)) } label: { icon }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Mark \(item.activity) not done")
             } else {
                 icon.accessibilityLabel(item.done ? "Done" : skipped ? "Skipped" : "Not done")
             }
@@ -178,6 +210,14 @@ private struct WorkoutRow: View {
             }
         }
         .disabled(save?.isBusy == true)
+        // Dragging, for VoiceOver.
+        .accessibilityActions {
+            if canEdit, thisWeek, !item.done, let draft = item.draft {
+                ForEach(item.other_days ?? [], id: \.self) { day in
+                    Button("Move to \(DayText.short(day) ?? day)") { save?.run(.planMove(item.id, to: day), undo: .planMove(item.id, to: draft.day)) }
+                }
+            }
+        }
     }
 
     private var icon: some View {
@@ -195,9 +235,6 @@ private struct WorkoutRow: View {
             }
         }
         if thisWeek, let draft = item.draft {
-            if !skipped, let tomorrow = item.tomorrow {
-                Button("Move to Tomorrow", systemImage: "arrow.right") { save?.run(.planMove(item.id, to: tomorrow), undo: .planMove(item.id, to: draft.day)) }
-            }
             if past || skipped {
                 Button(skipped ? "Unskip" : "Skip", systemImage: skipped ? "arrow.uturn.backward" : "forward") {
                     save?.run(.planSkip(item.id, !skipped), undo: .planSkip(item.id, skipped))
@@ -205,11 +242,6 @@ private struct WorkoutRow: View {
             }
             let days = item.other_days ?? []
             if !days.isEmpty {
-                Menu("Move to", systemImage: "calendar") {
-                    ForEach(days, id: \.self) { day in
-                        Button(DayText.short(day) ?? day) { save?.run(.planMove(item.id, to: day), undo: .planMove(item.id, to: draft.day)) }
-                    }
-                }
                 Menu("Copy to", systemImage: "plus.square.on.square") {
                     ForEach(days, id: \.self) { day in
                         Button(DayText.short(day) ?? day) {

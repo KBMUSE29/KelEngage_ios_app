@@ -135,6 +135,7 @@ struct LessonMonthsView: View {
             }
         }
         .navigationTitle(months.count > 1 ? "Lessons" : month?.name ?? "Lessons")
+        .appPage()
     }
 }
 

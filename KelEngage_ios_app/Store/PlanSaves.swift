@@ -48,6 +48,9 @@ extension StoreCopy.Save {
     static func planItem(_ draft: PlanDraft, was: PlanDraft?) -> Self {
         .change(.init(kind: "plan_item", id: draft.id, data: fields(draft, ["adding": .bool(was == nil), "was": was.flatMap(JSONValue.from)])))
     }
+    /// Undo of a check-off and of a workout's Done.
+    static func uncheck(_ id: String) -> Self { .change(.init(kind: "uncheck", id: id)) }
+    static func planUndone(_ id: String) -> Self { .change(.init(kind: "plan_undone", id: id)) }
     static func planRemove(_ id: String) -> Self { .change(.init(kind: "plan_remove", id: id)) }
     static func planRestore(_ draft: PlanDraft) -> Self {
         .change(.init(kind: "plan_restore", id: draft.id, data: .object(["draft": JSONValue.from(draft) ?? .null])))

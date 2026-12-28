@@ -39,6 +39,7 @@ struct PalaceView: View {
             if p.has, let id = p.id { PalaceHome(p: p, id: id).id(id) } else { PalaceSetup() }
         }
         .navigationTitle("Card Palace")
+        .appPage()
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -349,6 +350,7 @@ private struct PalaceFloorsView: View {
             .disabled(save == nil || save?.isBusy == true)
         }
         .navigationTitle("Floors")
+        .appPage()
         .alert("Rename Floor", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { floor in
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -398,6 +400,7 @@ private struct PalacesView: View {
             .disabled(save == nil || save?.isBusy == true)
         }
         .navigationTitle("Palaces")
+        .appPage()
         .alert("Rename Palace", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -469,6 +472,7 @@ struct PalaceCardsView: View {
         }
         .searchable(text: $query, prompt: "Search cards")
         .navigationTitle("Card Characters")
+        .appPage()
         .alert(editing?.name ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { w in
             TextField("Suggestion", text: $text)
             Button("Cancel", role: .cancel) {}

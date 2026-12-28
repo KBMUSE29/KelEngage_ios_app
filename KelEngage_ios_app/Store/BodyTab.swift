@@ -30,6 +30,7 @@ struct BodyTab: View {
                         .frame(maxWidth: 320)
                     }
                 }
+                .appPage()
         }
         .logSheets($sheet)
         .storeSaving()
@@ -89,7 +90,7 @@ private struct BodyPage: View {
             .sheet(item: $editingExercise) { ExerciseEditSheet(exercise: $0, day: log.day, distanceUnit: log.distance_unit ?? "mi") }
             .navigationDestination(item: $link) { place in
                 switch place {
-                case .recent: RecentMealsView(meals: today.lists?.recent ?? store.snapshot?.health?.recent ?? []) { logChange?($0) }
+                case .recent: RecentMealsView(meals: today.lists?.recent ?? store.snapshot?.health?.recent ?? []) { logChange?($0) }.appPage()
                 case .recipes: RecipesView()
                 case .mealPlan: MealPlanView()
                 case .groceries: GroceriesView()

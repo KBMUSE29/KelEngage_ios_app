@@ -52,18 +52,28 @@ final class FeedbackCenter {
     static let shared = FeedbackCenter()
 
     var draft: FeedbackDraft? { didSet { if draft != oldValue { keep(pictures: draft?.shots != oldValue?.shots) } } }
-    /// The button is on every screen until Kel turns it off.
-    var buttonStays: Bool { didSet { UserDefaults.standard.set(buttonStays, forKey: "feedbackButton") } }
-    /// The button is on screen for this draft only.
+    /// When the orange markup button is on screen (Settings › Feedback).
+    enum ButtonMode: String, CaseIterable {
+        case whileAdding, always, off
+        var label: String { switch self { case .whileAdding: "While Adding Feedback"; case .always: "Always"; case .off: "Off" } }
+    }
+    var buttonMode: ButtonMode { didSet { defaults.set(buttonMode.rawValue, forKey: Self.modeKey) } }
+    private static let modeKey = "feedbackButtonMode"
+    /// Kel tapped Mark Up a Screen, so the button shows for this draft whatever the setting.
     var isCollecting = false
-    var showsButton: Bool { buttonStays || isCollecting }
+    var showsButton: Bool { isCollecting || buttonMode == .always || (buttonMode == .whileAdding && draft != nil) }
+    /// The page Feedback was opened from: where a new item is about.
+    @ObservationIgnored var origin: (place: String, panel: String?)?
 
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var later: Task<Void, Never>?
 
-    init(file: URL = URL.applicationSupportDirectory.appending(path: "feedback-draft.json")) {
+    init(file: URL = URL.applicationSupportDirectory.appending(path: "feedback-draft.json"), defaults: UserDefaults = .standard) {
         self.file = file
-        buttonStays = UserDefaults.standard.bool(forKey: "feedbackButton")
+        self.defaults = defaults
+        // Before build 20 there was only on or off: on stays on.
+        buttonMode = defaults.string(forKey: Self.modeKey).flatMap(ButtonMode.init) ?? (defaults.bool(forKey: "feedbackButton") ? .always : .whileAdding)
         draft = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(FeedbackDraft.self, from: $0) }
     }
 
@@ -88,6 +98,19 @@ final class FeedbackCenter {
         if next.place.isEmpty { next.place = shot.place; if let panel { next.panel = panel } }
         next.shots.append(shot)
         draft = next
+    }
+    /// The open draft, or a new one about the page Kel came from.
+    func begin() {
+        guard draft == nil else { return }
+        var new = FeedbackDraft()
+        if let origin { new.place = origin.place; if let panel = origin.panel { new.panel = panel } }
+        draft = new
+    }
+    /// Spoken words, after what's written.
+    func append(_ words: String) {
+        begin()
+        let text = draft?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        draft?.text = text.isEmpty ? words : text + "\n" + words
     }
     func finish() {
         draft = nil

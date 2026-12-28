@@ -119,6 +119,7 @@ private struct RecipeDetail: View {
                 }
             }
         }
+        .appPage()
         .confirmationDialog("Remove \(r.name)?", isPresented: $removing, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { save?.run(.recipeRemove(r.id), undo: .recipeRestore(r.id)) }
         } message: {

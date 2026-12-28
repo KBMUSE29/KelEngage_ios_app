@@ -1,10 +1,24 @@
 import PhotosUI
 import SwiftUI
 
+/// Feedback over the page Kel came from.
+struct FeedbackSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            FeedbackView()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .storeSaving()
+    }
+}
+
 /// Feedback, as Engage web's screen of the same name: what needs Kel, what's queued, Claude's suggestions, what's done.
 struct FeedbackView: View {
     @Environment(StoreCopy.self) private var copy
-    @Bindable private var center = FeedbackCenter.shared
+    private let center = FeedbackCenter.shared
     @State private var model = DerivedModel<FeedbackLists>("feedback", arg: StoreCopy.isoTime(.now))
     @State private var showsSuggested = false
     @State private var showsDone = false
@@ -13,8 +27,8 @@ struct FeedbackView: View {
         StoreGate(model: model) { lists in
             List {
                 if lists.read_only { ReadOnlyBanner() }
-                Section {
-                    if let draft = center.draft, draft.hasContent {
+                if let draft = center.draft, draft.hasContent {
+                    Section {
                         Button { FeedbackOverlay.shared.openDraft() } label: {
                             Label {
                                 VStack(alignment: .leading) {
@@ -25,9 +39,6 @@ struct FeedbackView: View {
                             } icon: { Image(systemName: "square.and.pencil") }
                         }
                     }
-                    Toggle("Feedback button on every screen", isOn: $center.buttonStays)
-                } footer: {
-                    Text("Tap the orange button on any screen to draw on a picture of it. Drag it out of the way, or hold it to hide it.")
                 }
                 section("Needs You", lists.needs_you)
                 section("Queued", lists.queued)
@@ -246,6 +257,24 @@ private struct KindPicker: View {
     }
 }
 
+/// Record Voice: speech becomes text in the draft, with the keyboard away.
+private struct VoiceRow: View {
+    private let voice = VoiceNote.shared
+
+    var body: some View {
+        Button {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            if voice.isOn { Task { await voice.stop() } } else { voice.start() }
+        } label: {
+            Label(voice.phase == .starting ? "Getting Ready…" : voice.phase == .finishing ? "Finishing…" : voice.isOn ? "Stop Recording" : "Record Voice",
+                  systemImage: voice.isOn ? "stop.circle.fill" : "mic")
+                .foregroundStyle(voice.isOn ? Color.red : Color.accentColor)
+        }
+        .disabled(voice.phase == .finishing)
+        if voice.isOn, !voice.words.isEmpty { Text(voice.words).foregroundStyle(.secondary) }
+    }
+}
+
 /// New feedback: words, up to four marked-up screens in order, and where in the app. Closing keeps the draft.
 struct FeedbackComposer: View {
     @Environment(StoreCopy.self) private var copy
@@ -258,6 +287,7 @@ struct FeedbackComposer: View {
     @State private var problem: String?
     @State private var sent: String?
     @State private var askDelete = false
+    private let voice = VoiceNote.shared
 
     private var draft: Binding<FeedbackDraft> { Binding(get: { center.draft ?? FeedbackDraft() }, set: { center.draft = $0 }) }
 
@@ -278,6 +308,7 @@ struct FeedbackComposer: View {
             Section {
                 KindPicker(kind: draft.kind)
                 TextField(draft.wrappedValue.kind == .bug ? "What happened?" : "What would you like?", text: draft.text, axis: .vertical).lineLimit(3...10)
+                VoiceRow()
             }
             Section {
                 let shots = draft.wrappedValue.shots
@@ -296,7 +327,7 @@ struct FeedbackComposer: View {
             } header: {
                 Text("Pictures")
             } footer: {
-                Text("Mark Up a Screen closes this and shows an orange button: go to the screen, then tap it. Add up to four, in order, to show a flow. A picture is saved with everything on that screen, so nothing from work.")
+                Text("Mark Up a Screen closes this: go to the screen, then tap the orange button. Hold that button to record your voice instead. Add up to four, in order, to show a flow. A picture is saved with everything on that screen, so nothing from work.")
             }
             Section {
                 Picker("About", selection: draft.isAboutPhone) {
@@ -318,16 +349,25 @@ struct FeedbackComposer: View {
         .navigationTitle("New Feedback").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { if !draft.wrappedValue.hasContent { center.finish() }; center.write(); close() }.disabled(isSending)
+                Button("Close") {
+                    Task {
+                        await voice.stop()   // what was said goes into the draft first
+                        if !draft.wrappedValue.hasContent { center.finish() }
+                        center.write()
+                        close()
+                    }
+                }
+                .disabled(isSending)
             }
             ToolbarItem(placement: .confirmationAction) {
-                if isSending { ProgressView() } else { Button("Send", action: send).disabled(!draft.wrappedValue.hasContent) }
+                if isSending { ProgressView() } else { Button("Send", action: send).disabled(!draft.wrappedValue.hasContent || voice.isOn) }
             }
         }
         .confirmationDialog("Delete this draft?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Delete Draft", role: .destructive) { center.finish(); close() }
         }
         .alert("Not Sent", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
+        .alert("Couldn't Record", isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.problem = nil } })) { Button("OK") {} } message: { Text(voice.problem ?? "") }
         .onChange(of: pick) {
             guard let item = pick else { return }
             pick = nil

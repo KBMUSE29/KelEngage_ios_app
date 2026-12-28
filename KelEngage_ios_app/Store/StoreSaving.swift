@@ -9,6 +9,8 @@ struct StoreSaveAction {
     func run(_ request: StoreCopy.Save) { save(request, nil, nil) }
     /// `offline` runs instead of the alert when nothing could be sent (Today keeps the change in its inbox queue).
     func run(_ request: StoreCopy.Save, offline: @escaping () -> Void) { save(request, offline, nil) }
+    /// Today's check-offs: kept in the inbox when nothing could be sent, and with Undo when it was saved.
+    func run(_ request: StoreCopy.Save, undo: StoreCopy.Save?, offline: @escaping () -> Void) { save(request, offline, undo) }
     /// The note after the save offers Undo, which saves `undo` (a delete's restore).
     func run(_ request: StoreCopy.Save, undo: StoreCopy.Save) { save(request, nil, undo) }
 }
@@ -45,6 +47,7 @@ struct StoreSaving: ViewModifier {
                         .font(.callout)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(.regularMaterial, in: Capsule())
+                        .padding(.horizontal, 76)   // clear of the + button
                         .padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .accessibilityAddTraits(.updatesFrequently)
@@ -103,6 +106,41 @@ extension View {
     func checkOffSwipe(_ id: String, isDone: Bool = false) -> some View { modifier(CheckOffSwipe(id: id, isDone: isDone)) }
 }
 
+/// What was checked off today; tapping one puts it back on its list.
+struct DoneTodaySection: View {
+    let items: [ActionsLists.Item]
+    @Environment(\.storeSave) private var save
+    @AppStorage("doneTodayOpen") private var isOpen = false
+
+    var body: some View {
+        if let save, !items.isEmpty {
+            Section {
+                DisclosureGroup("Done Today (\(items.count))", isExpanded: $isOpen) {
+                    ForEach(items) { item in
+                        Button { save.run(.uncheck(item.id)) } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title).strikethrough().foregroundStyle(.secondary)
+                                    if let project = item.project, !project.isEmpty { Text(project).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.uturn.backward").foregroundStyle(.tint)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(save.isBusy)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue("Done")
+                        .accessibilityHint("Puts it back on your list")
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The circle that checks off a to-do or a next action; tapping the rest of the row opens its details.
 /// Not shown while the lists are read only.
 struct CheckOffCircle: View {
@@ -114,7 +152,7 @@ struct CheckOffCircle: View {
 
     var body: some View {
         if let save {
-            Button { checkedOff?(id); save.run(.checkOff(id)) } label: {
+            Button { checkedOff?(id); save.run(.checkOff(id), undo: .uncheck(id)) } label: {
                 Image(systemName: isCrossedOut ? "checkmark.circle.fill" : "circle").font(.title3)
                     .foregroundStyle(isCrossedOut ? Color.green : Color.secondary)
                     .frame(width: 44, height: 44).contentShape(.rect)
@@ -137,7 +175,7 @@ private struct CheckOffSwipe: ViewModifier {
     func body(content: Content) -> some View {
         if let save, !isDone {
             content.swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button("Done", systemImage: "checkmark") { checkedOff?(id); save.run(.checkOff(id)) }.tint(.green).disabled(save.isBusy)
+                Button("Done", systemImage: "checkmark") { checkedOff?(id); save.run(.checkOff(id), undo: .uncheck(id)) }.tint(.green).disabled(save.isBusy)
             }
         } else {
             content

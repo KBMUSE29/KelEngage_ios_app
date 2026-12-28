@@ -302,6 +302,75 @@ struct RulesTests {
         #expect(log["op"] == .string("set") && log["if_version"] == nil)    // a new document carries no version
     }
 
+    // MARK: Undoing a check-off (Kel, 2026-12-28)
+
+    /// Runs saves on made-up documents as the store would.
+    private final class Undoing {
+        var docs: [String: StoreDoc]
+        private var rev = -9000
+        private let now = ISO8601DateFormatter().date(from: "2026-12-23T18:00:00Z")!
+        init(_ docs: [StoreDoc]) { self.docs = Dictionary(uniqueKeysWithValues: docs.map { ($0.path, $0) }) }
+        func save(_ request: StoreCopy.Save) throws -> StoreCopy.SavePlan {
+            rev -= 1
+            let plan = try StoreCopy.plan(request, state: StoreCopy.state(from: docs), revision: rev, today: "2026-12-23", now: now)
+            for op in plan.ops.compactMap(\.object) {
+                guard case .string(let path)? = op["path"], let data = op["data"]?.object else { continue }
+                let old = op["op"] == .string("set") ? [:] : docs[path]?.data?.object ?? [:]
+                docs[path] = StoreDoc(path: path, version: 2, data: .object(old.merging(data) { $1 }))
+            }
+            return plan
+        }
+        func lists() throws -> ActionsLists {
+            rev -= 1
+            return try Rules.shared.derive("actions", state: StoreCopy.state(from: docs), revision: rev, today: "2026-12-23", as: ActionsLists.self)
+        }
+        func field(_ path: String, _ name: String) -> JSONValue? { docs[path]?.data?.object?[name] }
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func undoPutsAStepBackAsNextAndTakesItOutOfTheLog() throws {
+        let w = Undoing(Self.projectDocs)
+        _ = try w.save(.checkOff("t2"))
+        #expect(try w.lists().done?.map(\.id) == ["t2"])
+        #expect(try w.lists().done?.first?.project == "Garage")
+        let undone = try w.save(.uncheck("t2"))
+        #expect(undone.note == "Back on your list")
+        #expect(Set(undone.ops.compactMap { $0.object?["path"] }.map { "\($0)" }).count == undone.ops.count)   // one op a document
+        #expect(w.field("tasks/t2", "status") == .string("next") && w.field("tasks/t3", "status") == .string("queued"))
+        #expect(w.field("tasks/t2", "done_at") == .null)
+        let log = try #require(w.docs.keys.first { $0.hasPrefix("log/") })
+        #expect(w.field(log, "undone") == .bool(true))
+        #expect(try w.lists().done?.isEmpty == true)
+        #expect(try w.save(.uncheck("t2")).ops.isEmpty)   // a second tap changes nothing
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func undoOfARepeatingToDoTakesItsNextCopyAway() throws {
+        let w = Undoing([doc("meta/settings", 1, ["schema_version": .number(2)]),
+                         doc("tasks/r1", 1, ["title": .string("Water plants made up"), "status": .string("queued"), "order": .number(1),
+                                              "repeat": .object(["every": .number(3), "unit": .string("day")])])])
+        _ = try w.save(.checkOff("r1"))
+        let copy = try #require(w.docs.keys.first { $0.hasPrefix("tasks/t-r-") })
+        _ = try w.save(.uncheck("r1"))
+        #expect(w.field(copy, "status") == .string("archived") && w.field("tasks/r1", "status") == .string("queued"))
+        #expect(try w.lists().all_todos.map(\.id) == ["r1"])
+        #expect(try w.lists().later.isEmpty)
+        // Once the copy was done too, the older one can't be undone underneath it.
+        _ = try w.save(.checkOff("r1"))
+        let second = try #require(w.docs.keys.first { $0.hasPrefix("tasks/t-r-") && w.field($0, "status") == .string("queued") })
+        _ = try w.save(.checkOff(String(second.dropFirst(6))))
+        #expect(try w.save(.uncheck("r1")).problem != nil)
+    }
+
+    @Test(.enabled(if: Rules.shared.isAvailable)) func undoWithNoSignalTakesBackACheckOffThatWasNeverSent() async throws {
+        let (copy, fake, commits) = await Self.onAndOff()
+        fake.pages[20] = .failure(Self.offline)
+        _ = try await copy.save(.checkOff("t2"), today: "2026-12-23")
+        #expect(try await copy.save(.uncheck("t2"), today: "2026-12-23") == "Back on your list")
+        #expect(copy.waiting.isEmpty && Self.status(copy, "t2") == .string("next"))
+        fake.pages[20] = nil
+        await copy.refresh()
+        #expect(commits.made.isEmpty)
+    }
+
     @Test(.enabled(if: Rules.shared.isAvailable)) func aConflictReadsAgainAndTriesOnceMore() async throws {
         let (copy, commits) = await Self.savingCopy(switched: true)
         commits.answers = [CompanionAPI.StoreError.conflict, nil]

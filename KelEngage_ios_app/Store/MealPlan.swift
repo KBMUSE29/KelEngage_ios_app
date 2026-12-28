@@ -39,7 +39,7 @@ enum Family { static let key = "familySize", usual = 4 }
 
 struct MealPlanView: View {
     @State private var model = DerivedModel<MealPlan>("mealPlan")
-    var body: some View { StoreGate(model: model) { MealPlanPage(plan: $0) }.navigationTitle("Meal Plan") }
+    var body: some View { StoreGate(model: model) { MealPlanPage(plan: $0) }.navigationTitle("Meal Plan").appPage() }
 }
 
 private struct MealPlanPage: View {

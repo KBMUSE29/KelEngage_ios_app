@@ -38,6 +38,7 @@ struct RoutesView: View {
                     Button("Import GPX", systemImage: "square.and.arrow.down") { importing = true }
                 }
             }
+            .appPage()
             .fullScreenCover(isPresented: $planning) { RoutePlannerView() }
             .fileImporter(isPresented: $importing, allowedContentTypes: GPXFile.types) { result in
                 guard case .success(let url) = result else { return }
@@ -122,6 +123,7 @@ struct RouteDetailView: View {
                 }
             }
             .navigationTitle(route.name)
+            .appPage()
             .navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(isPresented: $running) { RunGuideView(route: route) }
             .fullScreenCover(isPresented: $editing) { RoutePlannerView(existing: route) }

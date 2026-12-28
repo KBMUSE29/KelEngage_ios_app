@@ -141,4 +141,43 @@ struct FeedbackTests {
         #expect(FeedbackCenter(file: file).draft == nil)
         #expect(!FileManager.default.fileExists(atPath: file.path()))
     }
+
+    // MARK: The markup button and voice (Kel, 2026-12-28)
+
+    private static func center() -> (FeedbackCenter, UserDefaults, URL) {
+        let defaults = UserDefaults(suiteName: "feedback-\(UUID().uuidString)")!
+        let file = FileManager.default.temporaryDirectory.appending(path: "draft-\(UUID().uuidString).json")
+        return (FeedbackCenter(file: file, defaults: defaults), defaults, file)
+    }
+
+    @Test func theMarkupButtonShowsWhileAnItemIsBeingAddedUnlessTurnedOff() {
+        let (center, defaults, file) = Self.center()
+        #expect(center.buttonMode == .whileAdding && !center.showsButton)
+        center.begin()
+        #expect(center.showsButton)
+        center.buttonMode = .off
+        #expect(!center.showsButton)
+        center.isCollecting = true   // Mark Up a Screen asks for it
+        #expect(center.showsButton)
+        center.finish()
+        #expect(!center.showsButton)
+        #expect(FeedbackCenter(file: file, defaults: defaults).buttonMode == .off)
+    }
+
+    @Test func aButtonThatWasAlwaysOnStaysOn() {
+        let (_, defaults, file) = Self.center()
+        defaults.set(true, forKey: "feedbackButton")
+        #expect(FeedbackCenter(file: file, defaults: defaults).buttonMode == .always)
+    }
+
+    @Test func spokenWordsFollowWhatIsWrittenAndTheItemIsAboutThePageKelCameFrom() {
+        let (center, _, _) = Self.center()
+        center.origin = ("Body › Training", "health")
+        center.append("Make this bigger.")
+        #expect(center.draft?.place == "Body › Training" && center.draft?.panel == "health")
+        center.append("And blue.")
+        #expect(center.draft?.text == "Make this bigger.\nAnd blue.")
+        #expect(VoiceNote.joined("Hello ", " there") == "Hello there" && VoiceNote.joined("", "Hi") == "Hi")
+        center.finish()
+    }
 }

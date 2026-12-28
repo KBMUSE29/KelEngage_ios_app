@@ -65,10 +65,12 @@ struct SnapshotView: View {
                         .listRowInsets(EdgeInsets())
                 }
                 if view == .tasks { tasks(lists) } else { projects(lists) }
+                DoneTodaySection(items: lists.done ?? [])
                 StoreFooter()
             }
         }
         .navigationTitle("Snapshot")
+        .appPage()
     }
 
     @ViewBuilder
@@ -158,6 +160,7 @@ struct TodosView: View {
                 } header: {
                     TodosHeader(lists: lists)
                 }
+                DoneTodaySection(items: lists.done ?? [])
                 if !lists.later.isEmpty {
                     Section {
                         DisclosureGroup("\(lists.later.count) repeating to-do\(lists.later.count == 1 ? "" : "s") hidden until due", isExpanded: $showLater) {
@@ -177,6 +180,7 @@ struct TodosView: View {
             .searchable(text: $search, prompt: "Search to-dos")
         }
         .navigationTitle("To-dos")
+        .appPage()
     }
 
     private func ordered(_ lists: ActionsLists) -> [ActionsLists.Item] {

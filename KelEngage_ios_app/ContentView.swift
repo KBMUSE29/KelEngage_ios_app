@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The app's tabs: Today at a glance, then Mind, Body and Soul. Settings opens from Today's gear.
+/// The app's tabs: Today at a glance, then Mind, Body and Soul. Feedback and Settings are at the top of every page.
 enum AppTab: String {
     case today, mind, body, soul
 }
@@ -16,16 +16,16 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                TodayView { tab = $0 }.storeSaving()
+                TodayView { tab = $0 }.storeSaving().quickAdd()
             }
             Tab("Mind", systemImage: "brain.head.profile", value: AppTab.mind) {
-                MindTab()
+                MindTab().quickAdd()
             }
             Tab("Body", systemImage: "figure.run", value: AppTab.body) {
-                BodyTab()
+                BodyTab().quickAdd()
             }
             Tab("Soul", systemImage: "leaf", value: AppTab.soul) {
-                SoulView().storeSaving()
+                SoulView().storeSaving().quickAdd()
             }
         }
         // On the tab view (not one tab) so an upload failure shows wherever Kel is.
@@ -36,6 +36,12 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(uploadStore.lastError ?? "")
+        }
+        .sheet(item: Binding(get: { AppRouter.shared.sheet }, set: { AppRouter.shared.sheet = $0 })) { sheet in
+            switch sheet {
+            case .settings: SettingsView()
+            case .feedback: FeedbackSheet()
+            }
         }
         .task {
             await healthStore.authorizeAndLoad()
@@ -54,6 +60,7 @@ struct ContentView: View {
                 FeedbackOverlay.shared.start()
                 Task { await AppServices.sync.run() }
             case .background:
+                Task { await VoiceNote.shared.stop() }
                 if FeedbackCenter.shared.draft != nil { FeedbackCenter.shared.write() }
                 AppServices.sync.scheduleBackgroundRun()
             default: break
@@ -88,6 +95,7 @@ struct RunsView: View {
                         }
                     }
                 }
+                .appPage()
         }
     }
 

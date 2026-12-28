@@ -88,6 +88,7 @@ struct SoulSongsView: View {
             }
         }
         .navigationTitle("Songs")
+        .appPage()
         .refreshable { await copy.refresh() }
         .sheet(isPresented: $isMaking) { MakeSongSheet() }
         .onChange(of: copy.revision, initial: true) { model.update(copy: copy) }

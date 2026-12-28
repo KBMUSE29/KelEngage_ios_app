@@ -92,6 +92,18 @@ struct PlanSavesTests {
         // A Done already tapped for the workout itself is still logged.
         #expect(try w.plan(.planDone("p2")).ops.count == 1)
     }
+    @Test func aWorkoutsDoneIsUndoneButOtherExerciseIsLeftAlone() throws {
+        let w = Self.world()
+        try w.save(.planDone("p2"))
+        #expect(try w.item("p2")?.done == true)
+        try w.save(.planUndone("p2"))
+        #expect(try w.item("p2")?.done == false)
+        w.docs["entries/e2"] = ["id": Self.s("e2"), "type": Self.s("exercise"), "date": Self.s("2026-12-23"), "activity": Self.s("Swimming"), "durationMin": Self.n(30),
+                                "caloriesBurned": Self.n(100), "source": Self.s("manual"), "createdAt": Self.s("2026-12-23T18:00:00.000Z"),
+                                "modifiedAt": Self.s("2026-12-23T18:00:00.000Z"), "deviceId": Self.s("d"), "deleted": .bool(false)]
+        #expect(try w.item("p2")?.done == true)
+        #expect(try w.plan(.planUndone("p2")).problem?.contains("other exercise") == true)
+    }
     // MARK: Claude's drafts
 
     private static let answer = JSONValue.object(["days": .array([.object(["day": s("2026-12-24"), "items": .array([.object(["activity": s("Cycling"), "durationMin": n(40)])])])]), "notes": s("Bike, not run.")])

@@ -78,6 +78,7 @@ struct BriefingView: View {
             }
         }
         .navigationTitle("Briefing")
+        .appPage()
         .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
     }
 

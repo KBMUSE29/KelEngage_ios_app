@@ -33,7 +33,7 @@ struct GroceriesView: View {
     /// Straight on to Kroger's products, after the week's ingredients were reviewed.
     var goesToKroger = false
     @State private var model = DerivedModel<GroceryList>("groceries")
-    var body: some View { StoreGate(model: model) { GroceriesPage(list: $0, goesToKroger: goesToKroger) }.navigationTitle("Grocery List") }
+    var body: some View { StoreGate(model: model) { GroceriesPage(list: $0, goesToKroger: goesToKroger) }.navigationTitle("Grocery List").appPage() }
 }
 
 private struct GroceriesPage: View {

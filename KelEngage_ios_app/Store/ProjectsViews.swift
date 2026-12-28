@@ -38,6 +38,7 @@ struct ProjectsView: View {
             .searchable(text: $search, prompt: "Search projects")
         }
         .navigationTitle("Projects")
+        .appPage()
     }
 
     /// The web app's filters: Quiet is any project with nothing checked off for two weeks or more.
@@ -139,6 +140,7 @@ struct ProjectView: View {
             }
         }
         .navigationTitle(name)
+        .appPage()
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -240,6 +242,7 @@ struct WaitingView: View {
             .searchable(text: $search, prompt: "Search waiting")
         }
         .navigationTitle("Waiting On")
+        .appPage()
     }
 
     @ViewBuilder

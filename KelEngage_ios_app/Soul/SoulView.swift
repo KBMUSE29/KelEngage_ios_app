@@ -74,6 +74,7 @@ struct SoulView: View {
                 }
             }
             .navigationTitle("Soul")
+            .appPage()
             .refreshable { await refresh() }
             .task { await refresh() }
             .sheet(isPresented: $isWriting) { JournalWriteView() }
@@ -235,6 +236,7 @@ struct SoulSessionsView: View {
             .accessibilityElement(children: .combine)
         }
         .navigationTitle("Past Talks")
+        .appPage()
     }
 }
 
@@ -256,5 +258,6 @@ struct JournalDaysView: View {
             }
         }
         .navigationTitle("Journal Days")
+        .appPage()
     }
 }

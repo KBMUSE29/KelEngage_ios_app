@@ -10,6 +10,8 @@ import SwiftUI
     static let shared = AppRouter()
     enum Place: Equatable { case meal, scan, review }
     var place: Place?
+    /// Settings or Feedback, over whatever page is showing.
+    var sheet: AppSheet?
 }
 
 struct SiriProblem: LocalizedError, CustomLocalizedStringResourceConvertible {

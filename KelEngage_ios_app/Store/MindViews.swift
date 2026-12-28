@@ -72,6 +72,7 @@ struct MindView: View {
             .listSectionSpacing(.compact)
         }
         .navigationTitle("Mind")
+        .appPage()
         .onChange(of: copy.revision, initial: true) { palace.update(copy: copy) }
     }
 
@@ -174,6 +175,7 @@ struct MindGameView: View {
                     Section("Why") { Text(g.why).font(.callout) }
                 }
                 .navigationTitle(g.name)
+                .appPage()
                 .fullScreenCover(isPresented: $playing) {
                     NavigationStack { MindPlayView(game: g, practice: g.today != nil) }
                 }

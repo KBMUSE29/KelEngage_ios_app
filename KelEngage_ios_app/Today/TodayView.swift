@@ -25,10 +25,9 @@ private struct TodayPage: View {
     let open: (AppTab) -> Void
     @Binding var sheet: LogSheet?
 
-    @State private var showsSettings = false
     @State private var shortcut: Shortcut?
 
-    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, feedback, review }
+    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, review }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
     @State private var actions = DerivedModel<ActionsLists>("actions")
@@ -47,20 +46,20 @@ private struct TodayPage: View {
                     } description: {
                         Text("Pair this iPhone with Kel Engage to see today's calories, training and to-dos.")
                     } actions: {
-                        Button("Open Settings") { showsSettings = true }.buttonStyle(.borderedProminent)
+                        Button("Open Settings") { AppRouter.shared.sheet = .settings }.buttonStyle(.borderedProminent)
                     }
                 } else {
                     list
                 }
             }
             .navigationTitle("Today")
+            .appPage()
             .navigationDestination(item: $shortcut) { place in
                 switch place {
                 case .briefing: BriefingView()
                 case .snapshot: SnapshotView()
                 case .projects: ProjectsView()
                 case .waiting: WaitingView()
-                case .feedback: FeedbackView().storeSaving()
                 case .review: WeeklyReviewView()
                 case .week:
                     #if os(iOS)
@@ -68,18 +67,7 @@ private struct TodayPage: View {
                     #endif
                 }
             }
-            .toolbar {
-                if uploadStore.usesDeviceToken {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Feedback", systemImage: "exclamationmark.bubble") { shortcut = .feedback }
-                    }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Settings", systemImage: "gearshape") { showsSettings = true }
-                }
-            }
         }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
         #if os(iOS)
         .onChange(of: AppRouter.shared.place, initial: true) { openPlace() }
         #endif
@@ -89,7 +77,7 @@ private struct TodayPage: View {
     private func openPlace() {
         guard let place = AppRouter.shared.place else { return }
         AppRouter.shared.place = nil
-        showsSettings = false
+        AppRouter.shared.sheet = nil
         switch place {
         case .meal: sheet = .meal
         case .scan: sheet = .scan
@@ -146,6 +134,7 @@ private struct TodayPage: View {
                 }
             }
             nextUp
+            DoneTodaySection(items: (uploadStore.usesDeviceToken && !copy.notAllowed ? actions.lists?.done : nil) ?? [])
             comingUp
             trainingSection
             soulSection
@@ -275,10 +264,14 @@ private struct TodayPage: View {
                 ForEach(plan) { item in
                     let done = item.done == true || store.isPlanDone(item.id)
                     CheckRow(title: item.activity, detail: item.detail, isDone: done) {
-                        guard !done else { return }
-                        record(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
+                        if !done {
+                            record(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
+                        } else if today != nil {
+                            storeSave?.run(.planUndone(item.id))
+                        }
                     }
-                    .disabled(done)
+                    .disabled(done && (storeSave == nil || today == nil || storeSave?.isBusy == true))
+                    .accessibilityHint(done ? "Marks it not done" : "")
                 }
             } header: {
                 HStack {

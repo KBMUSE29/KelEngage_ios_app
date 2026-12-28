@@ -3,6 +3,15 @@ New in build 20:
   Check-offs, new to-dos and finished training save there at once. A check-off is sent after its Undo goes away.
 - Today: weights and meals you send from the watch wait under To Confirm. Tap Save, or Estimate for a meal in words. Swipe to
   dismiss one. Update Engage in the iPhone's Watch app to get the watch part.
+- Add from anywhere: the blue + at the bottom right of every page adds a to-do, a meal, a scanned food, a weight or exercise.
+- Meals: one page now. Type or add a photo, tap Estimate with AI, and it works there and then. Recent is at the top right.
+- Undo: after you check something off, tap Undo, or open Done Today under Next Up later and tap it. Finished training: tap its
+  circle again.
+- Training: touch and hold a workout, then drag it to another day. Missed ones too: open Earlier This Week.
+- Feedback and Settings are at the top right of every page. The orange button shows by itself while you're adding feedback; change
+  that in Settings > Feedback. Hold it, or tap it once a draft is open, for Record Voice: talk while you move around, tap to stop,
+  and your words go into the draft. The first time, the iPhone asks for the microphone and may take a moment to get ready.
+- Settings is grouped: Your Day, Health, Feedback and Connections.
 
 New in build 19:
 - Watch: an interval timer. In Engage on the watch, scroll to Health and tap Intervals. Turn the Crown to set how long to

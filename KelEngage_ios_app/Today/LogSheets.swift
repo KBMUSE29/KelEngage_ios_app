@@ -1,24 +1,47 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
-/// Log Meal: Estimate with AI, or Enter by Hand with Kel's own numbers, saved as Engage web saves them. With no signal,
-/// Keep for Later leaves the words on this iPhone (MealDrafts) until he finishes the meal.
+/// Log Meal, on one page: words, a photo or both. Estimate with AI asks Claude right here and shows the draft to check;
+/// Enter by Hand takes Kel's own numbers; Recent logs a usual meal. With no signal, Keep for Later leaves the words on this
+/// iPhone (MealDrafts) until he finishes the meal.
 struct LogMealSheet: View {
     @Environment(StoreCopy.self) private var copy
+    @Environment(TodayStore.self) private var store
+    @Environment(UploadStore.self) private var uploadStore
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
     private let draft: MealDrafts.Draft?
+    /// Logs a recent meal; nil hides Recent.
+    private let log: ((Change) -> Void)?
     /// After the meal is saved or kept, so the scanner behind closes too.
     private let done: () -> Void
+
+    private enum Stage: Equatable { case writing, estimating, review }
+    @State private var stage = Stage.writing
     @State private var text: String
     @State private var day: Date
+    @State private var photo: UIImage?
+    @State private var pick: PhotosPickerItem?
+    @State private var showCamera = false
     @State private var byHand = false
-    @State private var numbers = ["", "", "", ""]
     @State private var problem: String?
-    @State private var estimating = false
+    @State private var notSetUp = false
+    @State private var recent = DerivedModel<StoreToday>("today")
+    /// By hand, or the draft's totals.
+    @State private var numbers = ["", "", "", ""]
+    // Claude's draft
+    @State private var name = ""
+    @State private var items: [StoreCopy.Save.MealItem] = []
+    @State private var notes: String?
+    @State private var raw: JSONValue?
+    @State private var asRecipe = false
+    @State private var task: Task<Void, Never>?
     @FocusState private var isFocused: Bool
 
-    init(draft: MealDrafts.Draft? = nil, done: @escaping () -> Void = {}) {
+    init(draft: MealDrafts.Draft? = nil, log: ((Change) -> Void)? = nil, done: @escaping () -> Void = {}) {
         self.draft = draft
+        self.log = log
         self.done = done
         _text = State(initialValue: draft?.text ?? "")
         _day = State(initialValue: draft.flatMap { Days.date($0.day) } ?? .now)
@@ -26,85 +49,215 @@ struct LogMealSheet: View {
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var date: String { ISO8601.localDay(day) }
+    private var recentMeals: [Snapshot.Health.RecentMeal] { recent.lists?.recent ?? store.snapshot?.health?.recent ?? [] }
     private static let fields = [("Calories", "cal"), ("Protein", "g"), ("Carbs", "g"), ("Fat", "g")]
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("What did you eat?", text: $text, axis: .vertical)
-                        .lineLimit(3...8)
-                        .focused($isFocused)
-                } footer: {
-                    Text("Tap the microphone on the keyboard to dictate.")
-                }
-                if save != nil {
-                    Section {
-                        Button("Estimate with AI", systemImage: "sparkles") { estimating = true }.bold()
-                    } footer: {
-                        Text("Claude estimates the calories from your words, a photo or both. You check it before it's saved.")
-                    }
-                    Section {
-                        Toggle("Enter by Hand", isOn: $byHand.animation())
-                        if byHand {
-                            ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
-                        }
-                    } footer: {
-                        if byHand { Text("Leave a macro blank if you don't know it; it counts as 0.") }
-                    }
-                } else {
-                    Section { Text("This iPhone can't save meals yet. Keep it for later, and finish it once your lists have loaded.").foregroundStyle(.secondary) }
-                }
-                LogDayRow(day: $day)
-                Section {
-                    Button("Keep for Later", systemImage: "tray.and.arrow.down") { keep() }.disabled(trimmed.isEmpty)
-                } footer: {
-                    Text("No connection? Your words stay on this iPhone, under Meals to Finish. They don't count until you finish the meal.")
-                }
-                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+                if stage == .review { review } else { writing }
+                if let problem { Section { Text(problem).foregroundStyle(notSetUp ? Color.secondary : Color.red) } }
             }
-            .navigationTitle("Log Meal")
+            .disabled(stage == .estimating)
+            .navigationTitle(stage == .review ? "Check the Estimate" : "Log Meal")
             .navigationBarTitleDisplayMode(.inline)
             .keyboardDoneButton()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if byHand { Button("Save") { submit() }.disabled(trimmed.isEmpty || save == nil) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } }
+                if stage != .review, let log, !recentMeals.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink("Recent") {
+                            RecentMealsView(meals: recentMeals, log: log)
+                                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                        }
+                        .foregroundStyle(.blue)
+                        .accessibilityLabel("Recent meals")
+                    }
+                }
+                if stage == .review {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { submitEstimate() }.disabled(save == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } else if byHand {
+                    ToolbarItem(placement: .confirmationAction) { Button("Save") { submit() }.disabled(trimmed.isEmpty || save == nil) }
                 }
             }
-            .onAppear { isFocused = draft == nil }
-            .sheet(isPresented: $estimating) {
-                EstimateMealSheet(text: trimmed, day: day, keep: keepDraft) { finish() }
+            .overlay {
+                if stage == .estimating {
+                    ProgressView("Claude is estimating…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: 16))
+                }
             }
+            .fullScreenCover(isPresented: $showCamera) { CameraPicker { photo = $0 }.ignoresSafeArea() }
+            .onChange(of: pick) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { photo = image }
+                    else { problem = "That photo couldn't be read. Try another one." }
+                    pick = nil
+                }
+            }
+            .onChange(of: copy.revision, initial: true) { recent.update(copy: copy) }
+            .onAppear { if draft == nil, trimmed.isEmpty, stage == .writing { isFocused = true } }
         }
         .presentationDetents([.large])
+        .interactiveDismissDisabled(stage == .estimating)
     }
 
+    // MARK: Writing it down
+
+    @ViewBuilder private var writing: some View {
+        Section {
+            TextField("What did you eat?", text: $text, axis: .vertical)
+                .lineLimit(3...8)
+                .focused($isFocused)
+            if save != nil { photoRows }
+        } footer: {
+            Text("Say how much if you can (2 slices, a large bowl).\(save == nil ? "" : " A photo goes to Claude for this estimate only and isn't kept.")")
+        }
+        if save != nil {
+            Section {
+                Button("Estimate with AI", systemImage: "sparkles") { estimate() }
+                    .bold()
+                    .disabled((trimmed.isEmpty && photo == nil) || pick != nil || notSetUp)   // never without a photo still loading
+            } footer: {
+                Text("Claude estimates the calories from your words, a photo or both. You check it before it's saved.")
+            }
+            Section {
+                Toggle("Enter by Hand", isOn: $byHand.animation())
+                if byHand {
+                    ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
+                }
+            } footer: {
+                if byHand { Text("Leave a macro blank if you don't know it; it counts as 0.") }
+            }
+        } else {
+            Section { Text("This iPhone can't save meals yet. Keep it for later, and finish it once your lists have loaded.").foregroundStyle(.secondary) }
+        }
+        LogDayRow(day: $day)
+        Section {
+            Button("Keep for Later", systemImage: "tray.and.arrow.down") { keep() }.disabled(trimmed.isEmpty)
+        } footer: {
+            Text("No connection? Your words stay on this iPhone, under Meals to Finish. They don't count until you finish the meal. A photo isn't kept.")
+        }
+    }
+
+    @ViewBuilder private var photoRows: some View {
+        if let photo {
+            HStack {
+                Image(uiImage: photo).resizable().scaledToFill().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                Text("Photo added").foregroundStyle(.secondary)
+                Spacer()
+                Button("Remove", role: .destructive) { self.photo = nil }.buttonStyle(.borderless).accessibilityLabel("Remove photo")
+            }
+        } else if pick != nil {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Adding Photo…").foregroundStyle(.secondary)
+            }
+        } else {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Take a Photo", systemImage: "camera") { showCamera = true }
+            }
+            PhotosPicker(selection: $pick, matching: .images) { Label("Choose a Photo", systemImage: "photo") }
+        }
+    }
+
+    // MARK: Checking Claude's draft
+
+    @ViewBuilder private var review: some View {
+        Section {
+            TextField("Name", text: $name)
+        } footer: {
+            if let notes, !notes.isEmpty { Text(notes) }
+        }
+        MealItemsEditor(items: $items, numbers: $numbers, problem: $problem, title: "What Claude Counted")
+        Section {
+            ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
+        } header: {
+            Text("Totals")
+        } footer: {
+            Text("An estimate, not a measurement: check the amounts before you save. Totals move with the items.")
+        }
+        if !items.isEmpty {
+            Toggle(isOn: $asRecipe) {
+                Text("Also Save as a Recipe")
+                Text("Under its name in Recipes, to log again with amounts you can change.")
+            }
+        }
+        LogDayRow(day: $day)
+        Section {
+            Button("Start Over", systemImage: "arrow.counterclockwise") {
+                stage = .writing
+                problem = nil
+                byHand = false
+                numbers = ["", "", "", ""]
+                name = ""
+            }
+        }
+    }
+
+    private func estimate() {
+        guard let api = uploadStore.companion else { problem = uploadStore.configurationProblem ?? "Set up the Companion in Settings."; return }
+        let jpeg = photo.flatMap(MealPhoto.jpeg)
+        if photo != nil, jpeg == nil { problem = "That photo couldn't be made small enough. Try another one."; return }
+        problem = nil
+        isFocused = false
+        stage = .estimating
+        let desc = trimmed
+        task = Task {
+            do {
+                let answer = try await api.estimate(desc: desc, photoJPEG: jpeg)
+                guard !Task.isCancelled else { return }
+                let data = try JSONEncoder().encode(answer)
+                let checked = try Rules.shared.derive("checkEstimate", state: copy.state(), revision: copy.revision, today: ISO8601.localDay(),
+                                                      arg: String(decoding: data, as: UTF8.self), as: MealEstimate?.self)
+                guard let checked else { throw CompanionAPI.EstimateError(message: "Claude's answer couldn't be read. Try again, or enter it by hand.") }
+                raw = answer
+                items = checked.items
+                numbers = [Typed.text(checked.calories, digits: 0), Typed.text(checked.protein), Typed.text(checked.carbs), Typed.text(checked.fat)]
+                notes = checked.notes
+                name = desc.isEmpty ? (checked.items.first?.name ?? "Meal") : String(desc.prefix(300))
+                stage = .review
+            } catch {
+                guard !Task.isCancelled else { return }
+                notSetUp = (error as? CompanionAPI.EstimateError)?.notSetUp == true
+                problem = (error as? CompanionAPI.EstimateError)?.message ?? (error as? Rules.RulesError)?.message ?? error.localizedDescription
+                stage = .writing
+            }
+        }
+    }
+
+    // MARK: Saving
+
     private func finish() {
+        photo = nil
         if let draft { MealDrafts.shared.remove(draft.id) }
         dismiss()
         done()
     }
 
-    /// False when it couldn't be stored.
-    private func keepDraft(_ words: String, _ day: Date) -> Bool {
+    private func keep() {
         var kept = draft ?? .init(text: "", day: "")
-        kept.text = words
-        kept.day = ISO8601.localDay(day)
-        guard MealDrafts.shared.keep(kept) else { return false }
+        kept.text = trimmed
+        kept.day = date
+        guard MealDrafts.shared.keep(kept) else { problem = "This iPhone couldn't store it. Free up some space and try again."; return }
         dismiss()
         done()
-        return true
-    }
-
-    private func keep() {
-        if !keepDraft(trimmed, day) { problem = "This iPhone couldn't store it. Free up some space and try again." }
     }
 
     private func submit() {
+        send(.typedMeal(.init(description: trimmed, calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3], date: date)))
+    }
+
+    private func submitEstimate() {
+        send(.estimatedMeal(.init(description: name.trimmingCharacters(in: .whitespacesAndNewlines), date: date,
+                                  calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3],
+                                  items: items, raw: raw, as_recipe: asRecipe, recipe_id: asRecipe ? StoreCopy.newID("rc") : nil)))
+    }
+
+    private func send(_ request: StoreCopy.Save) {
         guard let save else { return }
-        let request = StoreCopy.Save.typedMeal(.init(description: trimmed, calories: numbers[0], protein: numbers[1], carbs: numbers[2], fat: numbers[3],
-                                                     date: date))
         if case .problem(let message) = copy.check(request) { problem = message; return }
         save.run(request)
         finish()

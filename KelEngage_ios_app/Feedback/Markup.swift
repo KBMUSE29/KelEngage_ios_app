@@ -166,6 +166,7 @@ struct MarkupEditor: View {
     @State private var textAt: CGPoint?
     @State private var words = ""
     @State private var askDiscard = false
+    private let voice = VoiceNote.shared
 
     var body: some View {
         NavigationStack {
@@ -173,7 +174,7 @@ struct MarkupEditor: View {
                 picture
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal)
-                Text(tool.help).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(voice.isOn ? (voice.words.isEmpty ? "Listening…" : voice.words) : voice.problem ?? tool.help).font(.footnote).lineLimit(3).truncationMode(.head).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.horizontal)
                 tools
             }
@@ -257,6 +258,13 @@ struct MarkupEditor: View {
                     .accessibilityLabel(c.rawValue.capitalized)
                     .accessibilityAddTraits(ink == c ? .isSelected : [])
                 }
+                Spacer()
+                Button(voice.isOn ? "Stop" : "Record Voice", systemImage: voice.isOn ? "stop.fill" : "mic") {
+                    if voice.isOn { Task { await voice.stop() } } else { voice.start() }
+                }
+                .buttonStyle(.bordered)
+                .tint(voice.isOn ? .red : .accentColor)
+                .disabled(voice.phase == .finishing)
             }
         }
         .padding(.horizontal)

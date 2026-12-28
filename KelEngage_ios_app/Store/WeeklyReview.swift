@@ -41,7 +41,7 @@ struct WeeklyReviewView: View {
     @State private var model = DerivedModel<WeekReview>("weekReview")
 
     var body: some View {
-        StoreGate(model: model) { WeeklyReviewPage(review: $0) }.navigationTitle("Weekly Review")
+        StoreGate(model: model) { WeeklyReviewPage(review: $0) }.navigationTitle("Weekly Review").appPage()
     }
 }
 

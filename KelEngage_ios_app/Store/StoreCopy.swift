@@ -379,6 +379,19 @@ final class StoreCopy {
         guard let commit else { throw SaveError.notSwitched }
         if case .deleteEntry(let id) = request, try dropWaiting("entries/" + id) { return "Deleted" }
         if case .restoreEntry(let id) = request, try bringBack("entries/" + id) { return "Restored" }
+        // A check-off that never left this iPhone is simply taken back.
+        if case .change(let change) = request, change.kind == "uncheck",
+           let item = waiting.first(where: { $0.isCheckOff && !$0.tried && $0.replay?.kind == .checkOff && $0.replay?.id == change.id }) {
+            cancelWaiting(item.id)
+            return "Back on your list"
+        }
+        // So is a workout's Done whose entry is still here.
+        if case .change(let change) = request, change.kind == "plan_undone", isComplete,
+           let undone = try? plan(request, today: today, now: now), let path = undone.ops.first.flatMap(WaitingSave.path),
+           waiting.contains(where: { $0.paths.contains(path) }) {
+            guard try dropWaiting(path) else { throw SaveError.stillWaiting }
+            return undone.note
+        }
         if request.canWait { return try await keepThenSend(request, today: today, now: now) }
         isSaving = true
         defer { isSaving = false }

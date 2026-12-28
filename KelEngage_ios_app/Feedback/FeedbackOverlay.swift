@@ -17,7 +17,7 @@ final class FeedbackOverlay {
         window.windowLevel = .normal + 1
         window.rootViewController = host
         window.button = host.button
-        host.button.addAction(UIAction { [weak self] _ in self?.markUpScreen() }, for: .touchUpInside)
+        host.button.addAction(UIAction { [weak self] _ in self?.tapped() }, for: .touchUpInside)
         self.window = window
         watch()
     }
@@ -28,28 +28,59 @@ final class FeedbackOverlay {
     }
     private func update() {
         let shots = center.draft?.shots.count ?? 0, hasDraft = center.draft != nil
-        host.button.isHidden = !center.showsButton
+        let voice = VoiceNote.shared, isRecording = voice.isOn
+        host.button.isHidden = !(center.showsButton || isRecording)
         host.setCount(shots)
+        host.setRecording(isRecording, says: voice.phase == .starting ? "Getting ready…" : voice.words.isEmpty ? "Listening. Tap to stop." : voice.words)
         var items: [UIMenuElement] = []
         if shots < FeedbackDraft.maxShots {
             items.append(UIAction(title: "Mark Up This Screen", image: UIImage(systemName: "pencil.tip.crop.circle")) { [weak self] _ in self?.markUpScreen() })
         }
+        items.append(UIAction(title: "Record Voice", image: UIImage(systemName: "mic")) { [weak self] _ in self?.record() })
         if hasDraft { items.append(UIAction(title: "Open Draft", image: UIImage(systemName: "square.and.pencil")) { [weak self] _ in self?.openDraft() }) }
-        items.append(UIAction(title: "Hide This Button", image: UIImage(systemName: "eye.slash")) { [center] _ in center.buttonStays = false; center.isCollecting = false })
-        host.button.menu = UIMenu(children: items)
-        host.button.showsMenuAsPrimaryAction = hasDraft
-        window?.isHidden = !(center.showsButton || host.presentedViewController != nil)
+        items.append(UIAction(title: "Hide This Button", image: UIImage(systemName: "eye.slash")) { [center] _ in center.buttonMode = .off; center.isCollecting = false })
+        host.button.menu = isRecording ? nil : UIMenu(children: items)
+        host.button.showsMenuAsPrimaryAction = hasDraft && !isRecording
+        window?.isHidden = !(center.showsButton || isRecording || host.presentedViewController != nil)
     }
 
     // MARK: Presenting
 
     func openDraft() {
-        if center.draft == nil { center.draft = FeedbackDraft() }
+        center.begin()
         present(FeedbackComposer(center: center,
                                  markUp: { [weak self] in self?.close { self?.center.isCollecting = true } },
                                  edit: { [weak self] shot in self?.close { self?.edit(shot) } },
                                  close: { [weak self] in self?.close() })
             .environment(AppServices.storeCopy), fullScreen: false)
+    }
+
+    /// Where Kel is now, for an item started from Feedback itself.
+    func rememberPlace() {
+        let here = Self.place(in: scene)
+        center.origin = here.name.isEmpty ? nil : (here.name, here.panel)
+    }
+
+    private func tapped() {
+        guard VoiceNote.shared.isOn else { markUpScreen(); return }
+        Task {
+            await VoiceNote.shared.stop()
+            if center.draft != nil { openDraft() }
+        }
+    }
+    /// Listens while Kel moves around the app; a tap on the button stops it and opens the draft.
+    private func record() {
+        if center.draft == nil { rememberPlace() }
+        VoiceNote.shared.start()
+        whenRecordingFails()
+    }
+    private func whenRecordingFails() {
+        withObservationTracking { _ = VoiceNote.shared.problem } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, VoiceNote.shared.problem != nil, self.host.presentedViewController == nil else { return }
+                self.openDraft()   // the draft says what went wrong, and can be typed in
+            }
+        }
     }
 
     private func markUpScreen() {
@@ -68,9 +99,11 @@ final class FeedbackOverlay {
     private func markUp(_ picture: UIImage, keep: @escaping (Data) -> Void) {
         let again = center.draft != nil
         present(MarkupEditor(image: picture) { [weak self] marked in
+            Task { await VoiceNote.shared.stop() }
             if let jpeg = FeedbackShot.jpeg(marked) { keep(jpeg) }
             self?.close { self?.openDraft() }
         } cancel: { [weak self] in
+            Task { await VoiceNote.shared.stop() }
             self?.close { if again { self?.openDraft() } }
         }, fullScreen: true)
     }
@@ -143,6 +176,8 @@ final class FeedbackOverlay {
     private final class ButtonHost: UIViewController {
         let button = UIButton(type: .system)
         private let count = UILabel()
+        /// What's being heard, beside the button.
+        private let caption = CaptionLabel()
         private static let size = 52.0
         /// The middle, as fractions of the safe area.
         private var spot: CGPoint {
@@ -178,6 +213,16 @@ final class FeedbackOverlay {
             count.isAccessibilityElement = false
             count.isUserInteractionEnabled = false
             button.addSubview(count)
+            caption.font = .preferredFont(forTextStyle: .footnote)
+            caption.textColor = .white
+            caption.backgroundColor = UIColor.black.withAlphaComponent(0.8)
+            caption.numberOfLines = 3
+            caption.lineBreakMode = .byTruncatingHead   // the latest words
+            caption.layer.cornerRadius = 10
+            caption.clipsToBounds = true
+            caption.isHidden = true
+            caption.isUserInteractionEnabled = false
+            view.addSubview(caption)
             // The keyboard is in front of every window, so the button moves up out of its way.
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         }
@@ -191,6 +236,26 @@ final class FeedbackOverlay {
         private func place() {
             let y = room.minY + spot.y * room.height
             button.center = CGPoint(x: room.minX + spot.x * room.width, y: max(room.minY, min(y, keyboardTop - Self.size / 2 - 12)))
+            placeCaption()
+        }
+        private func placeCaption() {
+            guard !caption.isHidden else { return }
+            let need = caption.sizeThatFits(CGSize(width: min(260, view.bounds.width - Self.size - 48), height: 200))
+            let onRight = button.center.x > view.bounds.midX
+            caption.frame = CGRect(x: onRight ? button.frame.minX - need.width - 10 : button.frame.maxX + 10, y: button.center.y - need.height / 2, width: need.width, height: need.height)
+        }
+        private var isRecording = false
+        func setRecording(_ on: Bool, says: String) {
+            loadViewIfNeeded()
+            caption.isHidden = !on
+            caption.text = says
+            placeCaption()
+            guard on != isRecording else { return }
+            isRecording = on
+            button.configuration?.image = UIImage(systemName: on ? "stop.fill" : "pencil.and.scribble")
+            button.configuration?.baseBackgroundColor = on ? .systemRed : .systemOrange
+            button.configuration?.baseForegroundColor = on ? .white : .black
+            button.accessibilityLabel = on ? "Stop recording" : "Mark up this screen for feedback"
         }
         func setCount(_ n: Int) {
             loadViewIfNeeded()
@@ -209,10 +274,20 @@ final class FeedbackOverlay {
             let step = pan.translation(in: view)
             pan.setTranslation(.zero, in: view)
             button.center = CGPoint(x: min(max(button.center.x + step.x, room.minX), room.maxX), y: min(max(button.center.y + step.y, room.minY), room.maxY))
+            placeCaption()
             guard pan.state == .ended || pan.state == .cancelled, room.width > 0, room.height > 0 else { return }
             // Settles on the nearer side.
             spot = CGPoint(x: button.center.x < room.midX ? 0 : 1, y: (button.center.y - room.minY) / room.height)
-            UIView.animate(withDuration: 0.25) { self.button.center.x = self.spot.x == 0 ? self.room.minX : self.room.maxX }
+            UIView.animate(withDuration: 0.25) { self.button.center.x = self.spot.x == 0 ? self.room.minX : self.room.maxX; self.placeCaption() }
+        }
+    }
+
+    private final class CaptionLabel: UILabel {
+        private let inset = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: inset)) }
+        override func sizeThatFits(_ size: CGSize) -> CGSize {
+            let fit = super.sizeThatFits(CGSize(width: size.width - inset.left - inset.right, height: size.height))
+            return CGSize(width: ceil(fit.width) + inset.left + inset.right, height: ceil(fit.height) + inset.top + inset.bottom)
         }
     }
 }
