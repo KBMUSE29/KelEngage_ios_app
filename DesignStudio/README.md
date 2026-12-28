@@ -38,6 +38,10 @@ The design saves itself to `~/Library/Application Support/Kel Engage Studio/`, n
 - `web/screens.js`: the apps' screens as they are today, with **made-up data only**.
 - `web/app.js`, `web/app.css`: the canvas.
 
+The screens open in dark mode, like Kel's phone (View › Dark Appearance switches). Colors, spacing and rows were matched to the app on an
+iPhone 16 Pro Max simulator on 2026-12-28; the search fields on Projects, To-dos, Waiting, Recipes and Card Characters are left out
+because the app hides them until you pull down.
+
 **When an app screen changes**, change it in `web/screens.js` too and raise `SEED_VERSION`: screens Kel hasn't touched update,
 and his own changes stay. Keep existing `id`s. Then run both checks:
 

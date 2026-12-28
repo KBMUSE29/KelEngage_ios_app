@@ -36,7 +36,7 @@ let byId = new Map();      // screen id -> screen
 let drawn = new Map();     // screen id -> what was last drawn, so only changed screens redraw
 let base = new Map();      // the original screens
 
-const fresh = () => ({ v: 1, seed: SEED_VERSION, screens: clone(SEED), base: clone(SEED), comments: [], ink: [], flows: [], images: {}, dark: false, big: false });
+const fresh = () => ({ v: 1, seed: SEED_VERSION, screens: clone(SEED), base: clone(SEED), comments: [], ink: [], flows: [], images: {}, dark: true, big: false });
 const shown = () => D.screens.filter(s => s.tab === T);
 const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls]);
 
@@ -53,6 +53,7 @@ function index() {
 /** A newer app brings newer screens: ones Kel hasn't changed update, his changes stay. */
 function bringUpToDate() {
   if (D.seed === SEED_VERSION) return;
+  if ((D.seed || 1) < 2) D.dark = true;   // version 2 matched the screens to the app on Kel's phone, which is in dark mode
   const old = new Map(D.base.map(s => [s.id, s]));
   let kept = 0;
   for (const s of SEED) {
@@ -363,6 +364,15 @@ function makeRoom(n, after) {
   while (more) { more = false; for (const o of right) if (!band.has(o) && o.y < end && o.y + heightOf(o) > top) { band.add(o); top = Math.min(top, o.y); end = Math.max(end, o.y + heightOf(o)); more = true; } }
   const by = n.x + n.w + 90 - Math.min(...[...band].map(o => o.x));
   if (by > 0 && band.size) for (const o of band) o.x += by;
+}
+/** After an update a screen may be taller than before: rows it now reaches move down. Left alone when there's ink, which wouldn't move along. */
+function clearRows() {
+  if (D.ink.length) return;
+  const all = shown().sort((a, b) => a.y - b.y);
+  for (const a of all) for (const b of all) {
+    const by = a.y + heightOf(a) + 90 - b.y;
+    if (b.y > a.y && by > 90 && b.x < a.x + a.w && a.x < b.x + b.w) for (const o of all.filter(o => o.y >= b.y)) o.y += by;
+  }
 }
 /** Copying here also goes on the Mac's clipboard, so a picture there is always the newer thing to paste. */
 async function pasteAny() { const spot = { ...pointer }, pic = bridge && await mac('clipboardPicture'); if (pic) await addPicture(pic, 'Pasted picture', spot.on ? spot.x : null, spot.y); else paste(); }
@@ -974,12 +984,14 @@ addEventListener('resize', () => { overlay(); if (!$('#play').hidden) drawPlay()
   let text = null, isNew = false;
   try { text = await mac('load'); } catch (e) { toast('Your saved design couldn’t be read: ' + (e?.message || e)); }
   try { if (text) { const d = JSON.parse(text); if (!Array.isArray(d.screens) || !Array.isArray(d.base)) throw new Error('not a design'); D = { comments: [], ink: [], flows: [], images: {}, ...d }; } } catch { await mac('keepBroken').catch(() => {}); toast('Your saved design was damaged. A copy was kept, and this is a new one.'); }
+  const older = D && D.seed !== SEED_VERSION;
   if (!D) { D = fresh(); isNew = true; } else bringUpToDate();
   Object.assign(IMAGES, D.images);
   index();
   if (isNew) for (const [t] of TABS) { T = t; drawn.forEach(n => n.node.remove()); drawn.clear(); for (const s of shown()) { const node = screenNode(s); $('#screens').append(node); drawn.set(s.id, { key: '', node, height: node.offsetHeight }); } tidy(t); }
   T = 'iphone'; drawn.forEach(n => n.node.remove()); drawn.clear();
   setTab('iphone');
-  if (isNew) saveSoon();
+  if (older) { clearRows(); render(); }
+  if (isNew || older) saveSoon();
   window.studioReady = true;
 })();
