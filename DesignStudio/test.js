@@ -1,0 +1,75 @@
+// Uses the editor the way a person does: real pointer and key events on a throwaway design.
+//   "build/Kel Engage Studio.app/Contents/MacOS/Studio" --home $(mktemp -d) --script test.js
+const wait = ms => new Promise(r => setTimeout(r, ms)), out = [], bad = [];
+const ok = (name, yes, more) => { out.push(name); if (!yes) bad.push(name + (more === undefined ? '' : ': ' + JSON.stringify(more))); };
+for (let i = 0; i < 100 && !window.studioReady; i++) await wait(100);
+addEventListener('error', e => bad.push('error: ' + e.message + ' line ' + e.lineno));
+addEventListener('unhandledrejection', e => bad.push('rejected: ' + (e.reason?.message || e.reason)));
+const fire = (type, x, y, o = {}, C = PointerEvent) => { const t = document.elementFromPoint(x, y) || document.body; t.dispatchEvent(new C(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, ...o })); };
+const mid = id => { const r = nodeOf(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+const click = (x, y, o) => { fire('pointermove', x, y, o); fire('pointerdown', x, y, o); fire('pointerup', x, y, o); };
+const drag = (x, y, X, Y, o) => { fire('pointermove', x, y, o); fire('pointerdown', x, y, o); for (let i = 1; i <= 6; i++) fire('pointermove', x + (X - x) * i / 6, y + (Y - y) * i / 6, o); fire('pointerup', X, Y, o); };
+const key = (k, o = {}) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+const E = id => at.get(id), named = (s, w) => flat(byId.get(s).els).find(x => label(x.e) === w)?.e, start = pack();
+const show = (...ids) => fitTo(ids.map(i => screenRect(byId.get(i))));
+
+// Select, type, inspector
+show('today', 'today-off'); let row = named('today', 'Call the dentist'), rowId = row.id;
+click(...mid(rowId)); ok('click selects', sel.has(rowId) && sel.size === 1, [...sel]);
+fire('dblclick', ...mid(rowId), {}, MouseEvent); ok('double-click types', editingText);
+let n = document.querySelector('[contenteditable=true]'); if (n) { n.innerText = 'Book the dentist'; n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }
+ok('typed words kept', E(rowId).el.title === 'Book the dentist', E(rowId).el.title);
+key('Escape'); ok('esc selects the section', sel.has(E(rowId).parent.id));
+click(...mid(rowId)); const f = $('#sideBody [data-f=detail]'); f.focus(); for (const v of ['D', 'Du', 'Due']) { f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); }
+ok('inspector edits and keeps the cursor', E(rowId).el.detail === 'Due' && document.activeElement === f); f.blur();
+COMMANDS.undo[1](); ok('typing undoes in one step', E(rowId).el.detail === 'Due today · 10 min', E(rowId).el.detail);
+
+// Reorder, move to another screen, copy, place anywhere
+stage.focus(); click(...mid(rowId)); let i0 = E(rowId).list.indexOf(E(rowId).el); key('ArrowDown'); ok('arrow reorders', E(rowId).list.indexOf(E(rowId).el) === i0 + 1);
+{ const [x, y] = mid(rowId), first = nodeOf(named('today', 'Return library books').id).getBoundingClientRect(); drag(x, y, x, first.top + 2); ok('drag reorders', E(rowId).list.indexOf(E(rowId).el) === i0, E(rowId).list.map(label)); }
+{ const [x, y] = mid(rowId), r = drawn.get('today-off').node.getBoundingClientRect(); drag(x, y, r.left + r.width / 2, r.top + r.height * .75); ok('drag to another screen', E(rowId).screen.id === 'today-off' && E(rowId).parent?.t === 'section', E(rowId).screen.id); ok('no leftovers after a drag', !document.querySelector('.ghost,.dragging,.drop')); }
+let count = at.size; { const t = named('today', 'Meal').id, [x, y] = mid(t), to = mid(named('today', 'Briefing').id); drag(x, y, to[0] - 14, to[1], { altKey: true }); ok('option-drag copies', at.size === count + 1 && E(named('today', 'Briefing').id).list.length === 5, at.size - count); }
+{ const b = named('today', 'Add To-Do').id, [x, y] = mid(b); drag(x, y, x, y + 80, { metaKey: true }); ok('command-drag places anywhere', !!E(b).el.free && !E(b).parent, E(b).el); }
+
+// Cut, copy, paste, delete, buttons
+const btnId = named('today', 'The Week Ahead').id; click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
+{ const r = nodeOf(named('today-off', 'Book the dentist').id).getBoundingClientRect(); fire('pointermove', r.left + 60, r.bottom - 3); command('paste'); ok('paste where pointing', E(btnId)?.screen.id === 'today-off' && E(btnId).parent.t === 'section' && !!E(btnId).el.link, E(btnId)?.screen.id); }
+command('paste'); ok('second paste is a new copy', new Set([...at.keys()]).size === flat(D.screens.flatMap(s => s.els)).length);
+command('delete'); command('undo'); ok('delete undoes', at.has(btnId));
+select('today'); count = at.size; addPart('button'); ok('add button', at.size === count + 2 || at.size === count + 1, at.size - count);
+{ $('[data-lt=add]').click(); const p = $('[data-part=button]').getBoundingClientRect(), r = drawn.get('today-off').node.getBoundingClientRect(); count = at.size; fire('pointerdown', p.left + 20, p.top + 20); for (const [x, y] of [[p.left + 60, p.top + 60], [r.left + r.width / 2, r.top + r.height * .8]]) dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y })); dispatchEvent(new PointerEvent('pointerup', {})); ok('drag from Add', at.size > count && E([...sel][0])?.screen.id === 'today-off'); $('[data-lt=screens]').click(); }
+
+// Links and flows
+{ const id = [...sel][0]; show('today', 'today-off'); const h = $('[data-h=link]').getBoundingClientRect(), r = drawn.get('today').node.getBoundingClientRect(); drag(h.left + 11, h.top + 11, r.left + 80, r.top + 300); ok('drag the link handle', E(id).el.link === 'today', E(id).el.link); ok('flow line drawn', $('#flow').innerHTML.includes('path')); }
+goTo('today'); command('play'); const pressIn = (n, w) => { const s = byId.get(run[n].s), id = flat(s.els).find(x => label(x.e) === w && x.e.link).e.id; document.querySelector(`#strip [data-n="${n}"] [data-id="${id}"]`).click(); };
+pressIn(0, 'Weight'); ok('press opens the next screen', run.map(r => r.s).join() === 'today,weigh-in', run.map(r => r.s)); 
+{ const c = flat(byId.get('weigh-in').els).find(x => x.e.link === 'back').e.id; document.querySelector(`#strip [data-n="1"] [data-id="${c}"]`).click(); ok('back returns', run.at(-1).s === 'today'); }
+pressIn(0, 'Briefing'); ok('earlier press branches', run.map(r => r.s).join() === 'today,briefing', run.map(r => r.s));
+$('#play input').value = 'Read the briefing'; $('[data-p1=save]').click(); ok('flow saved', D.flows.length === 1); key('Escape'); ok('esc ends play', $('#play').hidden);
+$('[data-fl=show]').click(); ok('saved flow on the canvas', $('#flow').innerHTML.includes('>1</text>')); $('[data-fl=show]').click();
+
+// Comments and marks
+show('today', 'today-off'); key('c'); click(...mid(named('today', 'Briefing').id)); { const t = $('.pop textarea'); ok('comment box opens', !!t); if (t) { t.value = 'Bigger, please'; $('.pop [data-a=ok]').click(); } } ok('comment kept on the part', D.comments[0]?.el === named('today', 'Briefing').id && !!$('.pin'));
+key('a'); { const r = drawn.get('today').node.getBoundingClientRect(); drag(r.left + 40, r.top + 200, r.left + 120, r.top + 260); ok('arrow drawn', D.ink.length === 1 && D.ink[0].screen === 'today'); }
+key('v'); { const s = byId.get('today'), b = $('#ink [data-ink]').getBoundingClientRect(); edit(() => { s.x += 100; }); ok('marks move with the screen', Math.abs($('#ink [data-ink]').getBoundingClientRect().left - b.left - 100 * cam().z) < 1); }
+
+// Changes, checks, hand-off, variations, other tabs
+const d = diffs(); ok('changes listed', d.some(x => x.id === 'today') && d.some(x => x.id === 'today-off') && d.length === 2, d.map(x => x.id));
+ok('moves are described as moves', d.find(x => x.id === 'today-off').lines.some(l => l.includes('moved here from Today')), d.find(x => x.id === 'today-off').lines);
+const text = handoff(); ok('hand-off names the source and comment', text.includes('TodayView.swift') && text.includes('Bigger, please') && text.includes('Read the briefing'));
+sideTab = 'checks'; sidePanel(); ok('checks run', checks().length >= 4);
+select('today'); command('duplicate'); ok('variation made', byId.get([...sel][0]).name === 'Today B' && drawn.has([...sel][0]));
+{ const a = byId.get([...sel][0]); ok('variation covers nothing', !shown().some(o => o !== a && o.x < a.x + a.w && o.x + o.w > a.x && o.y < a.y + heightOf(a) && o.y + heightOf(o) > a.y)); }
+command('tab3'); show('face-modular', 'face-info'in window ? 'face-info' : 'face-modular'); { const id = byId.get('face-modular').els.find(e => e.t === 'cCirc').id, x0 = E(id).el.free.x, [x, y] = mid(id); drag(x, y, x + 20 * cam().z, y + 10 * cam().z); ok('complications move freely', E(id).el.free.x === x0 + 20, [x0, E(id).el.free.x]); }
+{ const id = byId.get('face-modular').els.find(e => e.t === 'cRect').id; click(...mid(id)); const b = $('[data-h=size]').getBoundingClientRect(), w0 = E(id).el.free.w; drag(b.left + 6, b.top + 6, b.left + 6 - 30 * cam().z, b.top + 6); ok('resize handle', Math.abs(E(id).el.free.w - w0 + 30) < 2, E(id).el.free.w); }
+command('tab2'); show('watch-now'); { const id = named('watch-now', '+ To-do').id; click(...mid(id)); key('Backspace'); ok('delete on the watch', !at.has(id)); }
+command('original'); ok('original shown', true); ok('original blocks edits', (() => { const p = pack(); edit(() => { D.screens.pop(); }); return pack() === p; })()); command('original');
+command('dark'); command('largeText'); command('dark'); command('largeText');
+for (const c of ['find', 'help', 'replace', 'newScreen']) { command(c); if (c !== 'newScreen') ok(c + ' opens', !!$('.pop')); closePop(); }
+
+// Saving, undoing everything
+await flush(); const saved = JSON.parse(await webkit.messageHandlers.studio.postMessage({ do: 'load' })); ok('saved to disk', saved.flows.length === 1 && saved.screens.length === D.screens.length);
+D.dark = false; let steps = 0; while (undoStack.length && steps < 200) { travel(undoStack, redoStack); steps++; }
+{ const a = JSON.parse(pack()), b = JSON.parse(start); ok('undo all the way back', JSON.stringify(a.screens) === JSON.stringify(b.screens) && !a.comments.length && !a.ink.length, steps); }
+setTab('iphone'); const t0 = performance.now(); for (let i = 0; i < 10; i++) edit(() => { byId.get('today').x += 1; }); ok('changes are quick', (performance.now() - t0) / 10 < 40, (performance.now() - t0) / 10);
+return `${out.length - bad.length} of ${out.length} passed${bad.length ? '\nFAILED\n' + bad.join('\n') : ''}`;

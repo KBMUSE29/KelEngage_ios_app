@@ -103,6 +103,10 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
 
 Pairing needs the Companion's device-token routes (KelEngage branch `feature/device-tokens-on-main`; on staging now).
 
+# Kel Engage Studio
+
+A Mac app for laying out the iPhone, Watch and complication screens: see [DesignStudio](DesignStudio/README.md).
+
 # Xcode Cloud (D-9, F-010)
 
 **Not used for now (Kel, 2026-12-23): TestFlight builds come from the Mac.** The rules (`Store/Rules/`) come from the
