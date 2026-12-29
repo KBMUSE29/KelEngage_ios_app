@@ -1,3 +1,8 @@
+New in build 22:
+- Watch: the 3D gears (More > Testing > 3D gears) have real lightning. Each strike is different: it forks, splits into several arcs,
+  crawls around the teeth and along the spokes, dives through the openings and lands on the heart as it beats. The gears open
+  faster and show more depth for a smaller tilt. The numbers at the bottom say how long they took to open, then the battery used.
+
 New in build 21:
 - Watch: a Dwarven Clock complication, crossed swords over a gear. Touch and hold your watch face, tap Edit, swipe to the
   complications, tap a slot, then pick Engage > Dwarven Clock. Tapping it always opens Engage on the clock, even with Open on the

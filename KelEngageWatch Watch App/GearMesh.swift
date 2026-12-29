@@ -63,9 +63,8 @@ nonisolated struct GearMesh {
     }
 
     /// A helical gear: its teeth turn by `twist` from the back to the front. Two that mesh lean opposite ways (`twist(meshing:)`).
-    static func helical(_ cog: Cog, thick: Double, twist: Double, spokes: Int, sweep: Double) -> GearMesh {
-        let tooth = 2 * cog.radius / Double(cog.teeth), root = cog.radius - 1.05 * tooth, half = thick / 2, edge = 0.7
-        let rim = root - max(5, cog.radius * 0.2), hub = cog.radius * 0.3
+    static func helical(_ w: GearWheel) -> GearMesh {
+        let cog = w.cog, thick = w.thick, twist = w.twist, spokes = w.spokes, sweep = w.sweep, tooth = w.tooth, root = w.root, half = thick / 2, edge = 0.7, rim = w.rim, hub = w.hub
         var m = GearMesh(reach: cog.radius + tooth)
         // From the back up: a beveled edge, four steps of the twist, and a beveled edge that catches the light.
         let steps = [(-half, edge)] + (0...4).map { (-half + edge + (thick - 2 * edge) * Double($0) / 4, 0.0) } + [(half, edge)]

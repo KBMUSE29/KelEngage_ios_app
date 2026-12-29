@@ -6,22 +6,26 @@ import Testing
 
 struct GearLabTests {
     @Test(arguments: [0.0, 1.3, 40.7]) func helicalTeethMeshAtEveryDepth(t: Double) {
-        let a = GearLab.great, b = GearLab.pinion, toward = atan2(b.center.y - a.center.y, b.center.x - a.center.x), turn = 2 * Double.pi
+        let a = GearLab.great.cog, b = GearLab.pinion.cog, toward = atan2(b.center.y - a.center.y, b.center.x - a.center.x), turn = 2 * Double.pi
         #expect(abs(hypot(a.center.x - b.center.x, a.center.y - b.center.y) - a.radius - b.radius) < 0.001)
         for depth in [-0.5, 0, 0.5] {
-            let angleA = t + GearLab.twist(of: a) * depth, angleB = b.angle(drivenBy: a, at: t) + GearLab.twist(of: b) * depth
+            let angleA = t + GearLab.great.twist * depth, angleB = b.angle(drivenBy: a, at: t) + GearLab.pinion.twist * depth
             let teeth = (toward - angleA) * Double(a.teeth) / turn + (toward + .pi - angleB) * Double(b.teeth) / turn
             #expect(abs(abs(teeth.remainder(dividingBy: 1)) - 0.5) < 0.001)
         }
     }
 
+    @Test func everyPictureIsInTheApp() {
+        for (name, _) in GearPictures.all { #expect(GearLab.picture(name) != nil, "\(name)") }
+    }
+
     @Test func partsAreWholeAndFaceOutward() {
-        for (cog, twist) in [(GearLab.great, 0.3), (GearLab.pinion, -0.5)] {
-            let m = GearMesh.helical(cog, thick: 16, twist: twist, spokes: 5, sweep: 0.4)
+        for wheel in [GearLab.great, GearLab.pinion, GearLab.slow] {
+            let m = GearMesh.helical(wheel), cog = wheel.cog
             #expect(m.points.count < 65_536 && m.points.count == m.normals.count && m.triangles.count % 3 == 0)
             #expect(m.normals.allSatisfy { abs(simd_length($0) - 1) < 0.01 })
             // The outermost points are teeth: their sides must not face the axle.
-            for (p, n) in zip(m.points, m.normals) where hypot(Double(p.x), Double(p.y)) > cog.radius { #expect(p.x * n.x + p.y * n.y > -1) }
+            #expect(zip(m.points, m.normals).allSatisfy { p, n in hypot(Double(p.x), Double(p.y)) <= cog.radius || p.x * n.x + p.y * n.y > -1 })
         }
     }
 
@@ -57,12 +61,31 @@ struct GearLabTests {
         #expect(shown([0, 0, -60], eye: [300, 0, 800]) > 0.15)
     }
 
-    @Test(arguments: [1.0, -1.0]) func lightningRunsFromWheelToWheelToTheHeart(side: Double) {
-        for t in [0.0, 2.2, 9.1] {
-            let path = GearLab.bolt(great: t, pinion: GearLab.pinion.angle(drivenBy: GearLab.great, at: t), side: side)
-            for (a, b) in zip(path, path.dropFirst()) { #expect(simd_distance(a, b) < 10) }
-            let end = path[path.count - 1]
-            #expect(hypot(Double(end.x) - GearLab.great.center.x, Double(end.y) - GearLab.great.center.y) < 18)
+    /// Repeatable luck.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 { state &+= 0x9E37_79B9_7F4A_7C15; var z = state; z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9; z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB; return z ^ (z >> 31) }
+    }
+
+    @Test func everyStrikeReachesTheHeartAndNoTwoAreAlike() {
+        var splits = Set<Int>(), branches = Set<Int>(), wentThrough = 0
+        let wheels = [GearLab.pinion, GearLab.great, GearLab.slow]
+        for seed in 0..<80 {
+            var dice = Dice(state: UInt64(seed))
+            let t = Double(seed) * 0.37, turned = [GearLab.pinion.cog.angle(drivenBy: GearLab.great.cog, at: t), t, -t * 0.3]
+            let bolt = Lightning(wheels, turned: turned, heart: GearLab.heart, using: &dice)
+            for arc in bolt.arcs {
+                let line = arc.points.map { bolt.world($0, turned) }
+                #expect(zip(line, line.dropFirst()).allSatisfy { simd_distance($0, $1) < 9 }, "strike \(seed)")
+                #expect(zip(arc.points, arc.points.dropFirst()).allSatisfy { $0.time <= $1.time })
+                if !arc.isBranch { #expect(simd_distance(line[line.count - 1], GearLab.heart) < 14) }
+            }
+            let trunks = bolt.arcs.filter { !$0.isBranch }
+            splits.insert(trunks.count); branches.insert(bolt.arcs.count - trunks.count)
+            if trunks.contains(where: { $0.points.contains { $0.at.z < -34 } }) { wentThrough += 1 }
+            #expect(bolt.arcs.count <= 44)
+            #expect(bolt.shape(grown: 1, after: 0.05, turned: turned, eye: [0, 0, 800]) != nil)
         }
+        #expect(splits == [1, 2, 3] && branches.count > 8 && (16...72).contains(wentThrough))
     }
 }

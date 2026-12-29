@@ -289,6 +289,7 @@ struct MoreView: View {
     @Environment(WatchStore.self) private var store
     @State private var confirmUnpair = false
     @AppStorage("opensOnClock") private var opensOnClock = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -326,6 +327,7 @@ struct MoreView: View {
             }
         }
         .navigationTitle("More")
+        .task { _ = await GearLab.load(calm: reduceMotion) }   // So 3D gears opens quickly.
         .clockButton()
         .confirmationDialog("Unpair this watch?", isPresented: $confirmUnpair) {
             Button("Unpair", role: .destructive) { store.unpair() }
