@@ -112,7 +112,7 @@ function newFace() {
 }
 
 // ---------- Backgrounds ----------
-const BACKS = { aurora: 'Aurora', drift: 'Drift', waves: 'Waves', stars: 'Stars', rain: 'Rain', snow: 'Snow', pulse: 'Pulse', bubbles: 'Bubbles', forge: 'Dwarven' };
+const BACKS = { aurora: 'Aurora', drift: 'Drift', waves: 'Waves', stars: 'Stars', rain: 'Rain', snow: 'Snow', pulse: 'Pulse', bubbles: 'Bubbles', forge: 'Dwarven', forge3d: 'Dwarven 3D' };
 const SPEEDS = { slow: ['Slow', 2], usual: ['Usual', 1], fast: ['Fast', .45], still: ['Still', 1] };
 const spread = (n, f) => Array.from({ length: n }, (_, i) => f(i, (i * 61 + 17) % 100, (i * 37 + 11) % 100)).join('');
 /** The dwarven clock's movement: the app's own parts (pictures from ClockParts.swift, see README), turning at its speeds from
@@ -129,6 +129,8 @@ const FORGE = (() => {
     ['seconds', ...mid, 20, 0, 60], still('hour', 100, (10 + 9 / 60) / 12 * tau), still('minute', 140, 9 / 60 * tau), still('pin', 14)];
 })();
 const forge = () => `<div class="fg"><img src="forge/back.png" style="left:0;top:0;width:184px;height:224px" alt="">${FORGE.map(([n, x, y, d, a, s], i) => `<img class="${s || ['balance', 'light', 'heart'].includes(n) || n.startsWith('rune') ? 'm ' : ''}${s ? 'tn' : n.startsWith('rune') ? 'em' : { balance: 'bal', light: 'lit', heart: 'hrt' }[n] || ''}" src="forge/${n}.png" alt="" style="left:${(x - d / 2).toFixed(2)}px;top:${(y - d / 2).toFixed(2)}px;width:${d}px;height:${d}px;--r:${a.toFixed(4)}rad;${s ? `--d:${s < 0 ? -1 : 1}turn;--n:${Math.abs(s).toFixed(3)};` : ''}${n === 'seconds' ? 'transform-origin:10px 81px;margin-top:-71px;' : ''}animation-delay:${n.startsWith('rune') ? (-i * .7).toFixed(1) : 0}s">`).join('')}</div>`;
+/** The 3D clock inside Engage: a picture of it (GearClock.swift draws the real one), with the same hands. */
+const forge3d = () => `<div class="fg"><img src="forge/clock3d.png" style="left:0;top:0;width:184px;height:224px" alt="">${FORGE.filter(([n]) => ['hour', 'minute'].includes(n)).map(([n, x, y, d, a]) => `<img src="forge/${n}.png" alt="" style="left:${x - d / 2}px;top:${y - d / 2}px;width:${d}px;height:${d}px;--r:${a.toFixed(4)}rad">`).join('')}</div>`;
 /** The moving picture behind a face. Only transforms and opacity move, so many faces can play at once. */
 function faceBack(bg, tiny = '') {
   const wave = (y, c, n) => `<svg class="m wv" viewBox="0 0 400 100" preserveAspectRatio="none" style="top:${y}%;--n:${n}"><path fill="${c}" d="M0 30C33 0 67 0 100 30S167 60 200 30 267 0 300 30 367 60 400 30V100H0Z"/></svg>`;
@@ -140,7 +142,7 @@ function faceBack(bg, tiny = '') {
     rain: () => fall('rn', 20), snow: () => fall('sn', 18),
     pulse: () => [0, 1, 2, 3].map(i => `<b class="m pu" style="animation-delay:calc(var(--sp)*${-i * 1.5}s)"></b>`).join(''),
     bubbles: () => spread(9, (i, x, y) => `<b class="m bu" style="left:${x - 10}%;--d:${22 + i * 53 % 48}px;--n:${1 + i % 4 * .3};animation-delay:calc(var(--sp)*${-i * 1.7}s);background:var(--${i % 2 ? 'a' : 'b'})"></b>`),
-    forge,
+    forge, forge3d,
     picture: () => IMAGES[bg.img] ? `<img class="m ph" src="${esc(IMAGES[bg.img])}" alt="">` : '',
   }[bg.kind];
   return inside ? `<div class="fbg ${bg.kind} ${bg.speed === 'still' ? 'still' : ''} ${tiny}" style="--a:${tint(bg.a || 'indigo')};--b:${tint(bg.b || 'teal')};--sp:${(SPEEDS[bg.speed] || SPEEDS.usual)[1]}">${inside()}<u style="opacity:${pct(bg.dim ?? 0) / 100}"></u></div>` : '';
@@ -153,7 +155,7 @@ function facePanel(s) {
   const bg = s.bg, mine = [...new Set([bg?.kind === 'picture' ? bg.img : '', ...D.screens.flatMap(q => q.tab === 'faces' ? [q.bg?.img, ...flat(q.els).map(x => x.e.t === 'image' && x.e.img)] : [])])].filter(i => i && IMAGES[i]);
   const color = k => `<div class="fr"><label>Color ${k === 'a' ? 1 : 2}</label><select data-bgf="${k}">${TINTS.filter(t => !['primary', 'secondary'].includes(t)).map(t => `<option ${t === (bg[k] || (k === 'a' ? 'indigo' : 'teal')) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
   return `<div class="gh">Background</div><div class="backs"><button data-bg="" class="${bg ? '' : 'on'}"><span class="bsw"></span>None</button>${Object.entries(BACKS).map(([k, n]) => `<button data-bg="${k}" class="${bg?.kind === k ? 'on' : ''}"><span class="bsw scrc">${faceBack({ kind: k, a: bg?.a, b: bg?.b }, 'tiny')}</span>${n}</button>`).join('')}${mine.map(i => `<button data-bgimg="${esc(i)}" class="${bg?.img === i && bg.kind === 'picture' ? 'on' : ''}"><span class="bsw"><img src="${esc(IMAGES[i])}" alt=""></span>Picture</button>`).join('')}</div>`
-    + (bg ? `${['picture', 'forge'].includes(bg.kind) ? '' : color('a') + color('b')}<div class="fr"><label>Speed</label><select data-bgf="speed">${Object.entries(SPEEDS).map(([k, [n]]) => `<option value="${k}" ${k === (bg.speed || 'usual') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="fr"><label>Darken</label><input type="range" min="0" max="80" data-bgf="dim" value="${esc(bg.dim || 0)}"></div>` : '')
+    + (bg ? `${['picture', 'forge', 'forge3d'].includes(bg.kind) ? '' : color('a') + color('b')}<div class="fr"><label>Speed</label><select data-bgf="speed">${Object.entries(SPEEDS).map(([k, [n]]) => `<option value="${k}" ${k === (bg.speed || 'usual') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="fr"><label>Darken</label><input type="range" min="0" max="80" data-bgf="dim" value="${esc(bg.dim || 0)}"></div>` : '')
     + `<p class="dim">Drop a picture or animated GIF on the face to use your own. Apple doesn’t allow custom watch faces, so Claude builds a design as a clock page inside Engage, as with Dwarven. The complications can go on Apple’s faces.</p>`;
 }
 function compPanel(i) {

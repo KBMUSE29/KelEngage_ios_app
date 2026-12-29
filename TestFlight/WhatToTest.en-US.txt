@@ -1,3 +1,11 @@
+New in build 24:
+- Watch: the clock is now fully 3D. Tilt your wrist to look past the edges at the big wheels behind it.
+- Each corner is its own piece, and pressing it opens a page: a three-axis gyro with a star (Now), a ball of lightning (Projects), a
+  dragon's egg that glows brighter the more calories you have left (Health), and a cog in purple fire (meal note). The heart opens More.
+- Lightning now leaves the ball, crawls over the gears and reaches the heart as it beats.
+- A picture of the clock with the right time shows at once while the 3D gets ready, so there's no dark wait. The 3D gears test is gone.
+- Please check: the last lines of More say how fast the clock runs and how long the 3D took to get ready.
+
 New in build 23:
 - Watch: Use staging is gone from More, and a watch left on staging goes back to your own lists by itself after this update. No new
   pairing code needed.

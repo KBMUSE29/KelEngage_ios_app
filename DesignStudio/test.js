@@ -65,7 +65,10 @@ sideTab = 'checks'; sidePanel(); ok('checks run', checks().length >= 4);
 select('today'); command('duplicate'); ok('variation made', byId.get([...sel][0]).name === 'Today B' && drawn.has([...sel][0]));
 { const a = byId.get([...sel][0]); ok('variation covers nothing', !shown().some(o => o !== a && o.x < a.x + a.w && o.x + o.w > a.x && o.y < a.y + heightOf(a) && o.y + heightOf(o) > a.y)); }
 // Watch face designer
-{ setTab('watch'); const n = drawn.get('watch-clock').node, pics = [...n.querySelectorAll('.fg img')]; await Promise.all(pics.map(i => i.decode().catch(() => {}))); ok('the dwarven clock turns', pics.length > 25 && pics.every(i => i.naturalWidth) && n.getAnimations({ subtree: true }).length >= 12); setTab('iphone'); }
+{ setTab('watch'); const load = async n => { const p = [...n.querySelectorAll('.fg img')]; await Promise.all(p.map(i => i.decode().catch(() => {}))); return p; }, clock = await load(drawn.get('watch-clock').node);
+  ok('the 3D clock shows, with its hands', clock.length === 3 && clock.every(i => i.naturalWidth));
+  const n = document.createElement('div'); n.innerHTML = faceBack({ kind: 'forge' }); document.body.append(n); const pics = await load(n);
+  ok('the dwarven face turns', pics.length > 25 && pics.every(i => i.naturalWidth) && n.getAnimations({ subtree: true }).length >= 12); n.remove(); setTab('iphone'); }
 command('newFace'); ok('layouts offered', $$('.pop .mi').length === Object.keys(LAYOUTS).length); $('.pop .mi').click(); { const s = byId.get([...sel][0]), node = () => drawn.get(s.id).node, first = s.els.find(e => e.t === 'slot').id, r = s.els.find(e => e.takes === 'rect').id;
   ok('new face has slots and a moving background', s.els.filter(e => e.t === 'slot').length === 5 && node().getAnimations({ subtree: true }).length > 0);
   $('#side [data-bg=rain]').click(); ok('background changes', byId.get(s.id).bg.kind === 'rain' && !!node().querySelector('.fbg.rain'));

@@ -289,7 +289,6 @@ struct MoreView: View {
     @Environment(WatchStore.self) private var store
     @State private var confirmUnpair = false
     @AppStorage("opensOnClock") private var opensOnClock = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -318,12 +317,12 @@ struct MoreView: View {
             } footer: {
                 Text("Unpairing forgets this watch's key. Revoke it on the work page too.")
             }
-            Section("Testing") {
-                NavigationLink("3D gears") { GearLabView() }
+            // How the 3D clock runs on this watch.
+            if let pace = GearClock.kept?.pace {
+                Text("Clock: \(pace)" + (GearClock.opened.map { String(format: " · ready in %.1f s", $0) } ?? "")).font(.caption2).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("More")
-        .task { _ = await GearLab.load(calm: reduceMotion) }   // So 3D gears opens quickly.
         .clockButton()
         .confirmationDialog("Unpair this watch?", isPresented: $confirmUnpair) {
             Button("Unpair", role: .destructive) { store.unpair() }

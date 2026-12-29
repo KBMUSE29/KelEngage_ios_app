@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The dwarven clock's movement: where each wheel sits, how fast it turns, and how each part is drawn. Everything is in the
+// The flat drawings the 3D clock (GearClock.swift) takes its pictures from, and Kel Engage Studio's face. The movement: where each wheel sits, how fast it turns, and how each part is drawn. Everything is in the
 // points of a 44mm watch (184 × 224) and scaled to other sizes. Parts are drawn once into pictures; each frame only turns them.
 
 /// A wheel. Two wheels mesh when they share a tooth size and their pitch circles touch.
@@ -22,7 +22,7 @@ nonisolated struct Cog {
     }
 }
 
-enum Movement {
+nonisolated enum Movement {
     static let size = CGSize(width: 184, height: 224)
     static let middle = CGPoint(x: 92, y: 112)
 
@@ -385,6 +385,7 @@ enum Forge {
     }
 }
 
+#if DEBUG
 /// The parts as pictures, drawn once.
 @MainActor
 struct ClockParts {
@@ -453,3 +454,4 @@ struct ClockParts {
         return renderer.cgImage
     }
 }
+#endif

@@ -72,6 +72,7 @@ function is built, put it in `FUNCS` in `web/faces.js` with the same id and `sta
 **The dwarven clock** (`web/forge/`) is made of the app's own parts. After changing how one looks in `ClockParts.swift`, run the Watch app in the
 44 mm SE 3 simulator with `-clockDemo -clockExport` and copy the pictures from its Documents folder (`xcrun simctl get_app_container … data`)
 to `web/forge/`. `FORGE` in `web/faces.js` repeats the places and speeds of `Movement`; keep the two in step. `-clockAt 10:09` poses the hands.
+The clock page itself is 3D since build 24 (`GearClock.swift`): Studio shows a picture of it, `web/forge/clock3d.png`, the app's `Gears/poster`.
 
 **When an app screen changes**, change it in `web/screens.js` too and raise `SEED_VERSION`: screens Kel hasn't touched update,
 and his own changes stay. Keep existing screen `id`s (parts keep theirs by themselves). Then run both checks:
