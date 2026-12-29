@@ -25,7 +25,7 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 | Mark up | C comment, P pen, M marker, A arrow, R box, T note. |
 | Try another idea | ⌘D on a screen makes a variation next to it. |
 | Compare with the app today | Hold \ |
-| Build it | Ask Claude Code to "implement my Studio changes", or paste Changes › Copy for Claude. |
+| Build it | Changes › Send to Claude (⇧⌘E). Pick the Claude session; it opens with your message copied (⌘V, Return). A new session has it typed in already. |
 | Answer Claude | An orange ? is a question from Claude. Click it and type your answer. |
 
 ⌘/ lists every shortcut. The Checks panel lists small buttons, buttons that open nothing, and screens nothing opens.

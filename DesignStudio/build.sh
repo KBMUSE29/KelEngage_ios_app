@@ -7,6 +7,7 @@ rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swiftc -O -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macos26.0 Studio.swift -o "$app/Contents/MacOS/Studio"
 cp -R web "$app/Contents/Resources/web"
 [[ -f AppIcon.icns ]] && cp AppIcon.icns "$app/Contents/Resources/"
+repo=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")   # The main checkout, also when built from a worktree.
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+plutil -insert StudioRepo -string "$repo" "$app/Contents/Info.plist"   # Where Send to Claude works.
 codesign --force --sign - "$app" 2>/dev/null
 if [[ $1 == --install ]]; then
   mkdir -p ~/Applications

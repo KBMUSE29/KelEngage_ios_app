@@ -55,6 +55,26 @@ final class StudioFiles: NSObject, WKURLSchemeHandler {
     }()
 }
 
+/// The Claude app's sessions about this project, newest first. It keeps each one in a file of its own; only the title, folder
+/// and times are used. The files aren't a documented format, so anything unexpected is skipped and "New Session" still works.
+nonisolated enum ClaudeSessions {
+    static func list(in folder: URL, repo: String) -> [[String: String]] {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard !repo.isEmpty, let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return [] }
+        let files = all.compactMap { $0 as? URL }.filter { $0.lastPathComponent.hasPrefix("local_") && $0.pathExtension == "json" }
+            .map { ($0, (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast) }
+            .sorted { $0.1 > $1.1 }.prefix(150)
+        var found: [(at: Double, id: String, title: String)] = []
+        for (file, _) in files {
+            guard let data = try? Data(contentsOf: file), let one = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let id = one["sessionId"] as? String, one["cwd"] as? String == repo || one["originCwd"] as? String == repo,
+                  one["isArchived"] as? Bool != true, one["scheduledTaskId"] as? String == nil else { continue }
+            found.append((one["lastActivityAt"] as? Double ?? 0, id, one["title"] as? String ?? "Untitled session"))
+        }
+        return found.sorted { $0.at > $1.at }.prefix(12).map { ["id": $0.id, "title": $0.title] }
+    }
+}
+
 final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var window: NSWindow!
     private var web: WKWebView!
@@ -153,6 +173,14 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             case "copy":
                 board.clearContents()
                 board.setString(text, forType: .string)
+            case "sessions":
+                let folder = sessionsFolder, repo = Self.repo
+                let list = await Task.detached { ClaudeSessions.list(in: folder, repo: repo) }.value
+                return (["list": list, "chosen": chosenSession], nil)
+            case "chooseSession":
+                chosenSession = name
+            case "send":
+                return try send(text, to: name)
             case "finished":
                 return (try? String(contentsOf: home.appending(path: "finished.json"), encoding: .utf8), nil)
             case "finishedTaken":   // Only the list that was taken in: one written since stays for next time.
@@ -193,6 +221,42 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
         } catch {
             return (nil, error.localizedDescription)
         }
+    }
+
+    // MARK: Send to Claude
+
+    private static let repo = Bundle.main.object(forInfoDictionaryKey: "StudioRepo") as? String ?? ""
+    private static let isTest = argument("--script") != nil || argument("--home") != nil
+    private var sessionsFolder: URL {
+        Self.isTest ? home.appending(path: "claude-sessions") : URL.applicationSupportDirectory.appending(path: "Claude/claude-code-sessions")
+    }
+    private var testChoice = ""
+    /// A session id, "new", or "" when Kel hasn't picked one.
+    private var chosenSession: String {
+        get { Self.isTest ? testChoice : UserDefaults.standard.string(forKey: "claudeSession") ?? "" }
+        set { if Self.isTest { testChoice = newValue } else { UserDefaults.standard.set(newValue, forKey: "claudeSession") } }
+    }
+
+    /// Opens the Claude app at a session with the message on the clipboard, or at a new one with the message typed in.
+    /// Claude's links can't type into a session that already exists. Tests get the link back and nothing opens.
+    private func send(_ text: String, to session: String) throws -> (Any?, String?) {
+        var link = URLComponents()
+        link.scheme = "claude"
+        if session == "new" {
+            link.host = "code"
+            link.path = "/new"
+            link.queryItems = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "folder", value: Self.repo)]
+        } else {
+            guard session.range(of: "^local_[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil else { return (nil, "That isn’t a Claude session.") }
+            link.host = "claude.ai"
+            link.path = "/epitaxy/" + session
+        }
+        guard let url = link.url else { return (nil, "The link to Claude couldn’t be made.") }
+        if Self.isTest { return (url.absoluteString, nil) }
+        board.clearContents()   // For a new session too, in case its message box comes up empty.
+        board.setString(text, forType: .string)
+        guard NSWorkspace.shared.open(url) else { return (nil, "The Claude app didn’t open. Your message is copied.") }
+        return (true, nil)
     }
 
     /// A PNG of part of the canvas, to a file Kel picks (or straight to `path` in tests).
@@ -316,7 +380,7 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             item("New Screen", "newScreen", "n"), item("Add Simulator Screenshot", "simulator"), line(),
             item("Save Version…", "saveVersion", "s"), item("Versions…", "versions"), line(),
             item("Open Design File…", "import", "o"), item("Save a Copy…", "export", "s", [.command, .shift]), line(),
-            item("Export Picture…", "picture", "e"), item("Copy Picture", "copyPicture", "c", [.command, .shift]), item("Copy Changes for Claude", "handoff", "e", [.command, .shift]), line(),
+            item("Export Picture…", "picture", "e"), item("Copy Picture", "copyPicture", "c", [.command, .shift]), item("Send to Claude", "send", "e", [.command, .shift]), item("Copy Changes as Text", "handoff"), line(),
             NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
         ])
         menu("Edit", [

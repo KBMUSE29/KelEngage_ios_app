@@ -720,7 +720,7 @@ function sidePanel() {
     const list = [...D.comments].filter(c => !c.done || D.showDone);
     html = `<div class="row" style="margin-bottom:10px"><button class="main" data-a="newc">Add a Comment</button><button data-a="showdone" class="${D.showDone ? 'on' : ''}">Show Resolved</button></div>` + (list.map(c => { const s = byId.get(c.screen), e = at.get(c.el)?.el; return `<div class="card"><b>${c.n}</b> <span class="dim">${esc(s?.name || 'Canvas')}${e ? ' › ' + esc(describe(e)) : ''}</span>${thread(c)}<div class="row"><button data-cg="${c.id}">Show</button><button data-cd="${c.id}">${c.done ? 'Reopen' : 'Resolve'}</button></div></div>`; }).join('') || '<p class="empt">No comments. Press C, then click where the comment goes.</p>');
   } else if (sideTab === 'changes') {
-    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="handoff" ${n || open || D.ink.length ? '' : 'disabled'}>Copy for Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>` + (D.news ? `<div class="card"><b>Claude finished, ${new Date(D.news.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</b><ul>${D.news.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="dim">Your design from before is in File › Versions.</p><div class="row"><button data-a="hidenews">Hide</button></div></div>` : '') + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
+    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="send" ${n || open || D.ink.length ? '' : 'disabled'}>Send to Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>${sendTo()}` + (D.news ? `<div class="card"><b>Claude finished, ${new Date(D.news.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</b><ul>${D.news.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="dim">Your design from before is in File › Versions.</p><div class="row"><button data-a="hidenews">Hide</button></div></div>` : '') + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
   } else {
     const list = checks();
     html = `<p class="dim" style="margin:0 2px 10px">On the ${TABS.find(t => t[0] === T)[1]} tab. These are things to look at, not all are mistakes.</p>` + list.map(([title, items]) => `<div class="gh">${esc(title)} (${items.length})</div>${items.slice(0, 40).map(([id, text]) => `<button class="li" data-go="${esc(id)}"><span title="${esc(text)}">${esc(text)}</span></button>`).join('') || '<p class="dim" style="margin:0 8px">None.</p>'}`).join('');
@@ -828,6 +828,35 @@ function handoff() {
   if (D.flows.length) out.push('## Saved flows', '', ...D.flows.map(f => `- ${f.name}: ${f.steps.map(s => screenName(s.s) + (s.press && at.has(s.press) ? ` (press ${describe(at.get(s.press).el)})` : '')).join(' → ')}`), '');
   return out.join('\n');
 }
+
+// ---------- Send to Claude: into a session of the Claude app, which reads the design itself with markup.js ----------
+let sessions = [], picked = '';
+const target = () => picked === 'new' || !sessions.length ? 'new' : sessions.some(s => s.id === picked) ? picked : sessions[0].id;
+async function lookForSessions() {
+  if (!bridge) return;
+  try { const r = await mac('sessions'); sessions = r.list; picked = r.chosen; if (D && sideTab === 'changes') sidePanel(); } catch { /* New Session still works. */ }
+}
+function sendTo() {
+  const to = target();
+  return `<div class="fr"><label for="sendTo">Session</label><select id="sendTo" data-sendto>${[...sessions, { id: 'new', title: 'New Session' }].map(s => `<option value="${esc(s.id)}" ${s.id === to ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}</select></div>`
+    + `<p class="dim" style="margin:4px 2px 12px">${to === 'new' ? 'Opens a new session in Claude with your message typed in. Press Return to send it.' : 'Opens this session in Claude with your message copied. Press ⌘V, then Return.'}</p>`;
+}
+function sendText() {
+  const ds = diffs(), notes = D.comments.filter(c => !c.done).length, many = (n, word) => n ? [`${n} ${word}${n > 1 ? 's' : ''}`] : [];
+  const what = [...many(ds.length, 'changed screen'), ...many(notes, 'open comment'), ...many(D.ink.length, 'note or drawing').map(t => t.replace('note or drawings', 'notes or drawings'))];
+  if (!what.length) return '';
+  return `Please make my Kel Engage Studio changes (${what.join(', ')}). Read them with \`node DesignStudio/markup.js read\`, and follow “When Kel asks for his Studio changes” in DesignStudio/README.md.`;
+}
+async function send() {
+  const text = sendText(); if (!text) return toast('Nothing to send yet. Change a screen, or add a comment or drawing.');
+  await flush(); if (unsaved) return;   // Claude reads the saved design.
+  await lookForSessions();
+  const to = target(), r = await mac('send', { name: to, text });
+  toast(to === 'new' ? 'Opened a new Claude session. Press Return there to send.' : `Opened “${sessions.find(s => s.id === to).title}”. Press ⌘V there, then Return.`);
+  return r;
+}
+addEventListener('focus', lookForSessions);
+document.addEventListener('change', attempt(async e => { if (!e.target.matches('[data-sendto]')) return; picked = e.target.value; sidePanel(); await mac('chooseSession', { name: picked }); }));
 
 // ---------- Checks ----------
 function checks() {
@@ -938,7 +967,8 @@ const COMMANDS = {
   saveVersion: ['Save Version', () => promptBox('Name this version', new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), attempt(async name => { await mac('saveVersion', { name, text: JSON.stringify(D) }); toast(`Saved “${name}”. Find it under File › Versions.`); }))], versions: ['Versions', doVersions],
   export: ['Save a Copy', attempt(async () => { const n = await mac('export', { name: 'Kel Engage design', text: JSON.stringify(D) }); if (n) toast(`Saved ${n}.`); })], import: ['Open Design File', attempt(async () => { const t = await mac('import'); if (t) adopt(t, 'Opened. Undo goes back.'); })],
   picture: ['Export Picture', attempt(() => picture(false))], copyPicture: ['Copy Picture', attempt(() => picture(true))],
-  handoff: ['Copy Changes for Claude', attempt(async () => { const text = handoff(); let where = ''; if (bridge) where = await mac('handoff', { text }); await mac('copy', { text: where ? `Please make the design changes in ${where} (DesignStudio/README.md says how to read them, and how to clear them once they're built).\n\n${text}` : text }); toast('Copied. Paste it into Claude Code.'); })],
+  send: ['Send to Claude', attempt(send)],
+  handoff: ['Copy Changes as Text', attempt(async () => { const text = handoff(); let where = ''; if (bridge) where = await mac('handoff', { text }); await mac('copy', { text: where ? `Please make the design changes in ${where} (DesignStudio/README.md says how to read them, and how to clear them once they're built).\n\n${text}` : text }); toast('Copied. Paste it into Claude Code.'); })],
   find: ['Find', () => chooser('Jump to a screen, or run a command', [...D.screens.map(s => [s.name, `${TABS.find(t => t[0] === s.tab)[1]} · ${s.group}`, () => goTo(s.id)]), ...Object.entries(COMMANDS).filter(([k]) => !['find', 'tab1', 'tab2', 'tab3'].includes(k)).map(([, [n, f]]) => [n, 'Command', () => f()])])], replace: ['Replace Text', replaceText], help: ['Shortcuts', help],
 };
 function command(id) { closePop(); return COMMANDS[id]?.[1](); }
@@ -946,7 +976,7 @@ function command(id) { closePop(); return COMMANDS[id]?.[1](); }
 window.studioCommand = id => {
   const a = document.activeElement, typing = editingText || a?.matches?.('input:not([type=checkbox]),textarea');
   if (typing && ['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'].includes(id)) return 'native';
-  if (!$('#play').hidden && !['find', 'help', 'handoff', 'saveVersion', 'play'].includes(id)) return 'busy';
+  if (!$('#play').hidden && !['find', 'help', 'send', 'handoff', 'saveVersion', 'play'].includes(id)) return 'busy';
   if (id === 'play' && !$('#play').hidden) return endPlay();
   if (editingText) endText();
   // A menu's shortcut fires with the pointer still over the canvas; choosing from the menu itself doesn't.
@@ -1011,5 +1041,5 @@ addEventListener('resize', () => { overlay(); if (!$('#play').hidden) drawPlay()
     await mac('finishedTaken', { text: JSON.stringify(list, null, 1) }).catch(() => {});
     toast(finishedLines(taken).join('. ') + '.', taken.asks ? 'Show Questions' : 'Show', () => { sideTab = taken.asks ? 'comments' : 'changes'; sidePanel(); });
   }
-  window.studioReady = true;
+  window.studioReady = true; lookForSessions();
 })();

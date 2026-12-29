@@ -57,6 +57,9 @@ key('v'); { const s = byId.get('today'), b = $('#ink [data-ink]').getBoundingCli
 const d = diffs(); ok('changes listed', d.some(x => x.id === 'today') && d.some(x => x.id === 'today-off') && d.length === 2, d.map(x => x.id));
 ok('moves are described as moves', d.find(x => x.id === 'today-off').lines.some(l => l.includes('moved here from Today')), d.find(x => x.id === 'today-off').lines);
 const text = handoff(); ok('hand-off names the source and comment', text.includes('TodayView.swift') && text.includes('Bigger, please') && text.includes('Read the briefing'));
+sideTab = 'changes'; sidePanel(); await lookForSessions(); ok('send to Claude is offered', !!$('[data-cmd=send]:not([disabled])') && target() === 'new' && sendText().includes('2 changed screens') && sendText().includes('1 open comment'), sendText());
+{ const link = new URL(await send()); ok('a new session gets the message', link.href.startsWith('claude://code/new?') && link.searchParams.get('q') === sendText() && link.searchParams.get('folder').startsWith('/'), link.href); }
+{ sessions = [{ id: 'local_a', title: 'One' }, { id: 'local_b', title: 'Two' }]; picked = 'local_gone'; ok('a session that is gone falls back to the newest', target() === 'local_a'); ok('an existing session opens by its id', await mac('send', { name: 'local_b', text: 'x' }) === 'claude://claude.ai/epitaxy/local_b'); let no = 0; try { await mac('send', { name: 'local_b/../x', text: 'x' }); } catch { no = 1; } ok('only session ids are opened', no); await lookForSessions(); }
 sideTab = 'checks'; sidePanel(); ok('checks run', checks().length >= 4);
 select('today'); command('duplicate'); ok('variation made', byId.get([...sel][0]).name === 'Today B' && drawn.has([...sel][0]));
 { const a = byId.get([...sel][0]); ok('variation covers nothing', !shown().some(o => o !== a && o.x < a.x + a.w && o.x + o.w > a.x && o.y < a.y + heightOf(a) && o.y + heightOf(o) > a.y)); }
