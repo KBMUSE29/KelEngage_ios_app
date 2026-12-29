@@ -1,4 +1,7 @@
 New in build 20:
+- Watch: a dwarven clock is the first page, with turning gears, burning runes and swords for hands. Tap a corner wheel for Now,
+  Projects, Health or More. It asks to read your heart rate, then pulses red with your latest one; say no and it stays blue. To
+  open on Now instead: More > Open on the clock.
 - Watch: your lists now come straight from the shared database, so they're current without opening Engage on the iPhone or the web.
   Check-offs, new to-dos and finished training save there at once. A check-off is sent after its Undo goes away.
 - Today: weights and meals you send from the watch wait under To Confirm. Tap Save, or Estimate for a meal in words. Swipe to

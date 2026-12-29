@@ -102,17 +102,32 @@ const LAYOUTS = {
   Infograph: ['Clock hands, four corners and three inside', () => [P({ t: 'dial' }, 12, 32, 160, 160), slot('corner', 2, 2, 58, 58, 'tl'), slot('corner', 124, 2, 58, 58, 'tr'), slot('corner', 2, 164, 58, 58, 'bl'), slot('corner', 124, 164, 58, 58, 'br'), slot('circ', 34, 94, 36, 36), slot('circ', 114, 94, 36, 36), slot('circ', 74, 136, 36, 36)]],
   Photos: ['Time over a picture, one line', () => [P(DATE, 98, 12, 76), P({ t: 'faceTime', text: '10:09', size: 52 }, 24, 28, 150, 56), slot('inline', 10, 194, 164, 20)]],
   'Big Time': ['Time in the middle, two small and one line', () => [slot('inline', 12, 18, 160, 20), P({ t: 'faceTime', text: '10:09', size: 64 }, 6, 68, 170, 70), slot('circ', 28, 160, 50, 50), slot('circ', 106, 160, 50, 50)]],
+  Dwarven: ['Skeleton clock with sword hands, four wheels', () => [P({ t: 'text', text: 'MON 28', style: 'forge', align: 'center' }, 64, 11, 56), ...[[31, 31], [153, 31], [31, 193], [153, 193]].map(([x, y]) => slot('circ', x - 20, y - 20, 40, 40)), P({ t: 'text', text: '♥︎ 72', style: 'forge', align: 'center' }, 64, 195, 56)], { kind: 'forge' }],
   Blank: ['Just the time. Place the rest yourself', () => [P({ t: 'faceTime', text: '10:09', size: 46 }, 58, 20, 116, 50)]],
 };
 function newFace() {
   if (T !== 'faces') setTab('faces');
-  chooser('New watch face: which layout?', Object.entries(LAYOUTS).map(([name, [what, els]]) => [name, what, () => { const s = newScreen('face', els().map(({ t, ...e }) => make(t, { ...e, set: true })), { name: `My ${name}`, group: 'My watch faces', bg: { kind: 'aurora', a: 'indigo', b: 'teal' } }); select(s.id); toast('Click a dashed slot to choose what it shows.'); }]));
+  chooser('New watch face: which layout?', Object.entries(LAYOUTS).map(([name, [what, els, bg]]) => [name, what, () => { const s = newScreen('face', els().map(({ t, ...e }) => make(t, { ...e, set: true })), { name: `My ${name}`, group: 'My watch faces', bg: bg || { kind: 'aurora', a: 'indigo', b: 'teal' } }); select(s.id); toast('Click a dashed slot to choose what it shows.'); }]));
 }
 
 // ---------- Backgrounds ----------
-const BACKS = { aurora: 'Aurora', drift: 'Drift', waves: 'Waves', stars: 'Stars', rain: 'Rain', snow: 'Snow', pulse: 'Pulse', bubbles: 'Bubbles' };
+const BACKS = { aurora: 'Aurora', drift: 'Drift', waves: 'Waves', stars: 'Stars', rain: 'Rain', snow: 'Snow', pulse: 'Pulse', bubbles: 'Bubbles', forge: 'Dwarven' };
 const SPEEDS = { slow: ['Slow', 2], usual: ['Usual', 1], fast: ['Fast', .45], still: ['Still', 1] };
 const spread = (n, f) => Array.from({ length: n }, (_, i) => f(i, (i * 61 + 17) % 100, (i * 37 + 11) % 100)).join('');
+/** The dwarven clock's movement: the app's own parts (pictures from ClockParts.swift, see README), turning at its speeds from
+    ClockParts.swift `Movement`, so the teeth meet. Each: picture, x, y, size, turn at the start (radians), seconds per turn (minus = left). */
+const FORGE = (() => {
+  const mid = [92, 112], tau = 2 * Math.PI, cog = (x, y, r, n, a, s) => ({ x, y, r, n, a, s });
+  const drive = (d, c) => { const to = Math.atan2(c.y - d.y, c.x - d.x); return { ...c, a: to + Math.PI + ((to - d.a) * d.n - Math.PI) / c.n, s: -d.s * c.n / d.n }; };
+  const mesh = (d, n, deg) => { const r = d.r * n / d.n, a = deg * Math.PI / 180; return drive(d, cog(d.x + (d.r + r) * Math.cos(a), d.y + (d.r + r) * Math.sin(a), r, n)); };
+  const ring = cog(...mid, 74.2, 60, -Math.PI / 2, 60), great = cog(73, 95, 25, 40, 0, 40), first = mesh(great, 16, 112), third = mesh(great, 24, -17), fourth = mesh(third, 28, 63), escape = mesh(fourth, 12, 107);
+  const at = (name, c, size) => [name, c.x, c.y, size, c.a, c.s], still = (name, size, a = 0) => [name, ...mid, size, a, 0];
+  return [still('light', 116), still('heart', 200), ['deep', ...mid, 104, 0, -90], at('first', first, 26), at('great', great, 58), at('fourth', fourth, 42), at('third', third, 36), at('escape', escape, 20), ['balance', 89, 142, 42, 0, 0],
+    ...[[31, 31], [153, 31], [31, 193], [153, 193]].map(([x, y]) => at('corner', drive(ring, cog(x, y, 27.2, 22)), 62)), at('ring', ring, 156), still('chapter', 138),
+    ...Array.from({ length: 12 }, (_, i) => { const a = (i + 1) / 12 * tau; return ['rune' + (i + 1), 92 + 58.8 * Math.sin(a), 112 - 58.8 * Math.cos(a), 26, 0, 0]; }),
+    ['seconds', ...mid, 20, 0, 60], still('hour', 100, (10 + 9 / 60) / 12 * tau), still('minute', 140, 9 / 60 * tau), still('pin', 14)];
+})();
+const forge = () => `<div class="fg"><img src="forge/back.png" style="left:0;top:0;width:184px;height:224px" alt="">${FORGE.map(([n, x, y, d, a, s], i) => `<img class="${s || ['balance', 'light', 'heart'].includes(n) || n.startsWith('rune') ? 'm ' : ''}${s ? 'tn' : n.startsWith('rune') ? 'em' : { balance: 'bal', light: 'lit', heart: 'hrt' }[n] || ''}" src="forge/${n}.png" alt="" style="left:${(x - d / 2).toFixed(2)}px;top:${(y - d / 2).toFixed(2)}px;width:${d}px;height:${d}px;--r:${a.toFixed(4)}rad;${s ? `--d:${s < 0 ? -1 : 1}turn;--n:${Math.abs(s).toFixed(3)};` : ''}${n === 'seconds' ? 'transform-origin:10px 81px;margin-top:-71px;' : ''}animation-delay:${n.startsWith('rune') ? (-i * .7).toFixed(1) : 0}s">`).join('')}</div>`;
 /** The moving picture behind a face. Only transforms and opacity move, so many faces can play at once. */
 function faceBack(bg, tiny = '') {
   const wave = (y, c, n) => `<svg class="m wv" viewBox="0 0 400 100" preserveAspectRatio="none" style="top:${y}%;--n:${n}"><path fill="${c}" d="M0 30C33 0 67 0 100 30S167 60 200 30 267 0 300 30 367 60 400 30V100H0Z"/></svg>`;
@@ -124,6 +139,7 @@ function faceBack(bg, tiny = '') {
     rain: () => fall('rn', 20), snow: () => fall('sn', 18),
     pulse: () => [0, 1, 2, 3].map(i => `<b class="m pu" style="animation-delay:calc(var(--sp)*${-i * 1.5}s)"></b>`).join(''),
     bubbles: () => spread(9, (i, x, y) => `<b class="m bu" style="left:${x - 10}%;--d:${22 + i * 53 % 48}px;--n:${1 + i % 4 * .3};animation-delay:calc(var(--sp)*${-i * 1.7}s);background:var(--${i % 2 ? 'a' : 'b'})"></b>`),
+    forge,
     picture: () => IMAGES[bg.img] ? `<img class="m ph" src="${esc(IMAGES[bg.img])}" alt="">` : '',
   }[bg.kind];
   return inside ? `<div class="fbg ${bg.kind} ${bg.speed === 'still' ? 'still' : ''} ${tiny}" style="--a:${tint(bg.a || 'indigo')};--b:${tint(bg.b || 'teal')};--sp:${(SPEEDS[bg.speed] || SPEEDS.usual)[1]}">${inside()}<u style="opacity:${pct(bg.dim ?? 0) / 100}"></u></div>` : '';
@@ -136,8 +152,8 @@ function facePanel(s) {
   const bg = s.bg, mine = [...new Set([bg?.kind === 'picture' ? bg.img : '', ...D.screens.flatMap(q => q.tab === 'faces' ? [q.bg?.img, ...flat(q.els).map(x => x.e.t === 'image' && x.e.img)] : [])])].filter(i => i && IMAGES[i]);
   const color = k => `<div class="fr"><label>Color ${k === 'a' ? 1 : 2}</label><select data-bgf="${k}">${TINTS.filter(t => !['primary', 'secondary'].includes(t)).map(t => `<option ${t === (bg[k] || (k === 'a' ? 'indigo' : 'teal')) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
   return `<div class="gh">Background</div><div class="backs"><button data-bg="" class="${bg ? '' : 'on'}"><span class="bsw"></span>None</button>${Object.entries(BACKS).map(([k, n]) => `<button data-bg="${k}" class="${bg?.kind === k ? 'on' : ''}"><span class="bsw scrc">${faceBack({ kind: k, a: bg?.a, b: bg?.b }, 'tiny')}</span>${n}</button>`).join('')}${mine.map(i => `<button data-bgimg="${esc(i)}" class="${bg?.img === i && bg.kind === 'picture' ? 'on' : ''}"><span class="bsw"><img src="${esc(IMAGES[i])}" alt=""></span>Picture</button>`).join('')}</div>`
-    + (bg ? `${bg.kind === 'picture' ? '' : color('a') + color('b')}<div class="fr"><label>Speed</label><select data-bgf="speed">${Object.entries(SPEEDS).map(([k, [n]]) => `<option value="${k}" ${k === (bg.speed || 'usual') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="fr"><label>Darken</label><input type="range" min="0" max="80" data-bgf="dim" value="${esc(bg.dim || 0)}"></div>` : '')
-    + `<p class="dim">Drop a picture or animated GIF on the face to use your own. Backgrounds play here only: Apple doesn’t allow custom watch faces. The complications can be built.</p>`;
+    + (bg ? `${['picture', 'forge'].includes(bg.kind) ? '' : color('a') + color('b')}<div class="fr"><label>Speed</label><select data-bgf="speed">${Object.entries(SPEEDS).map(([k, [n]]) => `<option value="${k}" ${k === (bg.speed || 'usual') ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="fr"><label>Darken</label><input type="range" min="0" max="80" data-bgf="dim" value="${esc(bg.dim || 0)}"></div>` : '')
+    + `<p class="dim">Drop a picture or animated GIF on the face to use your own. Apple doesn’t allow custom watch faces, so Claude builds a design as a clock page inside Engage, as with Dwarven. The complications can go on Apple’s faces.</p>`;
 }
 function compPanel(i) {
   const e = i.el, size = sizeOf(e);
@@ -177,7 +193,7 @@ function faceEvents() {
 function funcNotes() {
   const used = new Map(); D.screens.forEach(s => flat(s.els).forEach(({ e }) => { if (e.fn) used.set(e.fn, [...(used.get(e.fn) || []), `${s.name} (${SIZES[sizeOf(e)]?.[1].toLowerCase()})`]); }));
   const list = funcs().filter(f => f.state !== 'built' && (!f.state || used.has(f.id)));
-  return list.length ? ['## Complication functions to build', '', 'Watch faces are previews: Apple allows no custom faces, so their backgrounds aren’t built. These functions are, in `KelEngageComplications` (watchOS 10).', '',
+  return list.length ? ['## Complication functions to build', '', 'Apple allows no custom watch faces. A face Kel asks for is built as a page of the Watch app, like `ClockView.swift`. These functions are, in `KelEngageComplications` (watchOS 10).', '',
     ...list.map(f => { const { look: l } = f; return `- ${f.name} [function:${f.id}]: ${(f.what || 'no description').replace(/\n/g, ' / ')} ${stateOf(f)}. Pressing opens ${f.opens ? screenName(f.opens) : 'Kel Engage'}. On: ${used.get(f.id)?.join(', ') || 'no face yet'}. Example: ${[l.text, l.title, l.pct !== '' && l.pct != null ? `ring ${l.pct}%` : '', l.main, l.detail, l.icon ? `icon ${l.icon}` : ''].filter(Boolean).join('; ')}.`; }), ''] : [];
 }
 async function askIdeas() {

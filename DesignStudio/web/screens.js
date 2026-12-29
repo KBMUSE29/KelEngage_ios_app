@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -52,7 +52,7 @@ const SEED = [];
   const appBar = els => els.map((e, i) => i || e.t !== 'navbar' ? e : { ...e, kids: [...(e.kids || []).filter(k => k.icon !== 'gearshape' && k.icon !== 'exclamationmark.bubble'), bb('exclamationmark.bubble', 'feedback'), bb('gearshape', 'settings')] });
   const add = { t: 'button', icon: 'plus', text: '', style: 'prominent', link: 'quick-add', free: { x: 368, y: 805, w: 56, h: 56 } };
   const S = (id, name, kind, src, els, more = {}) => SEED.push({ id, tab, group, name, kind, src, w: more.w || W, h: more.h || (kind === 'dialog' ? 420 : kind === 'sheet' ? H - 62 : H),
-    els: tab === 'iphone' && kind === 'phone' && id !== 'today-off' ? [...appBar(els), add, fb] : tab === 'iphone' && ['phone', 'sheet', 'cover'].includes(kind) && !['markup', 'today-off'].includes(id) ? [...els, { ...fb, free: { ...fb.free, y: kind === 'sheet' ? Math.max(20, 624 - H + (more.h || H - 62)) : 624 } }] : els, ...(more.cls ? { cls: more.cls } : {}) });
+    els: tab === 'iphone' && kind === 'phone' && id !== 'today-off' ? [...appBar(els), add, fb] : tab === 'iphone' && ['phone', 'sheet', 'cover'].includes(kind) && !['markup', 'today-off'].includes(id) ? [...els, { ...fb, free: { ...fb.free, y: kind === 'sheet' ? Math.max(20, 624 - H + (more.h || H - 62)) : 624 } }] : els, ...(more.cls ? { cls: more.cls } : {}), ...(more.bg ? { bg: more.bg } : {}) });
 
   // ======== iPhone ========
   group = 'Today';
@@ -280,14 +280,17 @@ const SEED = [];
   // ======== Watch (Series 5, 44 mm: 184 × 224 pt) ========
   tab = 'watch'; W = 184; H = 224;
   const SC = 'KelEngageWatch Watch App/Screens.swift', IT = 'KelEngageWatch Watch App/IntervalTimer.swift', RC = 'KelEngageWatch Watch App/RunCueNotification.swift';
-  const wn = (title, isBack) => nav(title, isBack ? [back] : [], !isBack), dots = on => ({ t: 'tabbar', kids: [['Now', 'watch-now'], ['Projects', 'watch-projects'], ['Health', 'watch-health'], ['More', 'watch-more']].map(([text, link], i) => ({ t: 'tab', text, link, icon: i === on ? 'circle.fill' : 'circle', ...(i === on ? { on: true } : {}) })) });
+  const wn = (title, isBack) => nav(title, isBack ? [back] : [], !isBack), dots = on => ({ t: 'tabbar', kids: [['Clock', 'watch-clock'], ['Now', 'watch-now'], ['Projects', 'watch-projects'], ['Health', 'watch-health'], ['More', 'watch-more']].map(([text, link], i) => ({ t: 'tab', text, link, icon: i === on + 1 ? 'circle.fill' : 'circle', ...(i === on + 1 ? { on: true } : {}) })) });
   const wt = (t, d) => ({ t: 'row', title: t, lead: 'circle', ...(d ? { caption: d } : {}) }), fresh = txt('as of 6:02 PM\nchecked 2 minutes ago', 'footnote', { tint: 'secondary' });
   const wb = (text, link, more) => ({ t: 'button', text, style: 'bordered', full: true, ...go(link), ...more });
   group = 'Pages (swipe up and down)';
+  const wheel = (x, y, link, e) => ({ t: 'cCirc', tint: 'orange', link, ...e, free: { x: x - 20, y: y - 20, w: 40, h: 40 } });
+  S('watch-clock', 'Clock', 'watch', 'KelEngageWatch Watch App/ClockView.swift', [{ t: 'text', text: 'MON 28', style: 'forge', align: 'center', free: { x: 64, y: 11, w: 56 } }, wheel(31, 31, 'watch-now', { icon: 'checklist', text: '3', pct: 25, tint: 'red' }), wheel(153, 31, 'watch-projects', { icon: 'hammer.fill', text: '7', pct: 58 }),
+    wheel(31, 193, 'watch-health', { icon: 'figure.run', text: '760', pct: 38 }), wheel(153, 193, 'watch-more', { icon: 'paperplane.fill', text: '2', pct: 17 }), { t: 'text', text: '♥︎ 72', style: 'forge', align: 'center', free: { x: 64, y: 195, w: 56 } }], { bg: { kind: 'forge' } });
   S('watch-now', 'Now', 'watch', SC, [wn('Now'), sec('Week focus', [row('Finish the garage shelves')]), sec('To-dos', [wt('Call the dentist'), wt('Return library books'), wt('Measure the total length', 'Edging'), btn('+ To-do', '', 'watch-todo')]), txt('Waiting on 3 · 1 overdue', 'footnote', { tint: 'orange' }), fresh, dots(0)]);
   S('watch-projects', 'Projects', 'watch', SC, [wn('Projects'), sec('Home', [wt('Measure the total length', 'Edging')]), sec('Family', [wt('Pick three photos', 'Family album')]), fresh, dots(1)]);
   S('watch-health', 'Health', 'watch', SC, [wn('Health'), nl('Intervals', 'watch-intervals', { icon: 'timer' }), sec('', [{ t: 'gauge', pct: 62, text: '', title: '1240 / 2000 cal', detail: '760 left', tint: 'green', size: 38 }]), sec("Today's training", [wt('Jog / walk', '35 min'), done('Plank', '3 × 10')]), sec('', [btn('Weight', '', 'watch-weight'), btn('Meal note', '', 'watch-meal'), nl('Recent meals', 'watch-recent')], "These wait on your phone's Today for you to confirm."), fresh, dots(2)]);
-  S('watch-more', 'More', 'watch', SC, [wn('More'), sec('On the way', [row('Meal note: soup and bread', { detail: 'sent · confirm on your phone' }), red('Cancel')]), sec('', [btn('Refresh'), lab('Server', 'Kel Engage'), red('Unpair', 'watch-unpair')], "Unpairing forgets this watch's key. Revoke it on the work page too."), sec('Testing', [btn('Use staging')]), dots(3)]);
+  S('watch-more', 'More', 'watch', SC, [wn('More'), sec('On the way', [row('Meal note: soup and bread', { detail: 'sent · confirm on your phone' }), red('Cancel')]), sec('', [sw('Open on the clock', true)]), sec('', [btn('Refresh'), lab('Server', 'Kel Engage'), red('Unpair', 'watch-unpair')], "Unpairing forgets this watch's key. Revoke it on the work page too."), sec('Testing', [btn('Use staging')]), dots(3)]);
   group = 'Opened from a page';
   S('watch-todo', 'Add a to-do', 'watch', SC, [wn('To-do', true), fld('To-do'), sw('Top of list', false), wb('Send', 'back')]);
   S('watch-weight', 'Weight', 'watch', SC, [nav('', [bb('xmark', 'back', { side: 'left' })], false), { t: 'spacer', h: 14 }, txt('182.4 lb', 'title2', { align: 'center' }), txt('Turn the Crown', 'caption2', { align: 'center', tint: 'secondary' }), wb('Send', 'back')]);

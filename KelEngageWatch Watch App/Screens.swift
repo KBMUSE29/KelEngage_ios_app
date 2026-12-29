@@ -286,6 +286,7 @@ struct RecentMealsView: View {
 struct MoreView: View {
     @Environment(WatchStore.self) private var store
     @State private var confirmUnpair = false
+    @AppStorage("opensOnClock") private var opensOnClock = true
 
     var body: some View {
         NavigationStack {
@@ -305,6 +306,9 @@ struct MoreView: View {
                             }
                         }
                     }
+                }
+                Section {
+                    Toggle("Open on the clock", isOn: $opensOnClock)
                 }
                 Section {
                     Button("Refresh") { Task { await store.refresh() } }

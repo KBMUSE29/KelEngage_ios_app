@@ -1,18 +1,25 @@
 import SwiftUI
 
-/// Pair on first run (or after a 401); then four vertical pages: Now, Projects, Health, More.
+enum WatchPage: Hashable { case clock, now, projects, health, more }
+
+/// Pair on first run (or after a 401); then five vertical pages: the clock, Now, Projects, Health, More.
 struct ContentView: View {
     @Environment(WatchStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    @State private var page: WatchPage = UserDefaults.standard.object(forKey: "opensOnClock") as? Bool ?? true ? .clock : .now
 
     var body: some View {
         Group {
-            if store.isPaired {
-                TabView {
-                    NowView()
-                    ProjectsView()
-                    HealthView()
-                    MoreView()
+            if store.isPaired || isDemo {
+                TabView(selection: $page) {
+                    clock
+                        .task(id: scenePhase == .background) { if scenePhase == .background { HeartRate.shared.stop() } else if needsHeart { await HeartRate.shared.start() } }
+                        .onDisappear { HeartRate.shared.stop() }
+                        .tag(WatchPage.clock)
+                    NowView().tag(WatchPage.now)
+                    ProjectsView().tag(WatchPage.projects)
+                    HealthView().tag(WatchPage.health)
+                    MoreView().tag(WatchPage.more)
                 }
                 .tabViewStyle(.verticalPage)
             } else {
@@ -27,6 +34,38 @@ struct ContentView: View {
             if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
         }
         .task { await store.refresh() }
+    }
+
+    private var clock: some View {
+        let open = { (to: WatchPage) in withAnimation { page = to } }
+        #if DEBUG
+        if ClockDemo.isOn {
+            ClockDemo.export()
+            return ClockView(readings: ClockDemo.example, shift: ClockDemo.shift, dim: ClockDemo.isDim, bpm: ClockDemo.bpm ?? heartBPM, open: open)
+        }
+        #endif
+        return ClockView(readings: readings, bpm: heartBPM, open: open)
+    }
+
+    private var heartBPM: Double? { HeartRate.shared.bpm(at: .now) }
+
+    private var readings: ClockReadings { ClockReadings(snapshot: store.snapshot, unsent: store.queue.filter { $0.applied != true }.count, isCheckedOff: store.isCheckedOff, isPlanDone: store.isPlanDone) }
+
+    /// Not for posed pictures, where the question would cover the clock.
+    private var needsHeart: Bool {
+        #if DEBUG
+        !ClockDemo.isOn || UserDefaults.standard.bool(forKey: "clockHeart")
+        #else
+        true
+        #endif
+    }
+
+    private var isDemo: Bool {
+        #if DEBUG
+        ClockDemo.isOn
+        #else
+        false
+        #endif
     }
 }
 

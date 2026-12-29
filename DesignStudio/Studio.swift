@@ -18,7 +18,7 @@ final class StudioFiles: NSObject, WKURLSchemeHandler {
             type = "image/png"
         } else if !path.contains(".."), let root = Bundle.main.resourceURL {
             data = try? Data(contentsOf: root.appending(path: "web/" + path))
-            type = path.hasSuffix(".js") ? "text/javascript" : path.hasSuffix(".css") ? "text/css" : "text/html"
+            type = path.hasSuffix(".js") ? "text/javascript" : path.hasSuffix(".css") ? "text/css" : path.hasSuffix(".png") ? "image/png" : "text/html"
         }
         let response = HTTPURLResponse(url: url, statusCode: data == nil ? 404 : 200, httpVersion: nil,
                                        headerFields: ["Content-Type": type + (type.hasPrefix("text") ? "; charset=utf-8" : "")])!

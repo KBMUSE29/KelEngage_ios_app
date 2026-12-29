@@ -14,7 +14,7 @@ const F = {
   text: ['text', 'Text'], title: ['title', 'Title'], detail: ['detail', 'Second line', 'area'], value: ['value', 'Value'], icon: ['icon', 'Icon', 'icon'],
   tint: ['tint', 'Color', 'tint'], h: ['h', 'Height', 'num'], pct: ['pct', 'Filled %', 'num'], on: ['on', 'On', 'bool'],
 };
-const TEXT_STYLES = ['largeTitle', 'title', 'title2', 'title3', 'headline', 'body', 'callout', 'subheadline', 'footnote', 'caption', 'caption2', 'digits'];
+const TEXT_STYLES = ['largeTitle', 'title', 'title2', 'title3', 'headline', 'body', 'callout', 'subheadline', 'footnote', 'caption', 'caption2', 'digits', 'forge'];
 
 function ring(e, size) {
   const r = 42, c = 2 * Math.PI * r;

@@ -234,6 +234,8 @@
         "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown",
         "INFOPLIST_KEY_WKCompanionAppBundleIdentifier": "com.lucidape.kelengage",
         "INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp": "YES",
+        "INFOPLIST_KEY_NSHealthShareUsageDescription": "Kel Engage reads your latest heart rate so the clock can pulse with it. It stays on this Watch.",
+        "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "Kel Engage only reads your heart rate. It never adds or changes anything in Health and doesn't ask for permission to.",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
           "@executable_path/Frameworks",

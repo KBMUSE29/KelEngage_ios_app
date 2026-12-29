@@ -59,8 +59,13 @@ Studio then saves a version, shows those screens as built, resolves the comments
 few seconds if it's open and idle. Anything Kel changed after `read` is left alone. Never edit `design.json` by hand.
 If `Studio.swift` changed, Studio has to be quit and opened again.
 
-**Complication functions:** the hand-off lists the ones to build. Faces and backgrounds are previews, since Apple allows no custom watch faces. When a
+**Complication functions:** the hand-off lists the ones to build. Apple allows no custom watch faces, so a face
+Kel wants for real is built as a page of the Watch app, like the dwarven clock. When a
 function is built, put it in `FUNCS` in `web/faces.js` with the same id and `state: 'built'`; it replaces Kel's copy. New ideas Kel picks go there too.
+
+**The dwarven clock** (`web/forge/`) is made of the app's own parts. After changing how one looks in `ClockParts.swift`, run the Watch app in the
+44 mm SE 3 simulator with `-clockDemo -clockExport` and copy the pictures from its Documents folder (`xcrun simctl get_app_container … data`)
+to `web/forge/`. `FORGE` in `web/faces.js` repeats the places and speeds of `Movement`; keep the two in step. `-clockAt 10:09` poses the hands.
 
 **When an app screen changes**, change it in `web/screens.js` too and raise `SEED_VERSION`: screens Kel hasn't touched update,
 and his own changes stay. Keep existing screen `id`s (parts keep theirs by themselves). Then run both checks:

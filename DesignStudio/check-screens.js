@@ -1,7 +1,7 @@
 // node DesignStudio/check-screens.js — every screen draws, ids are unique and every link opens a screen that exists.
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const read = f => fs.readFileSync(path.join(__dirname, 'web', f), 'utf8');
-const out = vm.runInNewContext(`${read('library.js')}\n${read('screens.js')}
+const out = vm.runInNewContext(`${read('library.js')}\n${read('faces.js')}\n${read('screens.js')}
 const ids = new Set(SEED.map(s => s.id)), problems = [], linked = new Set(); let count = 0;
 if (ids.size !== SEED.length) problems.push('duplicate screen ids');
 for (const s of SEED) {
