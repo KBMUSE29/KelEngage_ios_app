@@ -42,6 +42,7 @@ struct WeekView: View {
             }
         }
         .navigationTitle("This Week")
+        .navigationBarTitleDisplayMode(.inline)
         .appPage()
         .refreshable { load() }
         .onAppear(perform: load)

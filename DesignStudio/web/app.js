@@ -37,7 +37,7 @@ let drawn = new Map();     // screen id -> what was last drawn, so only changed 
 let base = new Map();      // the original screens
 
 const fresh = () => ({ v: 1, seed: SEED_VERSION, screens: clone(SEED), base: clone(SEED), comments: [], ink: [], flows: [], images: {}, dark: true, big: false });
-const shown = () => D.screens.filter(s => s.tab === T);
+const shown = () => { const f = focused[T]; return D.screens.filter(s => s.tab === T && (!f || f.includes(s.group))); };
 const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls, s.bg]);
 
 function index() {
@@ -59,7 +59,7 @@ function bringUpToDate() {
   for (const s of next) {
     const mine = D.screens.find(x => x.id === s.id);
     if (!mine) { if (!old.has(s.id)) { D.screens.push(clone(s)); added.add(s.id); } continue; }
-    if (old.has(s.id) && content(mine) === content(old.get(s.id))) Object.assign(mine, clone(s), { x: mine.x, y: mine.y }); else kept++;
+    if (old.has(s.id) && content(mine) === content(old.get(s.id))) Object.assign(mine, clone(s), { x: mine.x, y: mine.y, group: mine.group !== old.get(s.id).group ? mine.group : s.group }); else kept++;
   }
   // Screens the app no longer has go too, unless Kel changed them.
   for (const s of [...D.screens]) if (old.has(s.id) && !next.some(q => q.id === s.id) && content(s) === content(old.get(s.id))) retire(s);
@@ -123,18 +123,19 @@ function render() {
     if (!n || n.key !== key) {
       const node = screenNode(s);
       if (n) n.node.replaceWith(node); else box.append(node);
-      n = { key, node }; drawn.set(s.id, n);
-      n.height = node.offsetHeight;
+      n = { key, node, pic: canPicture(s) && nameFor(key + (s.shot || '')) }; drawn.set(s.id, n);
+      n.height = node.offsetHeight; heights.set(s.id, n.height); wearPicture(n); picturesSoon();
       const fold = node.querySelector(':scope > .fold');
       if (fold) fold.hidden = n.height <= s.h + 4;
     }
     n.node.style.left = s.x + 'px'; n.node.style.top = s.y + 'px';
   }
   for (const [id, n] of drawn) if (!want.has(id)) { n.node.remove(); drawn.delete(id); }
-  drawInk(); flowLines(); overlay(); panels(); toolbar();
+  drawAreas(); level(); drawInk(); flowLines(); overlay(); panels(); toolbar(); focusBar();
 }
-const heightOf = s => drawn.get(s.id)?.height || s.h;
-function moveCam() { const c = cam(); $('#world').style.transform = `translate(${c.x}px,${c.y}px) scale(${c.z})`; overlay(); const z = $('#zoom'); if (z) z.textContent = Math.round(c.z * 100) + '%'; }
+const heights = new Map();   // a screen's real height, kept while its feature is hidden
+const heightOf = s => drawn.get(s.id)?.height || Math.max(heights.get(s.id) || 0, s.h);
+function moveCam() { const c = cam(); $('#world').style.transform = `translate(${c.x}px,${c.y}px) scale(${c.z})`; $('#areas').style.setProperty('--iz', 1 / c.z); level(); overlay(); const z = $('#zoom'); if (z) z.textContent = Math.round(c.z * 100) + '%'; }
 const toWorld = (x, y) => { const r = $('#stage').getBoundingClientRect(), c = cam(); return { x: (x - r.left - c.x) / c.z, y: (y - r.top - c.y) / c.z }; };
 const nodeOf = id => document.querySelector(`#screens [data-id="${CSS.escape(id)}"]`);
 /** A component's place in stage pixels. */
@@ -158,7 +159,7 @@ function overlay() {
     if (x > view.width || y > view.height + 40 || x + w < 0 || y < -30 && y + heightOf(s) * c.z < 0 || w < 34) continue;
     html.push(`<div class="slabel ${sel.has(s.id) ? 'sel' : ''}" data-l="${esc(s.id)}" style="left:${x}px;top:${y - 3}px;max-width:${Math.max(w, 60)}px;${w < 100 ? 'font-size:10px;padding:1px 2px' : ''}">${changedIds.has(s.id) ? '<span class="dot" title="Changed"></span>' : ''}<span>${esc(s.name)}</span>${s.status ? `<span class="st ${esc(s.status)}">${esc(s.status)}</span>` : ''}${w > 200 ? `<span class="k">${KINDS[s.kind] || ''}</span>` : ''}</div>`);
   }
-  for (const [name, g] of groups) html.push(`<div class="glabel" style="left:${g.x}px;top:${g.y - (c.z * 440 > 40 && T === 'iphone' || T !== 'iphone' && c.z > .25 ? 30 : 4)}px">${esc(name)}</div>`);
+  for (const name of groups.keys()) { const a = areaOf(name), [x, y] = px(a.x, a.y); if (x < view.width && x + a.w * c.z > 0 && y < view.height + 30 && y + a.h * c.z > 0) html.push(`<button class="glabel" data-g="${esc(name)}" title="Click to show only this feature. Drag to move it. Right-click for more." style="left:${Math.max(4, x)}px;top:${Math.max(27, y - 2)}px;--c:${hueOf(name)};max-width:${Math.max(70, a.w * c.z)}px">${esc(name)}</button>`); }
   if (hover && !sel.has(hover)) { const r = rectOf(hover); if (r) html.push(`<div class="hbox" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></div>`); }
   const ids = [...sel];
   for (const id of ids) {
@@ -216,26 +217,28 @@ function commentPop(k, x, y) {
 // ---------- Flow lines ----------
 function linksOf(s) { const out = []; const walk = l => l.forEach(e => { if (e.link && e.link !== 'back') out.push(e); if (e.kids) walk(e.kids); }); walk(s.els); return out; }
 function flowLines(extra) {
-  const lines = [];
-  const curve = (a, s, col, wide, n) => {
+  const lines = [], reach = [], k = Math.max(1, .45 / cam().z);   // Arrowheads stay big enough to grab when zoomed out.
+  const curve = (a, s, col, wide, n, id) => {
     const right = s.x + s.w / 2 > a.x + a.w / 2, x1 = right ? a.x + a.w : a.x, y1 = a.y + a.h / 2, x2 = right ? s.x : s.x + s.w, y2 = s.y + Math.min(90, heightOf(s) / 2), bend = Math.max(60, Math.abs(x2 - x1) * .4) * (right ? 1 : -1);
-    const m = [(x1 + x2) / 2, (y1 + y2) / 2];
-    return `<g><path d="M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}" fill="none" stroke="${col}" stroke-width="${wide}" opacity=".7"/><path d="M${x2},${y2} l${right ? -22 : 22},-11 v22 z" fill="${col}"/><circle cx="${x1}" cy="${y1}" r="${wide * 1.7}" fill="${col}"/>${n ? `<circle cx="${m[0]}" cy="${m[1]}" r="25" fill="${col}"/><text x="${m[0]}" y="${m[1]}">${n}</text>` : ''}</g>`;
+    const m = [(x1 + x2) / 2, (y1 + y2) / 2], d = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
+    if (id) reach.push(`<g data-from="${esc(id)}"><path d="${d}"/><circle cx="${x2}" cy="${y2}" r="${24 * k}"/><title>Drag to another screen to change what this opens. Click to choose from a list.</title></g>`);
+    return `<g ${id ? `data-line="${esc(id)}"` : ''}><path d="${d}" fill="none" stroke="${col}" stroke-width="${wide / 2}" vector-effect="non-scaling-stroke" opacity=".75"/><path d="M${x2},${y2} l${(right ? -22 : 22) * k},${-11 * k} v${22 * k} z" fill="${col}"/><circle cx="${x1}" cy="${y1}" r="${wide * 1.7 * Math.min(k, 3)}" fill="${col}"/>${n ? `<circle cx="${m[0]}" cy="${m[1]}" r="25" fill="${col}"/><text x="${m[0]}" y="${m[1]}">${n}</text>` : ''}</g>`;
   };
   if (shownFlow) {
     const f = D.flows.find(x => x.id === shownFlow);
-    if (f) f.steps.forEach((st, i) => { const next = byId.get(f.steps[i + 1]?.s), a = st.press && worldRect(st.press); if (a && next?.tab === T) lines.push(curve(a, next, '#ff7a00', 8, i + 1)); });
+    if (f) f.steps.forEach((st, i) => { const next = byId.get(f.steps[i + 1]?.s), a = st.press && worldRect(st.press); if (a && drawn.has(next?.id)) lines.push(curve(a, next, '#ff7a00', 8, i + 1)); });
   } else if (flowMode !== 'off') {
     const mine = new Set([...pickScreens(), ...pickEls().map(id => at.get(id).screen.id)]), one = new Set(pickEls());
     for (const s of shown()) for (const e of linksOf(s)) {
       const to = byId.get(e.link);
-      if (!to || to.tab !== T || (at.get(e.id).parent?.t === 'tabbar' && !one.has(e.id))) continue;
+      if (!to || !drawn.has(to.id) || e.id === extra?.id || (at.get(e.id).parent?.t === 'tabbar' && !one.has(e.id))) continue;
       const lit = one.size ? one.has(e.id) || [...one].some(id => at.get(id).el.kids?.includes(e)) : mine.has(s.id) || mine.has(to.id);
-      if (flowMode === 'all' || lit) { const a = worldRect(e.id); if (a) lines.push(curve(a, to, lit ? (mine.has(s.id) ? '#0a6cff' : '#8a5cf6') : '#7d8696', lit ? 5 : 2.5)); }
+      if (flowMode === 'all' || lit) { const a = worldRect(e.id); if (a) lines.push(curve(a, to, lit ? (mine.has(s.id) ? '#0a6cff' : '#8a5cf6') : '#7d8696', lit ? 6 : 3, 0, !showOriginal && e.id)); }
     }
   }
-  if (extra) lines.push(`<path d="M${extra.a.x + extra.a.w},${extra.a.y + extra.a.h / 2} L${extra.x},${extra.y}" stroke="#0a6cff" stroke-width="5" stroke-dasharray="12 8" fill="none"/>`);
+  if (extra?.a) lines.push(`<path d="M${extra.a.x + (extra.x > extra.a.x + extra.a.w / 2 ? extra.a.w : 0)},${extra.a.y + extra.a.h / 2} L${extra.x},${extra.y}" stroke="#0a6cff" stroke-width="3" vector-effect="non-scaling-stroke" stroke-dasharray="9 6" fill="none"/><circle cx="${extra.x}" cy="${extra.y}" r="${8 * k}" fill="#0a6cff"/>`);
   $('#flow').innerHTML = lines.join('');
+  $('#reach').innerHTML = reach.join('');   // What takes hold of a line lies under the screens, so a line never covers a button.
 }
 
 // ---------- Camera ----------
@@ -248,24 +251,8 @@ function fitTo(rects, most = 1.4) {
   moveCam();
 }
 const screenRect = s => ({ x: s.x, y: s.y, w: s.w, h: heightOf(s) });
-function goTo(id) { const s = byId.get(id) || at.get(id)?.screen; if (!s) return; if (s.tab !== T) setTab(s.tab); select(id); fitTo([screenRect(s)], T === 'iphone' ? 1 : 2.2); }
+function goTo(id) { const s = byId.get(id) || at.get(id)?.screen; if (!s) return; if (s.tab !== T) setTab(s.tab); if (!shown().includes(s)) focusOn(null, false); select(id); fitTo([screenRect(s)], T === 'iphone' ? 1 : 2.2); }
 function setTab(t) { T = t; sel.clear(); hover = null; shownFlow = null; drawn.forEach(n => n.node.remove()); drawn.clear(); const isNew = !cams[t]; render(); if (isNew) fitTo(shown().map(screenRect)); else moveCam(); }
-
-/** Groups side by side on shelves about as wide as a wide monitor, using the real heights. */
-function tidy(tab) {
-  const all = D.screens.filter(s => s.tab === tab), phone = tab === 'iphone', gap = phone ? 90 : 50, apart = phone ? 260 : 110, wide = phone ? 13000 : tab === 'watch' ? 2500 : 1500, most = phone ? 6200 : wide;
-  let X = 0, Y = 0, shelf = 0;
-  for (const g of [...new Set(all.map(s => s.group))]) {
-    const place = []; let x = 0, y = 0, tall = 0, w = 0;
-    for (const s of all.filter(q => q.group === g)) {
-      if (x && x + s.w > most) { x = 0; y += tall + gap + (phone ? 110 : 30); tall = 0; }
-      place.push([s, x, y]); w = Math.max(w, x + s.w); x += s.w + gap; tall = Math.max(tall, heightOf(s));
-    }
-    if (X && X + w > wide) { X = 0; Y += shelf + apart + (phone ? 160 : 60); shelf = 0; }
-    for (const [s, px, py] of place) { s.x = X + px; s.y = Y + py; }
-    X += w + apart; shelf = Math.max(shelf, y + tall);
-  }
-}
 
 // ---------- Putting components in ----------
 function make(t, more = {}) { const give = e => { const { kids, ...rest } = e, out = { ...clone(TYPES[e.t].make && !e.set ? TYPES[e.t].make : {}), ...clone(rest) }; delete out.set; const k = kids || out.kids; if (k) out.kids = k.map(give); out.id = uid(); return out; }; return give({ t, ...more }); }
@@ -373,15 +360,6 @@ function makeRoom(n, after) {
   const by = n.x + n.w + 90 - Math.min(...[...band].map(o => o.x));
   if (by > 0 && band.size) for (const o of band) o.x += by;
 }
-/** After an update a screen may be taller than before: rows it now reaches move down. Left alone when there's ink off the screens, which wouldn't move along. */
-function clearRows() {
-  if (D.ink.some(i => !i.screen)) return;
-  const all = shown().sort((a, b) => a.y - b.y);
-  for (const a of all) for (const b of all) {
-    const by = a.y + heightOf(a) + 90 - b.y;
-    if (b.y > a.y && by > 90 && b.x < a.x + a.w && a.x < b.x + b.w) for (const o of all.filter(o => o.y >= b.y)) o.y += by;
-  }
-}
 /** Copying here also goes on the Mac's clipboard, so a picture there is always the newer thing to paste. */
 async function pasteAny() { const spot = { ...pointer }, pic = bridge && await mac('clipboardPicture'); if (pic) await addPicture(pic, 'Pasted picture', spot.on ? spot.x : null, spot.y); else paste(); }
 const onClipboard = items => { if (bridge) mac('copy', { text: items.map(i => i.name || describe(i)).join('\n') }).catch(() => {}); };
@@ -401,12 +379,12 @@ function nudge(dx, dy, big) {
   if (j >= 0 && j < list.length) edit(() => { list.splice(i, 1); list.splice(j, 0, el); }, 'order');
 }
 /** Slides a panel right until it covers nothing. */
-function clearSpot(s) { for (let i = 0; i < 400; i++) { const o = D.screens.find(q => q !== s && q.tab === s.tab && q.x < s.x + s.w + 30 && q.x + q.w + 30 > s.x && q.y < s.y + s.h + 60 && q.y + heightOf(q) + 60 > s.y); if (!o) return; s.x = o.x + o.w + (T === 'iphone' ? 90 : 50); } }
+function clearSpot(s) { for (let i = 0; i < 400; i++) { const o = D.screens.find(q => q !== s && q.tab === s.tab && q.x < s.x + s.w + 30 && q.x + q.w + 30 > s.x && q.y < s.y + heightOf(s) + 60 && q.y + heightOf(q) + 60 > s.y); if (!o) return; s.x = o.x + o.w + (T === 'iphone' ? 90 : 50); } }
 function newScreen(kind, els, more = {}, place = null) {
   const size = { phone: [440, 956], sheet: [440, 956], cover: [440, 956], dialog: [440, 420], widget: [364, 170], watch: [184, 224], face: [184, 224], comp: [100, 100] }[kind];
   const r = $('#stage').getBoundingClientRect(), near = byId.get(pickScreens()[0]) || at.get(pickEls()[0])?.screen, w = toWorld(r.left + r.width / 2, r.top + 100);
-  const s = { id: uid(), tab: T, group: near?.group || 'New', name: 'New screen', kind, src: '', w: size[0], h: size[1], status: 'Idea', els: els || [], x: Math.round(w.x - size[0] / 2), y: Math.round(w.y), ...more };
-  if (place) { s.group = 'Pictures'; s.x = Math.round(place.x - s.w / 2); s.y = Math.round(place.y - 40); clearSpot(s); edit(() => D.screens.push(s)); select(s.id); return s; }
+  const s = { id: uid(), tab: T, group: near?.group || focused[T]?.[0] || 'New', name: 'New screen', kind, src: '', w: size[0], h: size[1], status: 'Idea', els: els || [], x: Math.round(w.x - size[0] / 2), y: Math.round(w.y), ...more };
+  if (place) { s.group = focused[T]?.[0] || 'Pictures'; s.x = Math.round(place.x - s.w / 2); s.y = Math.round(place.y - 40); clearSpot(s); edit(() => D.screens.push(s)); select(s.id); return s; }
   let last = null;
   if (near) { const row = shown().filter(o => o.group === near.group); s.y = near.y; s.x = Math.max(...row.filter(o => o.y === near.y).map(o => o.x + o.w)) + (T === 'iphone' ? 90 : 50); last = row.filter(o => o.y === near.y).sort((a, b) => a.x - b.x).at(-1); } else clearSpot(s);
   edit(() => { if (last) makeRoom(s, last); D.screens.push(s); });
@@ -426,10 +404,10 @@ const stage = $('#stage');
 let drag = null;
 stage.addEventListener('pointermove', e => { pointer = { x: e.clientX, y: e.clientY, on: true }; if (!drag && !editingText && (tool === 'select' || tool === 'comment')) { const id = e.target.closest?.('#screens [data-id]')?.dataset.id || null; if (id !== hover) { hover = id; overlay(); } } });
 stage.addEventListener('pointerleave', () => { pointer.on = false; if (hover) { hover = null; overlay(); } });
-stage.addEventListener('wheel', e => { e.preventDefault(); if (editingText) endText(); const c = cam(); if (e.ctrlKey || e.metaKey) zoomAt(c.z * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .003)), e.clientX, e.clientY); else { c.x -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX; c.y -= e.shiftKey && !e.deltaX ? 0 : e.deltaY; moveCam(); } }, { passive: false });
+stage.addEventListener('wheel', e => { e.preventDefault(); if (editingText) endText(); stirred(); const c = cam(); if (e.ctrlKey || e.metaKey) zoomAt(c.z * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .003)), e.clientX, e.clientY); else { c.x -= e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX; c.y -= e.shiftKey && !e.deltaX ? 0 : e.deltaY; moveCam(); } }, { passive: false });
 let pinch = 1;
 stage.addEventListener('gesturestart', e => { e.preventDefault(); pinch = cam().z; });
-stage.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(pinch * e.scale, e.clientX, e.clientY); });
+stage.addEventListener('gesturechange', e => { e.preventDefault(); stirred(); zoomAt(pinch * e.scale, e.clientX, e.clientY); });
 
 stage.addEventListener('pointerdown', e => {
   if (editingText) { if (e.target.isContentEditable) return; endText(); }
@@ -441,7 +419,11 @@ stage.addEventListener('pointerdown', e => {
   if (picking) { const done = picking; picking = null; $('#hint').textContent = ''; if (sid) done(sid); else render(); return; }
   if (tool === 'hand' || space || e.button === 1) { const c = cam(); drag = { ...start, kind: 'pan', x: c.x, y: c.y }; document.body.classList.add('panning'); return; }
   const h = e.target.closest('[data-h]')?.dataset.h;
-  if (h) { const id = pickEls()[0]; e.preventDefault(); drag = { ...start, kind: h, id, f: clone(at.get(id).el.free || {}), h: at.get(id).el.h }; return; }
+  if (h) { const id = pickEls()[0]; e.preventDefault(); if (h === 'size') nodeOf(id)?.closest('.scr').classList.remove('pic'); drag = { ...start, kind: h, id, f: clone(at.get(id).el.free || {}), h: at.get(id).el.h }; return; }
+  const feature = e.target.closest('[data-g]')?.dataset.g;
+  if (feature != null) { drag = { ...start, kind: 'feature', g: feature, all: shown().filter(s => s.group === feature).map(s => ({ s, x: s.x, y: s.y })) }; return; }
+  const line = tool === 'select' && e.target.closest('[data-from]')?.dataset.from;
+  if (line) { drag = { ...start, kind: 'line', id: line }; return; }
   const pin = e.target.closest('[data-c]')?.dataset.c;
   if (pin) { drag = { ...start, kind: 'pin', id: pin }; return; }
   if (tool === 'comment') { drag = { ...start, kind: 'comment', sid, eid, target: e.target }; return; }
@@ -461,7 +443,7 @@ stage.addEventListener('pointerdown', e => {
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
   const w = toWorld(e.clientX, e.clientY), dx = w.x - drag.w.x, dy = w.y - drag.w.y, far = Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) > 4;
-  if (drag.kind === 'pan') { const c = cam(); c.x = drag.x + e.clientX - drag.cx; c.y = drag.y + e.clientY - drag.cy; return moveCam(); }
+  if (drag.kind === 'pan') { stirred(); const c = cam(); c.x = drag.x + e.clientX - drag.cx; c.y = drag.y + e.clientY - drag.cy; return moveCam(); }
   if (drag.kind === 'ink') {
     const p = [Math.round(w.x - drag.o.x), Math.round(w.y - drag.o.y)], i = drag.i;
     if (i.kind === 'pen' || i.kind === 'mark') i.pts.push(p); else if (i.kind !== 'words') i.pts[1] = p;
@@ -469,9 +451,9 @@ stage.addEventListener('pointermove', e => {
   }
   if (drag.kind === 'band') { const r0 = stage.getBoundingClientRect(), b = drag.b = { x: Math.min(e.clientX, drag.cx) - r0.left, y: Math.min(e.clientY, drag.cy) - r0.top, w: Math.abs(e.clientX - drag.cx), h: Math.abs(e.clientY - drag.cy) }; const hit = shown().filter(s => { const r = rectOf(s.id); return r && r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y; }).map(s => s.id); sel = new Set([...(drag.add ? drag.had : []), ...hit]); overlay(); $('#over').insertAdjacentHTML('beforeend', `<div class="band" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></div>`); return; }
   if (drag.kind === 'maybe' && far) startMove(e);
-  if (drag.kind === 'link' && (far || drag.live)) { drag.live = true; return flowLines({ a: worldRect(drag.id), x: w.x, y: w.y }); }
+  if (['link', 'line'].includes(drag.kind) && (far || drag.live)) { drag.live = true; return aimLine(drag, e.clientX, e.clientY); }
   if (drag.kind === 'size') { const n = nodeOf(drag.id), el = at.get(drag.id).el; drag.next = el.free ? { w: Math.max(10, Math.round((drag.f.w || n.offsetWidth) + dx)), h: Math.max(6, Math.round((drag.f.h || n.offsetHeight) + dy)) } : { h: Math.max(4, Math.round((drag.h || n.offsetHeight) + dy)) }; n.style.height = drag.next.h + 'px'; if (drag.next.w) n.style.width = drag.next.w + 'px'; return overlay(); }
-  if (drag.kind === 'screens') { for (const { s, x, y } of drag.all) { const n = drawn.get(s.id).node; n.style.left = x + dx + 'px'; n.style.top = y + dy + 'px'; } drag.d = [dx, dy]; return overlay(); }
+  if (drag.kind === 'screens' || drag.kind === 'feature' && (far || drag.d)) { for (const { s, x, y } of drag.all) { const n = drawn.get(s.id).node; n.style.left = x + dx + 'px'; n.style.top = y + dy + 'px'; } drag.d = [dx, dy]; if (drag.kind === 'feature') { const n = [...$('#areas').children].find(q => q.dataset.area === drag.g); if (n) n.style.transform = `translate(${dx}px,${dy}px)`; } return overlay(); }
   if (drag.kind === 'inkmove') { drag.d = [dx, dy]; for (const i of pickInk()) { const o = origin(i.screen); $('#ink').querySelector(`[data-ink="${i.id}"]`)?.setAttribute('transform', `translate(${o.x + dx},${o.y + dy})`); } return overlay(); }
   if (drag.kind === 'els' || drag.kind === 'part') {
     drag.ghost.style.left = e.clientX - drag.gx + 'px'; drag.ghost.style.top = e.clientY - drag.gy + 'px';
@@ -506,14 +488,10 @@ stage.addEventListener('pointerup', e => {
   if (d.kind === 'maybe') { if (d.had && sel.size > 1) select(d.id); return; }
   if (d.kind === 'band') { overlay(); panels(); flowLines(); return; }
   if (d.kind === 'add') return addMenu(e.clientX, e.clientY);
-  if (d.kind === 'link') {
-    if (!d.live) return linkMenu(d.id, e.clientX, e.clientY);
-    const to = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest('.scr')?.dataset.s || n.closest('[data-l]')?.dataset.l).find(Boolean);
-    if (to) { setLink([d.id], to); toast(`Opens ${byId.get(to).name}.`); } else flowLines();
-    return;
-  }
+  if (d.kind === 'link' || d.kind === 'line') { if (d.live) return dropLine(d, e.clientX, e.clientY); if (d.kind === 'line') select(d.id); return linkMenu(d.id, e.clientX, e.clientY); }
+  if (d.kind === 'feature' && !d.d) { const f = focused[T]; return focusOn(f?.length === 1 && f[0] === d.g ? null : [d.g]); }
   if (d.kind === 'size') { if (d.next) edit(() => { const el = at.get(d.id).el; if (el.free) Object.assign(el.free, d.next); else el.h = d.next.h; }); return; }
-  if (d.kind === 'screens') { if (d.d) edit(() => d.all.forEach(({ s, x, y }) => { s.x = Math.round((x + d.d[0]) / 10) * 10; s.y = Math.round((y + d.d[1]) / 10) * 10; })); return; }
+  if (d.kind === 'screens' || d.kind === 'feature') { if (d.d) edit(() => d.all.forEach(({ s, x, y }) => { s.x = Math.round((x + d.d[0]) / 10) * 10; s.y = Math.round((y + d.d[1]) / 10) * 10; })); return; }
   if (d.kind === 'inkmove') { if (d.d) edit(() => pickInk().forEach(i => { i.pts = i.pts.map(p => [Math.round(p[0] + d.d[0]), Math.round(p[1] + d.d[1])]); })); return; }
   if (d.kind === 'pin') { const k = D.comments.find(c => c.id === d.id); if (moved) edit(() => placeComment(k, e)); else commentPop(k, e.clientX, e.clientY); return; }
   if (d.kind === 'comment') { const k = { id: uid(), n: Math.max(0, ...D.comments.map(c => c.n)) + 1, tab: T, text: '', made: new Date().toISOString() }; placeComment(k, e); setTool('select'); return commentPop(k, e.clientX, e.clientY); }
@@ -535,7 +513,7 @@ stage.addEventListener('pointerup', e => {
     select(made);
   }
 });
-stage.addEventListener('pointercancel', () => { drag?.ghost?.remove(); drag = null; document.body.classList.remove('panning'); render(); });
+stage.addEventListener('pointercancel', () => { clearInterval(drag?.timer); $('#aim')?.remove(); drag?.ghost?.remove(); drag = null; document.body.classList.remove('panning'); render(); });
 function placeComment(k, e) {
   const w = toWorld(e.clientX, e.clientY), under = document.elementsFromPoint(e.clientX, e.clientY), el = under.map(n => n.closest('#screens [data-id]')).find(Boolean)?.dataset.id, s = under.map(n => n.closest('#screens .scr')).find(Boolean)?.dataset.s;
   delete k.el; delete k.screen; k.x = Math.round(w.x); k.y = Math.round(w.y);
@@ -554,6 +532,7 @@ stage.addEventListener('dblclick', e => {
 });
 stage.addEventListener('contextmenu', e => {
   e.preventDefault();
+  const g = e.target.closest('[data-g]')?.dataset.g; if (g != null) return featureMenu(g, e.clientX, e.clientY);
   const id = e.target.closest('#screens [data-id]')?.dataset.id || e.target.closest('.scr')?.dataset.s || e.target.closest('[data-l]')?.dataset.l || e.target.closest('[data-ink]')?.dataset.ink;
   if (id && !sel.has(id)) select(id);
   const x = e.clientX, y = e.clientY, el = at.get(id), has = !!id;
@@ -599,7 +578,7 @@ let ending = null;
 function startText(id, node) {
   const { el } = at.get(id), n = node && nodeOf(id)?.contains(node) ? node : nodeOf(id)?.querySelector('[data-p]');
   if (!n || n.closest('[data-id]').dataset.id !== id) return;
-  const p = n.dataset.p; select(id); editingText = true;
+  const p = n.dataset.p; select(id); editingText = true; n.closest('.scr').classList.remove('pic');
   n.innerText = el[p] ?? ''; n.contentEditable = 'true'; n.focus(); getSelection().selectAllChildren(n);
   ending = keep => { ending = null; editingText = false; n.contentEditable = 'false'; const v = n.innerText.replace(/\n$/, ''); drawn.get(at.get(id)?.screen.id) && (drawn.get(at.get(id).screen.id).key = ''); if (keep && v !== String(el[p] ?? '')) edit(() => { el[p] = v; }); else render(); };
   n.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') endText(false); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); endText(); stage.focus(); } if (e.key === 'Tab') { e.preventDefault(); endText(); step(e.shiftKey ? -1 : 1); const q = pickEls()[0]; if (q) startText(q); } };
@@ -661,11 +640,11 @@ function leftPanel() {
   const holds = document.activeElement?.closest('#leftBody') && document.activeElement.matches('input');
   $('#leftTabs').innerHTML = [['screens', 'Screens'], ['add', 'Add'], ['flows', 'Flows']].map(([k, n]) => `<button data-lt="${k}" class="${leftTab === k ? 'on' : ''}">${n}</button>`).join('');
   const b = $('#leftBody');
-  if (b.dataset.for !== leftTab) { b.dataset.for = leftTab; b.innerHTML = leftTab === 'screens' ? '<input id="find" placeholder="Find a screen" spellcheck="false"><div class="out" style="margin-top:8px"></div>' : '<div class="out"></div>'; if (leftTab === 'screens') { $('#find').value = find; $('#find').oninput = e => { find = e.target.value; leftPanel(); }; } }
+  if (b.dataset.for !== leftTab) { b.dataset.for = leftTab; b.innerHTML = leftTab === 'screens' ? '<input id="find" placeholder="Filter this list" spellcheck="false"><div class="out" style="margin-top:8px"></div>' : '<div class="out"></div>'; if (leftTab === 'screens') { $('#find').value = find; $('#find').oninput = e => { find = e.target.value; leftPanel(); }; } }
   const out = b.querySelector('.out'); let html = '';
   if (leftTab === 'screens') {
-    const q = find.toLowerCase(), list = shown().filter(s => !q || (s.name + s.group).toLowerCase().includes(q) || (q.length > 2 && JSON.stringify(s.els).toLowerCase().includes(q))), mod = new Set(diffs().map(d => d.id));
-    for (const g of [...new Set(list.map(s => s.group))]) html += `<div class="gh">${esc(g)}</div>` + list.filter(s => s.group === g).map(s => `<button class="li ${sel.has(s.id) ? 'on' : ''}" data-go="${esc(s.id)}"><span>${esc(s.name)}</span>${mod.has(s.id) ? '<i class="dot"></i>' : ''}${s.status ? `<i class="st ${esc(s.status)}" style="font-style:normal">${esc(s.status)}</i>` : ''}</button>`).join('');
+    const q = find.toLowerCase(), list = inTab().filter(s => !q || (s.name + s.group).toLowerCase().includes(q) || (q.length > 2 && JSON.stringify(s.els).toLowerCase().includes(q))), mod = new Set(diffs().map(d => d.id));
+    for (const g of [...new Set(list.map(s => s.group))]) html += `<div class="gh ghf"><i class="dot" style="background:${hueOf(g)}"></i><span>${esc(g)}</span><button data-only="${esc(g)}" class="${focused[T]?.includes(g) ? 'on' : ''}" title="Show only this feature. ⇧-click to add it to what’s shown.">${focused[T]?.includes(g) ? 'Shown' : 'Show Only'}</button></div>` + list.filter(s => s.group === g).map(s => `<button class="li ${sel.has(s.id) ? 'on' : ''}" data-go="${esc(s.id)}"><span>${esc(s.name)}</span>${mod.has(s.id) ? '<i class="dot"></i>' : ''}${s.status ? `<i class="st ${esc(s.status)}" style="font-style:normal">${esc(s.status)}</i>` : ''}</button>`).join('');
     html += `<div class="row" style="margin-top:12px"><button data-cmd="newScreen">New Screen</button>${bridge ? '<button data-cmd="simulator">From Simulator</button>' : ''}</div>`;
   } else if (leftTab === 'add') {
     const all = partsHere(); html = '<p class="dim" style="margin:0 4px 8px">Click to add below what’s selected, or drag onto a screen.</p>'; if (T === 'faces') html = funcList() + html;
@@ -677,6 +656,7 @@ $('#left').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.lt) { leftTab = t.dataset.lt; leftPanel(); }
   if (t.dataset.go) goTo(t.dataset.go);
+  if (t.dataset.only != null) { const g = t.dataset.only, f = focused[T] || []; focusOn(f.includes(g) ? f.filter(q => q !== g) : e.shiftKey ? [...f, g] : [g]); }
   if (t.dataset.cmd) command(t.dataset.cmd);
   const f = D.flows.find(x => x.id === t.dataset.id);
   if (t.dataset.fl === 'play') startPlay(f.steps);
@@ -705,7 +685,7 @@ function sidePanel() {
   if (sideTab === 'edit') {
     const ids = [...sel], id = ids[0], i = at.get(id), s = byId.get(id);
     if (!ids.length) html = `<p class="empt">Click anything on a screen to change it. Double-click words to type over them.</p><p class="empt"><b>Drag</b> to move, on any screen<br><b>⌥ drag</b> to copy<br><b>⌘ drag</b> to place it anywhere<br><b>⌘C, point, ⌘V</b> to paste where you point<br><b>⌘K</b> to jump to any screen</p><div class="row"><button data-cmd="help">All Shortcuts</button></div>`;
-    else if (ids.length > 1) html = `<h3>${ids.length} selected</h3><div class="row"><button data-cmd="cut">Cut</button><button data-cmd="copy">Copy</button><button data-cmd="duplicate">Duplicate</button><button data-cmd="delete">Delete</button></div>${pickEls().length === ids.length ? `<div style="margin-top:12px">${fieldRow('tint', 'Color', 'tint', '')}</div>` : pickScreens().length === ids.length ? '<div class="row" style="margin-top:8px"><button data-a="line">Line Up in a Row</button></div>' : ''}`;
+    else if (ids.length > 1) html = `<h3>${ids.length} selected</h3><div class="row"><button data-cmd="cut">Cut</button><button data-cmd="copy">Copy</button><button data-cmd="duplicate">Duplicate</button><button data-cmd="delete">Delete</button></div>${pickEls().length === ids.length ? `<div style="margin-top:12px">${fieldRow('tint', 'Color', 'tint', '')}</div>` : pickScreens().length === ids.length ? '<div class="row" style="margin-top:8px"><button data-a="line">Line Up in a Row</button><button data-cmd="feature">Make a Feature…</button></div>' : ''}`;
     else if (i) {
       const T1 = TYPES[i.el.t], to = i.el.link;
       html = `<h3>${esc(T1.name)}</h3><p class="dim" style="margin:-6px 0 10px">In ${esc(i.screen.name)}${i.parent ? ' › ' + esc(describe(i.parent)) : ''}</p>` + compPanel(i) + T1.fields.map(([k, nm, kd]) => fieldRow(k, nm, kd || 'text', i.el[k])).join('')
@@ -720,7 +700,7 @@ function sidePanel() {
         + `<div class="fr"><label>Status</label><div class="row">${['Idea', 'Approved', 'Cut'].map(k => `<button data-status="${k}" class="${s.status === k ? 'on' : ''}">${k}</button>`).join('')}</div></div><div class="fr top"><label>Notes</label><textarea data-f="notes" rows="3">${esc(s.notes || '')}</textarea></div>${s.src ? `<p class="dim">Built in ${esc(s.src)}</p>` : ''}`
         + (s.kind === 'face' ? facePanel(s) : '')
         + `<div class="gh">Opened by</div>${into.map(([o, e]) => `<button class="li" data-go="${esc(e.id)}"><span>${esc(label(e) || TYPES[e.t].name)} <span class="dim">on ${esc(o.name)}</span></span></button>`).join('') || '<p class="dim" style="margin:0 4px">Nothing yet.</p>'}`
-        + `<div class="gh">Actions</div><div class="row"><button class="main" data-cmd="play">Play From Here</button><button data-cmd="duplicate">Try a Variation</button><button data-cmd="copyPicture">Copy Picture</button>${base.has(s.id) && content(s) !== content(base.get(s.id)) ? '<button data-a="reset">Back to Original</button>' : ''}<button data-cmd="delete">Delete</button></div>`;
+        + `<div class="gh">Actions</div><div class="row"><button class="main" data-cmd="play">Play From Here</button><button data-cmd="focusHere">${focused[T] ? 'Show All Features' : 'Show Only This Feature'}</button><button data-cmd="feature">Move to a Feature…</button><button data-cmd="duplicate">Try a Variation</button><button data-cmd="copyPicture">Copy Picture</button>${base.has(s.id) && content(s) !== content(base.get(s.id)) ? '<button data-a="reset">Back to Original</button>' : ''}<button data-cmd="delete">Delete</button></div>`;
     } else { const k = thing(id); html = `<h3>Drawing</h3>${k?.kind === 'words' ? `<textarea data-f="text" rows="4">${esc(k.text)}</textarea>` : ''}<div class="row" style="margin-top:8px"><button data-cmd="delete">Delete</button></div>`; }
   } else if (sideTab === 'comments') {
     const list = [...D.comments].filter(c => !c.done || D.showDone);
@@ -957,7 +937,7 @@ function replaceText() {
   g('go').onclick = () => { const h = hits(), a = g('a').value, b = g('b').value; closePop(); edit(() => h.forEach(([el, k]) => { el[k] = el[k].split(a).join(b); })); toast(`Replaced in ${h.length} ${h.length === 1 ? 'place' : 'places'}.`); };
   g('a').focus(); p.addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter' && !g('go').disabled) g('go').click(); });
 }
-const KEYS_HELP = [['Move around', [['Scroll', 'Move the canvas'], ['Pinch, or ⌘ scroll', 'Zoom'], ['Space drag', 'Move the canvas'], ['⌘9 · ⌘8 · ⌘0', 'Show everything · the selection · actual size'], ['⌘1 · ⌘2 · ⌘3', 'iPhone · Watch · Complications'], ['⌘K', 'Jump to a screen or run a command']]], ['Change', [['Double-click or Return', 'Type over words'], ['Drag · ⌥ drag · ⌘ drag', 'Move · copy · place anywhere'], ['⌘X ⌘C ⌘V', 'Paste goes where you point'], ['↑ ↓', 'Reorder, or nudge (⇧ for more)'], ['Tab', 'Next item'], ['Esc', 'Select what it’s in'], ['+', 'Add below'], ['L', 'Choose what it opens'], ['⌘D', 'Duplicate; on a screen, try a variation']]], ['Mark up', [['V H', 'Select · hand'], ['C', 'Comment'], ['P M A R T', 'Pen · marker · arrow · box · note']]], ['See it work', [['⌘↩', 'Play from here'], ['⌘L', 'Flow lines: selected, all, off'], ['Hold \\', 'See the original'], ['⌘⇧E', 'Copy the changes for Claude']]]];
+const KEYS_HELP = [['Move around', [['Scroll', 'Move the canvas'], ['Pinch, or ⌘ scroll', 'Zoom'], ['Space drag', 'Move the canvas'], ['⌘9 · ⌘8 · ⌘0', 'Show everything · the selection · actual size'], ['⌘1 · ⌘2 · ⌘3', 'iPhone · Watch · Complications'], ['⌘K', 'Find a feature, screen, words or command'], ['F', 'Show only the selected feature, or all again'], ['Drag a feature’s name', 'Move all its screens']]], ['Change', [['Double-click or Return', 'Type over words'], ['Drag · ⌥ drag · ⌘ drag', 'Move · copy · place anywhere'], ['⌘X ⌘C ⌘V', 'Paste goes where you point'], ['↑ ↓', 'Reorder, or nudge (⇧ for more)'], ['Tab', 'Next item'], ['Esc', 'Select what it’s in'], ['+', 'Add below'], ['L', 'Choose what it opens'], ['Drag a flow line', 'Drop it on another screen to change what opens; click it for the list'], ['⌘D', 'Duplicate; on a screen, try a variation']]], ['Mark up', [['V H', 'Select · hand'], ['C', 'Comment'], ['P M A R T', 'Pen · marker · arrow · box · note']]], ['See it work', [['⌘↩', 'Play from here'], ['⌘L', 'Flow lines: selected, all, off'], ['Hold \\', 'See the original'], ['⌘⇧E', 'Copy the changes for Claude']]]];
 function help() { popup(`<h2>Shortcuts</h2>${KEYS_HELP.map(([h, l]) => `<div class="gh">${h}</div>${l.map(([k, d]) => `<div class="mi"><span>${esc(d)}</span><span class="k">${esc(k)}</span></div>`).join('')}`).join('')}`); }
 
 const COMMANDS = {
@@ -969,7 +949,8 @@ const COMMANDS = {
   play: ['Play Flow', () => startPlay()], flow: ['Flow Lines', () => { shownFlow = null; flowMode = { selected: 'all', all: 'off', off: 'selected' }[flowMode]; toast({ selected: 'Flow lines: for what’s selected', all: 'Flow lines: all', off: 'Flow lines: off' }[flowMode]); render(); }],
   dark: ['Dark Appearance', () => { D.dark = !D.dark; render(); saveSoon(); }], largeText: ['Large Text', () => { D.big = !D.big; render(); saveSoon(); }], notes: ['Hide or Show Notes and Comments', () => { D.hideNotes = !D.hideNotes; render(); saveSoon(); }],
   original: ['Show Original', () => { showOriginal = !showOriginal; $('#hint').textContent = showOriginal ? 'The app as it is today. Press Original again to go back to your design.' : ''; render(); }], panels: ['Hide or Show Side Panels', () => { document.body.classList.toggle('nopanels'); overlay(); }],
-  tidy: ['Tidy Up the Canvas', () => { edit(() => tidy(T)); fitTo(shown().map(screenRect)); toast('Lined up by group.', 'Undo', () => travel(undoStack, redoStack)); }],
+  tidy: ['Tidy Up the Canvas', tidyUp], focusHere: ['Show Only This Feature', () => { const g = new Set([...sel].map(id => (byId.get(id) || at.get(id)?.screen)?.group).filter(Boolean)); if (focused[T]) focusOn(null); else if (g.size) focusOn([...g]); else pickFeature('Show only which feature?', q => focusOn([q])); }], showAll: ['Show All Features', () => focusOn(null)],
+  feature: ['Move to a Feature', () => { const ids = [...new Set([...sel].map(id => (byId.get(id) || at.get(id)?.screen)?.id).filter(Boolean))]; if (ids.length) moveToFeature(ids); else toast('Select one or more screens first.'); }],
   newScreen: ['New Screen', () => { const k = T === 'iphone' ? ['phone', 'sheet', 'cover', 'dialog', 'widget'] : T === 'watch' ? ['watch'] : ['face', 'comp']; if (k.length === 1) newScreen(k[0], blank(k[0])); else chooser('New…', k.map(x => [KINDS[x], '', () => x === 'face' ? newFace() : newScreen(x, blank(x))])); }],
   newFace: ['New Watch Face', () => newFace()], newFunc: ['New Complication Function', () => funcForm()], ideas: ['Ask Claude for Complication Ideas', attempt(() => askIdeas())],
   simulator: ['Add Simulator Screenshot', attempt(async () => { toast('Taking the screenshot…'); await addPicture(await mac('simulator', { family: T === 'iphone' ? 'iOS' : 'watchOS' }), 'Simulator'); toast('Added the simulator’s screen.'); })],
@@ -978,7 +959,7 @@ const COMMANDS = {
   picture: ['Export Picture', attempt(() => picture(false))], copyPicture: ['Copy Picture', attempt(() => picture(true))],
   send: ['Send to Claude', attempt(send)],
   handoff: ['Copy Changes as Text', attempt(async () => { const text = handoff(); let where = ''; if (bridge) where = await mac('handoff', { text }); await mac('copy', { text: where ? `Please make the design changes in ${where} (DesignStudio/README.md says how to read them, and how to clear them once they're built).\n\n${text}` : text }); toast('Copied. Paste it into Claude Code.'); })],
-  find: ['Find', () => chooser('Jump to a screen, or run a command', [...D.screens.map(s => [s.name, `${TABS.find(t => t[0] === s.tab)[1]} · ${s.group}`, () => goTo(s.id)]), ...Object.entries(COMMANDS).filter(([k]) => !['find', 'tab1', 'tab2', 'tab3'].includes(k)).map(([, [n, f]]) => [n, 'Command', () => f()])])], replace: ['Replace Text', replaceText], help: ['Shortcuts', help],
+  find: ['Find', openSearch], replace: ['Replace Text', replaceText], help: ['Shortcuts', help],
 };
 function command(id) { closePop(); return COMMANDS[id]?.[1](); }
 /** From the Mac menus. While a field has the cursor, the text commands belong to the field. */
@@ -1010,6 +991,7 @@ addEventListener('keydown', e => {
   if (k === 'l') { if (r) linkMenu(pickEls()[0], r0.left + r.x + r.w, r0.top + r.y); return; }
   const t = { v: 'select', h: 'hand', c: 'comment', p: 'pen', m: 'mark', a: 'arrow', r: 'box', t: 'words' }[k.toLowerCase()];
   if (t) setTool(t);
+  if (k.toLowerCase() === 'f') command('focusHere');
   if (k === '?') help();
 });
 addEventListener('keyup', e => { if (e.key === ' ') { space = false; document.body.classList.remove('panning'); } if (e.key === '\\' && showOriginal === 'held') { showOriginal = false; render(); } });
@@ -1020,18 +1002,19 @@ function toolbar() {
   $('#tabs').innerHTML = TABS.map(([k, n]) => `<button data-tab="${k}" class="${T === k ? 'on' : ''}">${n}</button>`).join('');
   $('#tools').innerHTML = [['select', 'cursorarrow', 'Select (V)'], ['hand', 'hand.raised', 'Move the canvas (H)'], ['comment', 'text.bubble', 'Comment (C)'], ['pen', 'pencil.tip', 'Pen (P)'], ['mark', 'highlighter', 'Marker (M)'], ['arrow', 'arrow.up.right', 'Arrow (A)'], ['box', 'rectangle', 'Box (R)'], ['words', 'note.text', 'Note (T)']].map(([k, i, n]) => `<button data-tool="${k}" title="${n}" aria-label="${n}" class="${tool === k ? 'on' : ''}">${ic(i)}</button>`).join('')
     + `${['pen', 'mark', 'arrow', 'box', 'words'].includes(tool) ? '<span class="sepr"></span>' + ['#ff3b30', '#ff9500', '#34c759', '#0a6cff', '#af52de', '#111'].map(c => `<button class="sw1 ${c === inkColor ? 'on' : ''}" data-ink-c="${c}" aria-label="Color" style="--c:${c}"></button>`).join('') : ''}<span class="sepr"></span><button data-cmd="undo" title="Undo (⌘Z)" aria-label="Undo">${ic('arrow.uturn.backward')}</button><button data-cmd="redo" title="Redo (⇧⌘Z)" aria-label="Redo">${ic('arrow.uturn.forward')}</button>`;
-  $('#right').innerHTML = `<button data-cmd="flow" class="${flowMode !== 'off' ? 'on' : ''}" title="Flow lines (⌘L)">${ic('point.topleft.down.to.point.bottomright.curvepath')}${{ selected: 'Flow', all: 'All Flows', off: 'Flow' }[flowMode]}</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}" title="See the app as it is today (hold \\)">Original</button><button data-cmd="dark" class="${D.dark ? 'on' : ''}" title="Dark appearance" aria-label="Dark appearance">${ic('moon')}</button><button data-cmd="largeText" class="${D.big ? 'on' : ''}" title="Large text" aria-label="Large text">${ic('textformat.size')}</button><button data-cmd="notes" class="${D.hideNotes ? '' : 'on'}" title="Notes and comments" aria-label="Notes and comments">${ic('eye')}</button><span class="sepr"></span><button data-cmd="zoomOut" aria-label="Zoom out">${ic('minus')}</button><button data-cmd="zoomFit" id="zoom" title="Show everything (⌘9)">${Math.round(cam().z * 100)}%</button><button data-cmd="zoomIn" aria-label="Zoom in">${ic('plus')}</button><button class="main" data-cmd="play" title="Play (⌘↩)">${ic('play.fill')}Play</button>`;
+  $('#right').innerHTML = `<button data-cmd="tidy" title="Line screens up by feature, with linked screens close together">${ic('square.grid.3x2')}Tidy Up</button><button data-cmd="flow" class="${flowMode !== 'off' ? 'on' : ''}" title="Flow lines (⌘L)">${ic('point.topleft.down.to.point.bottomright.curvepath')}${{ selected: 'Flow', all: 'All Flows', off: 'Flow' }[flowMode]}</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}" title="See the app as it is today (hold \\)">Original</button><button data-cmd="dark" class="${D.dark ? 'on' : ''}" title="Dark appearance" aria-label="Dark appearance">${ic('moon')}</button><button data-cmd="largeText" class="${D.big ? 'on' : ''}" title="Large text" aria-label="Large text">${ic('textformat.size')}</button><button data-cmd="notes" class="${D.hideNotes ? '' : 'on'}" title="Notes and comments" aria-label="Notes and comments">${ic('eye')}</button><span class="sepr"></span><button data-cmd="zoomOut" aria-label="Zoom out">${ic('minus')}</button><button data-cmd="zoomFit" id="zoom" title="Show everything (⌘9)">${Math.round(cam().z * 100)}%</button><button data-cmd="zoomIn" aria-label="Zoom in">${ic('plus')}</button><button class="main" data-cmd="play" title="Play (⌘↩)">${ic('play.fill')}Play</button>`;
 }
 $('#top').addEventListener('click', e => { const d = e.target.closest('button')?.dataset; if (!d) return; if (d.tab) setTab(d.tab); if (d.tool) setTool(d.tool); if (d.cmd) command(d.cmd); if (d.inkC) { inkColor = d.inkC; toolbar(); } });
 addEventListener('resize', () => { overlay(); if (!$('#play').hidden) drawPlay(); });
 
 // ---------- Start ----------
-faceEvents();
+faceEvents(); organizeEvents();
 (async () => {
   let text = null, isNew = false;
   try { text = await mac('load'); } catch (e) { toast('Your saved design couldn’t be read: ' + (e?.message || e)); }
   try { if (text) { const d = JSON.parse(text); if (!Array.isArray(d.screens) || !Array.isArray(d.base)) throw new Error('not a design'); D = { comments: [], ink: [], flows: [], images: {}, ...d }; } } catch { await mac('keepBroken').catch(() => {}); toast('Your saved design was damaged. A copy was kept, and this is a new one.'); }
   const older = D && D.seed !== SEED_VERSION, before = text;
+  if (bridge) for (const n of await mac('pictures').catch(() => [])) pictures.add(n);
   let list = null, taken = null;
   try { list = D && await waitingFinished(); if (list && newest(list) > SEED_VERSION) list = null; if (list) await mac('saveVersion', { name: 'Before Claude’s update', text: before }); } catch (e) { list = null; toast('Claude’s finished work couldn’t be taken in: ' + (e?.message || e)); }
   let added = new Set();
@@ -1042,7 +1025,7 @@ faceEvents();
   if (isNew) for (const [t] of TABS) { T = t; drawn.forEach(n => n.node.remove()); drawn.clear(); for (const s of shown()) { const node = screenNode(s); $('#screens').append(node); drawn.set(s.id, { key: '', node, height: node.offsetHeight }); } tidy(t); }
   T = 'iphone'; drawn.forEach(n => n.node.remove()); drawn.clear();
   if (older || taken) {
-    for (const [t] of TABS) { setTab(t); for (const id of added) { const s = byId.get(id); if (s?.tab === t) placeNew(s); } clearRows(); render(); cams[t] = null; }
+    for (const [t] of TABS) { setTab(t); for (const id of added) { const s = byId.get(id); if (s?.tab === t) placeNew(s); } unstack(); render(); cams[t] = null; }
   }
   setTab('iphone');
   try { const v = JSON.parse(sessionStorage.getItem('view')); sessionStorage.removeItem('view'); if (v) { Object.assign(cams, v.cams); sideTab = v.sideTab; setTab(v.T); } } catch {}

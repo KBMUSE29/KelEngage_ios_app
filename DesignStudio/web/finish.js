@@ -62,8 +62,8 @@ function takeFinished(batches, added = new Set()) {
       D.base[i] = clone(fresh);
       if ((s.notes || '') !== (f.notes || '')) own.notes = s.notes;
       if ((s.status || '') !== (f.status || '')) own.status = s.status;
-      for (const k of Object.keys(s)) if (!['x', 'y'].includes(k)) delete s[k];
-      Object.assign(s, fresh, { x: s.x, y: s.y }, own);
+      for (const k of Object.keys(s)) if (!['x', 'y', 'group'].includes(k)) delete s[k];
+      Object.assign(s, fresh, { x: s.x, y: s.y, group: s.group }, own);
       did.screens.push(s.name);
     }
     for (const f of b.comments || []) {

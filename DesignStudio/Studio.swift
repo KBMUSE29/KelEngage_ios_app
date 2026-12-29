@@ -8,6 +8,8 @@ import WebKit
 /// Serves the bundled canvas and any SF Symbol (`/sym/<name>.png`) on the app's own address.
 final class StudioFiles: NSObject, WKURLSchemeHandler {
     private var symbols: [String: Data] = [:]
+    /// Small pictures of the phone screens (organize.js), shown while they're small or moving.
+    var pictures = URL.temporaryDirectory
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
@@ -15,6 +17,9 @@ final class StudioFiles: NSObject, WKURLSchemeHandler {
         var data: Data?, type = "text/html"
         if path.hasPrefix("sym/") {
             data = symbol(String(path.dropFirst(4).dropLast(4)))
+            type = "image/png"
+        } else if path.hasPrefix("picture/"), !path.contains("..") {
+            data = try? Data(contentsOf: pictures.appending(path: String(path.dropFirst(8))))
             type = "image/png"
         } else if !path.contains(".."), let root = Bundle.main.resourceURL {
             data = try? Data(contentsOf: root.appending(path: "web/" + path))
@@ -208,6 +213,10 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
                 panel.allowedContentTypes = [.json]
                 guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return (nil, nil) }
                 return (try String(contentsOf: url, encoding: .utf8), nil)
+            case "pictures":
+                return (startPictures(), nil)
+            case "takePicture":
+                try await takePicture(name, html: text, size: CGSize(width: body["w"] as? Double ?? 440, height: body["h"] as? Double ?? 956))
             case "picture":
                 return (try await picture(body, name: name), nil)
             case "simulator":
@@ -257,6 +266,50 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
         board.setString(text, forType: .string)
         guard NSWorkspace.shared.open(url) else { return (nil, "The Claude app didn’t open. Your message is copied.") }
         return (true, nil)
+    }
+
+    // MARK: Pictures of screens
+
+    /// Draws one screen at a time, off screen, so the canvas itself is never held up.
+    private lazy var painter: WKWebView = {
+        let setup = WKWebViewConfiguration()
+        setup.setURLSchemeHandler(files, forURLScheme: "studio")
+        return WKWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 956), configuration: setup)
+    }()
+    private var isPainterReady = false
+
+    /// The names of the pictures there are. A new build of Studio may draw screens differently, so it starts over.
+    private func startPictures() -> [String] {
+        let folder = home.appending(path: "pictures"), stamp = folder.appending(path: "build")
+        files.pictures = folder
+        let build = (Bundle.main.executableURL.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate })?.description ?? ""
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)))?.filter { $0.hasSuffix(".png") } ?? []
+        if (try? String(contentsOf: stamp, encoding: .utf8)) != build || names.count > 1500 {
+            for name in names { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(build.utf8).write(to: stamp)
+            return []
+        }
+        return names.map { String($0.dropLast(4)) }
+    }
+
+    private func takePicture(_ name: String, html: String, size: CGSize) async throws {
+        guard name.range(of: "^[a-z0-9]{1,20}$", options: .regularExpression) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        if !isPainterReady {
+            painter.load(URLRequest(url: URL(string: "studio://app/painter.html")!))
+            for _ in 0..<100 where !isPainterReady {
+                try await Task.sleep(for: .milliseconds(50))
+                isPainterReady = (try? await painter.evaluateJavaScript("document.readyState === 'complete' && !!window.paint")) as? Bool == true
+            }
+        }
+        painter.frame.size = size
+        _ = try await painter.callAsyncJavaScript("await paint(html)", arguments: ["html": html], contentWorld: .page)
+        let look = WKSnapshotConfiguration()
+        look.rect = CGRect(origin: .zero, size: size)
+        look.snapshotWidth = NSNumber(value: size.width * 0.6)
+        let image = try await painter.takeSnapshot(configuration: look)
+        guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: files.pictures.appending(path: name + ".png"), options: .atomic)
     }
 
     /// A PNG of part of the canvas, to a file Kel picks (or straight to `path` in tests).
@@ -387,14 +440,14 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             item("Undo", "undo", "z"), item("Redo", "redo", "z", [.command, .shift]), line(),
             item("Cut", "cut", "x"), item("Copy", "copy", "c"), item("Paste", "paste", "v"), item("Duplicate", "duplicate", "d"),
             item("Delete", "delete"), item("Select All", "selectAll", "a"), line(),
-            item("Find Screen or Command…", "find", "k"), item("Replace Text…", "replace", "f"),
+            item("Find…", "find", "k"), item("Replace Text…", "replace", "f"),
         ])
         menu("View", [
             item("iPhone", "tab1", "1"), item("Watch", "tab2", "2"), item("Complications", "tab3", "3"), line(),
             item("Zoom In", "zoomIn", "+"), item("Zoom Out", "zoomOut", "-"), item("Actual Size", "zoom100", "0"),
             item("Show Everything", "zoomFit", "9"), item("Zoom to Selection", "zoomSel", "8"), line(),
             item("Play Flow", "play", "\r"), item("Flow Lines", "flow", "l"), item("Dark Appearance", "dark"), item("Large Text", "largeText"),
-            item("Show Original", "original"), item("Hide Side Panels", "panels", "\\"), line(), item("Tidy Up", "tidy"),
+            item("Show Original", "original"), item("Hide Side Panels", "panels", "\\"), line(), item("Tidy Up", "tidy"), item("Show Only This Feature", "focusHere"), item("Show All Features", "showAll"), item("Move to a Feature…", "feature"),
             { let f = NSMenuItem(title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"); f.keyEquivalentModifierMask = [.command, .control]; return f }(),
         ])
         menu("Window", [NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")])

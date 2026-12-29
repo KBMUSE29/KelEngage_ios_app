@@ -4,6 +4,7 @@ import SwiftUI
 /// isn't on the phone yet, and from what this watch still has to send.
 struct ClockReadings: Equatable {
     var caloriesLeft: Int?
+    var caloriesEaten: Int?
     /// Share of today's calories still left, 0 to 1: how far the mainspring is wound.
     var energy = 0.0
     var trainingLeft = 0
@@ -19,6 +20,7 @@ struct ClockReadings: Equatable {
         self.unsent = unsent
         guard let snapshot else { return }
         hasData = true
+        caloriesEaten = snapshot.health?.calories?.eaten.map { Int($0.rounded()) }
         if let eaten = snapshot.health?.calories?.eaten, let target = snapshot.health?.calories?.target, target > 0 {
             caloriesLeft = Int((target - eaten).rounded())
             energy = min(max((target - eaten) / target, 0), 1)
@@ -31,7 +33,8 @@ struct ClockReadings: Equatable {
 }
 
 /// A dwarven skeleton clock: the movement turns behind sword hands, and its four corner wheels are the complications.
-/// An app screen, not a watch face (Apple allows no custom ones). Pressing a wheel opens the page it's about.
+/// An app screen, not a watch face (Apple allows no custom ones). Pressing a wheel opens the page it's about, or a meal note;
+/// the swinging balance wheel is a button nothing marks, for More.
 struct ClockView: View {
     let readings: ClockReadings
     /// Added to the time, for pictures at a set hour.
@@ -40,6 +43,7 @@ struct ClockView: View {
     var dim = false
     /// The latest heart rate, or nil when there's none from the last half hour.
     var bpm: Double?
+    let noteMeal: () -> Void
     let open: (WatchPage) -> Void
     @Environment(\.isLuminanceReduced) private var luminanceReduced
     private var wristDown: Bool { luminanceReduced || dim }
@@ -60,6 +64,10 @@ struct ClockView: View {
                     corner(i).position(Movement.corners[i].center)
                 }
                 .opacity(wristDown ? 0.6 : 1)
+                Button { open(.more) } label: { Color.clear.frame(width: 44, height: 44).contentShape(Circle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More. " + (readings.unsent > 0 ? "\(readings.unsent) on the way" : "Everything is sent"))
+                    .position(Movement.balance)
                 TimelineView(.everyMinute) { line in
                     Text(line.date.formatted(.dateTime.weekday(.abbreviated).day()).uppercased())
                         .font(.system(size: 13, weight: .heavy, design: .serif)).foregroundStyle(Forge.hot)
@@ -110,13 +118,13 @@ struct ClockView: View {
                   "Health. " + (r.caloriesLeft.map { $0 >= 0 ? "\($0) calories left" : "\(-$0) calories over" } ?? "No calories yet") + (r.trainingLeft > 0 ? ", training to do" : ""),
                   alert: (r.caloriesLeft ?? 0) < 0)
         default:
-            wheel(r.unsent > 0 ? "\(r.unsent)" : "✓", r.unsent > 0 ? "paperplane.fill" : "gearshape.fill", .gems(r.unsent, of: 12), .more,
-                  "More. " + (r.unsent > 0 ? "\(r.unsent) on the way" : "Everything is sent"))
+            wheel(r.caloriesEaten.map { "\($0)" } ?? "–", "fork.knife", .arc(r.caloriesLeft == nil ? 0 : 1 - r.energy), nil,
+                  "Meal note. " + (r.caloriesEaten.map { "\($0) calories eaten" } ?? "No calories yet"))
         }
     }
 
-    private func wheel(_ text: String, _ icon: String, _ gauge: CornerDial.Gauge, _ page: WatchPage, _ label: String, alert: Bool = false) -> some View {
-        Button { open(page) } label: { CornerDial(text: text, icon: icon, gauge: gauge, alert: alert, glows: !wristDown).frame(width: 56, height: 56).contentShape(Circle()) }
+    private func wheel(_ text: String, _ icon: String, _ gauge: CornerDial.Gauge, _ page: WatchPage?, _ label: String, alert: Bool = false) -> some View {
+        Button { if let page { open(page) } else { noteMeal() } } label: { CornerDial(text: text, icon: icon, gauge: gauge, alert: alert, glows: !wristDown).frame(width: 56, height: 56).contentShape(Circle()) }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
     }
@@ -245,7 +253,7 @@ enum ClockDemo {
 
     static let example = {
         var r = ClockReadings(snapshot: nil, isCheckedOff: { _ in false }, isPlanDone: { _ in false })
-        r.hasData = true; r.caloriesLeft = 760; r.energy = 0.38; r.trainingLeft = 1; r.todos = 3; r.overdue = 1; r.actions = 7; r.unsent = 2
+        r.hasData = true; r.caloriesLeft = 760; r.caloriesEaten = 1240; r.energy = 0.38; r.trainingLeft = 1; r.todos = 3; r.overdue = 1; r.actions = 7; r.unsent = 2
         return r
     }()
 }

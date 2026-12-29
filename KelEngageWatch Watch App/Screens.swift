@@ -133,11 +133,11 @@ struct HealthView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink { IntervalSetupView() } label: { Label("Intervals", systemImage: "timer") }
                 if let health = store.snapshot?.health {
                     if let cal = health.calories, let eaten = cal.eaten {
                         CaloriesRow(eaten: eaten, target: cal.target)
                     }
+                    intervals
                     if let plan = health.plan, !plan.isEmpty {
                         Section("Today's training") {
                             ForEach(plan) { item in PlanRow(item: item) }
@@ -153,6 +153,7 @@ struct HealthView: View {
                         Text("These wait on your phone's Today for you to confirm.")
                     }
                 } else {
+                    intervals
                     Text("No health data yet. Open Kel Engage on your phone.").font(.footnote)
                 }
                 FreshnessLine()
@@ -161,6 +162,10 @@ struct HealthView: View {
             .sheet(isPresented: $weighing) { WeightView(health: store.snapshot?.health) }
             .sheet(isPresented: $noting) { MealNoteView() }
         }
+    }
+
+    private var intervals: some View {
+        NavigationLink { IntervalSetupView() } label: { Label("Intervals", systemImage: "timer") }
     }
 }
 

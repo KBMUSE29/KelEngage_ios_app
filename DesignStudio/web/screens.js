@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 4;
+const SEED_VERSION = 5;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -58,8 +58,7 @@ const SEED = [];
   group = 'Today';
   S('today', 'Today', 'phone', 'Today/TodayView.swift', [
     nav('Today', [bb('exclamationmark.bubble', 'feedback'), bb('gearshape', 'settings')]),
-    sec('', [tiles(tile('Briefing', 'newspaper', 'briefing', 'indigo'), tile('Snapshot', 'list.bullet.rectangle', 'snapshot', 'indigo'), tile('Projects', 'folder', 'projects', 'indigo'), tile('Waiting', 'hourglass', 'waiting', 'indigo'))]),
-    sec('', [{ t: 'stat', value: '1,240', unit: 'of 2,000 cal', right: '760 left', pct: 62, tint: 'green', link: 'body-meals' }, tiles(tile('Meal', 'fork.knife', 'log-meal'), tile('Scan', 'barcode.viewfinder', 'scan'), tile('Weight', 'scalemass', 'weigh-in'), tile('Exercise', 'figure.strengthtraining.traditional', 'log-exercise'))]),
+    sec('', [{ t: 'stat', value: '1,240', unit: 'of 2,000 cal', right: '760 left', pct: 62, tint: 'green', link: 'body-meals' }, tiles(tile('Meal', 'fork.knife', 'log-meal'), tile('Scan', 'barcode.viewfinder', 'scan'), tile('Weight', 'scalemass', 'weigh-in'), tile('Exercise', 'figure.strengthtraining.traditional', 'log-exercise')), tiles(tile('Briefing', 'newspaper', 'briefing', 'indigo'), tile('Snapshot', 'list.bullet.rectangle', 'snapshot', 'indigo'), tile('Projects', 'folder', 'projects', 'indigo'), tile('Waiting', 'hourglass', 'waiting', 'indigo'))]),
     sec('', [row('Weekly Review', { look: 'strong', detail: '21 things done. Look back, then plan the week.', ds: 'callout', icon: 'calendar.badge.checkmark', tint: 'indigo', link: 'weekly-review' })]),
     sec('Next Up', [{ t: 'hdrbtn', text: 'All', link: 'snapshot' }, row('Finish the garage shelves', { look: 'secondary', icon: 'scope', tint: 'secondary', link: 'weekly-review' }), chk('Call the dentist', 'Due today · 10 min', { link: 'task' }), chk('Return library books', '20 min', { link: 'task' }), chk('Measure the total length', 'Edging', { link: 'task' }), btn('Add To-Do', 'plus', 'add-todo')]),
     sec('', [nl('Done Today (2)', '')]),
@@ -113,7 +112,7 @@ const SEED = [];
     { t: 'section', kids: [], footer: '3 waiting · 1 overdue\nBlocked until someone else acts. Each item returns to its list when you mark it received.' },
     sec('Follow Up Soon', [row('Sam', { look: 'strong', detail: 'Quote for the fence', ds: 'body', dt: 'primary', flag: 'One-off · asked Fri, Dec 18 · 10 days ago', flagTint: 'secondary', value: 'Overdue · Fri, Dec 25', vs: 'caption', valueTint: 'red' })], '', { headerTint: 'orange' }),
     sec('Later', [row('Alex', { look: 'strong', detail: 'Photos from the trip', ds: 'body', dt: 'primary', flag: 'Family album · asked Thu, Dec 24', flagTint: 'secondary', value: 'Follow up Sat, Jan 2', vs: 'caption' }), row('Riley', { look: 'strong', detail: 'Bracket sizes', ds: 'body', dt: 'primary', flag: 'Garage shelves · asked Sat, Dec 26', flagTint: 'secondary', value: 'Follow up Mon, Jan 4', vs: 'caption' })]), swipes, tabs('Today')]);
-  S('week', 'This Week', 'phone', 'Apple/WeekView.swift', [push('This Week'),
+  S('week', 'This Week', 'phone', 'Apple/WeekView.swift', [push('This Week', [], false),
     sec('Today', [row('Piano lesson', { detail: 'Music school', value: '4:30 PM' }), row('Call the dentist', { icon: 'checklist', tint: 'secondary', look: 'secondary' })]),
     sec('Tomorrow', [row('Oil change', { value: '9:00 AM' })]), sec('Wednesday, Dec 30', [sec2('Nothing planned')]), sec('Thursday, Dec 31', [row('Dinner with friends', { value: '6:00 PM' })]),
     sec('Friday, Jan 1', [row('New Year’s Day', { value: 'All day' }), row('Renew the car tags', { icon: 'checklist', tint: 'secondary', look: 'secondary' })]), tabs('Today')]);
@@ -286,10 +285,10 @@ const SEED = [];
   group = 'Pages (swipe up and down)';
   const wheel = (x, y, link, e) => ({ t: 'cCirc', tint: 'orange', link, ...e, free: { x: x - 20, y: y - 20, w: 40, h: 40 } });
   S('watch-clock', 'Clock', 'watch', 'KelEngageWatch Watch App/ClockView.swift', [{ t: 'text', text: 'MON 28', style: 'forge', align: 'center', free: { x: 64, y: 11, w: 56 } }, wheel(31, 31, 'watch-now', { icon: 'checklist', text: '3', pct: 25, tint: 'red' }), wheel(153, 31, 'watch-projects', { icon: 'hammer.fill', text: '7', pct: 58 }),
-    wheel(31, 193, 'watch-health', { icon: 'figure.run', text: '760', pct: 38 }), wheel(153, 193, 'watch-more', { icon: 'paperplane.fill', text: '2', pct: 17 }), { t: 'text', text: '♥︎ 72', style: 'forge', align: 'center', free: { x: 64, y: 195, w: 56 } }], { bg: { kind: 'forge' } });
+    wheel(31, 193, 'watch-health', { icon: 'figure.run', text: '760', pct: 38 }), wheel(153, 193, 'watch-meal', { icon: 'fork.knife', text: '1240', pct: 62 }), { t: 'text', text: ' ', link: 'watch-more', note: 'A button nothing marks, on the balance wheel', free: { x: 67, y: 120, w: 44, h: 44 } }, { t: 'text', text: '♥︎ 72', style: 'forge', align: 'center', free: { x: 64, y: 195, w: 56 } }], { bg: { kind: 'forge' } });
   S('watch-now', 'Now', 'watch', SC, [wn('Now'), sec('Week focus', [row('Finish the garage shelves')]), sec('To-dos', [wt('Call the dentist'), wt('Return library books'), wt('Measure the total length', 'Edging'), btn('+ To-do', '', 'watch-todo')]), txt('Waiting on 3 · 1 overdue', 'footnote', { tint: 'orange' }), fresh, dots(0)]);
   S('watch-projects', 'Projects', 'watch', SC, [wn('Projects'), sec('Home', [wt('Measure the total length', 'Edging')]), sec('Family', [wt('Pick three photos', 'Family album')]), fresh, dots(1)]);
-  S('watch-health', 'Health', 'watch', SC, [wn('Health'), nl('Intervals', 'watch-intervals', { icon: 'timer' }), sec('', [{ t: 'gauge', pct: 62, text: '', title: '1240 / 2000 cal', detail: '760 left', tint: 'green', size: 38 }]), sec("Today's training", [wt('Jog / walk', '35 min'), done('Plank', '3 × 10')]), sec('', [btn('Weight', '', 'watch-weight'), btn('Meal note', '', 'watch-meal'), nl('Recent meals', 'watch-recent')], "These wait on your phone's Today for you to confirm."), fresh, dots(2)]);
+  S('watch-health', 'Health', 'watch', SC, [wn('Health'), sec('', [{ t: 'gauge', pct: 62, text: '', title: '1240 / 2000 cal', detail: '760 left', tint: 'green', size: 38 }, nl('Intervals', 'watch-intervals', { icon: 'timer' })]), sec("Today's training", [wt('Jog / walk', '35 min'), done('Plank', '3 × 10')]), sec('', [btn('Weight', '', 'watch-weight'), btn('Meal note', '', 'watch-meal'), nl('Recent meals', 'watch-recent')], "These wait on your phone's Today for you to confirm."), fresh, dots(2)]);
   S('watch-more', 'More', 'watch', SC, [wn('More'), sec('On the way', [row('Meal note: soup and bread', { detail: 'sent · confirm on your phone' }), red('Cancel')]), sec('', [sw('Open on the clock', true)]), sec('', [btn('Refresh'), lab('Server', 'Kel Engage'), red('Unpair', 'watch-unpair')], "Unpairing forgets this watch's key. Revoke it on the work page too."), sec('Testing', [btn('Use staging')]), dots(3)]);
   group = 'Opened from a page';
   S('watch-todo', 'Add a to-do', 'watch', SC, [wn('To-do', true), fld('To-do'), sw('Top of list', false), wb('Send', 'back')]);

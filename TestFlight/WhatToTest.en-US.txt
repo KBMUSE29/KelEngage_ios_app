@@ -1,11 +1,13 @@
 New in build 20:
 - Watch: a dwarven clock is the first page, with turning gears, burning runes and swords for hands. Tap a corner wheel for Now,
-  Projects, Health or More. It asks to read your heart rate, then pulses red with your latest one; say no and it stays blue. To
+  Projects, Health or a meal note. The swinging wheel below the middle opens More. It asks to read your heart rate, then pulses red with your latest one; say no and it stays blue. To
   open on Now instead: More > Open on the clock.
 - Watch: your lists now come straight from the shared database, so they're current without opening Engage on the iPhone or the web.
   Check-offs, new to-dos and finished training save there at once. A check-off is sent after its Undo goes away.
 - Today: weights and meals you send from the watch wait under To Confirm. Tap Save, or Estimate for a meal in words. Swipe to
   dismiss one. Update Engage in the iPhone's Watch app to get the watch part.
+- Today: the calories, the buttons to log things, and Briefing, Snapshot, Projects and Waiting are now one card.
+- Watch: Intervals is under the calories in Health.
 - Add from anywhere: the blue + at the bottom right of every page adds a to-do, a meal, a scanned food, a weight or exercise.
 - Meals: one page now. Type or add a photo, tap Estimate with AI, and it works there and then. Recent is at the top right.
 - Undo: after you check something off, tap Undo, or open Done Today under Next Up later and tap it. Finished training: tap its

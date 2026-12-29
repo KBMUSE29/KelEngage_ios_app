@@ -33,7 +33,7 @@ let count = at.size; { const t = named('today', 'Meal').id, [x, y] = mid(t), to 
 { const b = named('today', 'Add To-Do').id, [x, y] = mid(b); drag(x, y, x, y + 80, { metaKey: true }); ok('command-drag places anywhere', !!E(b).el.free && !E(b).parent, E(b).el); }
 
 // Cut, copy, paste, delete, buttons
-const btnId = named('today', 'The Week Ahead').id; click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
+const btnId = named('today', 'The Week Ahead').id; select([]); click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
 { const r = nodeOf(named('today-off', 'Book the dentist').id).getBoundingClientRect(); fire('pointermove', r.left + 60, r.bottom - 3); await COMMANDS.paste[1](); ok('paste where pointing', E(btnId)?.screen.id === 'today-off' && E(btnId).parent.t === 'section' && !!E(btnId).el.link, E(btnId)?.screen.id); }
 await COMMANDS.paste[1](); ok('second paste is a new copy', new Set([...at.keys()]).size === flat(D.screens.flatMap(s => s.els)).length);
 command('delete'); command('undo'); ok('delete undoes', at.has(btnId));
@@ -87,7 +87,8 @@ command('tab3'); show('face-modular', 'face-info'in window ? 'face-info' : 'face
 command('tab2'); show('watch-now'); { const id = named('watch-now', '+ To-do').id; click(...mid(id)); key('Backspace'); ok('delete on the watch', !at.has(id)); }
 command('original'); ok('original shown', true); ok('original blocks edits', (() => { const p = pack(); edit(() => { D.screens.pop(); }); return pack() === p; })()); command('original');
 command('dark'); command('largeText'); command('dark'); command('largeText');
-for (const c of ['find', 'help', 'replace', 'newScreen']) { command(c); if (c !== 'newScreen') ok(c + ' opens', !!$('.pop')); closePop(); }
+command('find'); ok('find opens', document.activeElement === $('#seek input')); $('#seek input').blur();
+for (const c of ['help', 'replace', 'newScreen']) { command(c); if (c !== 'newScreen') ok(c + ' opens', !!$('.pop')); closePop(); }
 
 // Pictures: dropped on a screen, on empty canvas and on a watch face; pasted; and ones that can't be used
 { const cv = document.createElement('canvas'); cv.width = 600; cv.height = 300; cv.getContext('2d').fillRect(0, 0, 600, 300);
@@ -114,6 +115,20 @@ for (const c of ['find', 'help', 'replace', 'newScreen']) { command(c); if (c !=
   const q = id => D.comments.find(c => c.id === id); ok('finished work is cleared', d.screens[0] === 'Mind' && !byId.get('mind').notes && q('q1').done && q('q1').replies[0].text === 'Done'); ok('later words are kept', !q('q2').done && d.kept.length === 1); ok('Claude can ask', D.comments.some(asked) && d.asks === 1); }
 
 // Saving, undoing everything
+// Features, Tidy Up, search, dragging lines, pictures
+command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l) => l.some((b, j) => j > i && covers(a, b))).length, a = byId.get('briefing'), b = byId.get('snapshot'); edit(() => { a.x = b.x + 60; a.y = b.y + 60; }); const one = stacked(), was = flowLength(T); command('tidy');
+  ok('tidy up leaves nothing stacked', one > 0 && stacked() === 0, [one, stacked()]); ok('tidy up shortens the flow', flowLength(T) < was, [was, flowLength(T)]);
+  const areas = featuresOf().map(areaOf); ok('feature borders stay apart', !areas.some((p, i) => areas.some((q, j) => j > i && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h))); }
+{ const all = drawn.size, b = $('.glabel[data-g="Food"]').getBoundingClientRect(); click(b.left + 6, b.top + 6); ok('a feature’s name shows only it', shown().every(s => s.group === 'Food') && drawn.size < all && !$('#focus').hidden, drawn.size);
+  goTo('today'); ok('going to a hidden screen shows everything', drawn.size === all && $('#focus').hidden); key('f'); ok('F shows only this feature', shown().every(s => s.group === 'Today')); key('f'); ok('F again shows all', drawn.size === all); }
+{ const b = $('#seek input'), look = v => { command('find'); b.value = v; b.dispatchEvent(new Event('input', { bubbles: true })); }; look('weigh in'); ok('search finds a screen first', hits[0]?.name === 'Weigh In', hits[0]?.name); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); ok('return goes there', sel.has('weigh-in') && $('#hits').hidden);
+  look('steady grind zz'); ok('search says when nothing matches', !hits.length && $('#hits').textContent.includes('Nothing')); look('intervals'); const h = hits.find(q => q.where.includes(' on ')); h?.run(); ok('search finds words on a screen', !!h && at.has([...sel][0])); b.value = ''; b.blur(); showHits(); }
+command('tab1'); focusOn(null); ok('every screen has a feature', D.screens.every(q => q.group), D.screens.filter(q => !q.group).map(q => q.name + ' ' + q.kind));
+{ show('today', 'briefing', 'snapshot'); const e = flat(byId.get('today').els).find(x => x.e.link === 'briefing').e; select(e.id); const end = () => { const r = $(`#reach [data-from="${e.id}"] circle`).getBoundingClientRect(); return [r.left + 3, r.top + r.height / 2]; }, r = drawn.get('snapshot').node.getBoundingClientRect(), [x, y] = end(), under = document.elementFromPoint(x, y)?.closest('[data-from]')?.dataset.from;
+  ok('a line can be taken hold of', under === e.id, document.elementFromPoint(x, y)?.outerHTML.slice(0, 90)); drag(x, y, r.left + r.width / 2, r.top + r.height / 2); ok('dropping a line on a screen changes what opens', E(e.id).el.link === 'snapshot', E(e.id).el.link); command('undo'); ok('and undoes', E(e.id).el.link === 'briefing' && !$('#aim')); }
+{ fitTo(shown().map(screenRect)); for (let i = 0; i < 80 && [...drawn.values()].some(n => n.pic && !n.node.classList.contains('pic')); i++) await wait(250); ok('small phone screens show as pictures', $('#screens').classList.contains('far') && [...drawn.values()].every(n => !n.pic || n.node.classList.contains('pic')), pictures.size);
+  edit(() => { byId.get('today').name = 'Today 2'; flat(byId.get('today').els).find(x => x.e.title).e.title = 'Other'; }); ok('a changed screen shows live until its picture is new', !drawn.get('today').node.classList.contains('pic')); command('undo'); }
+
 await flush(); const saved = JSON.parse(await webkit.messageHandlers.studio.postMessage({ do: 'load' })); ok('saved to disk', saved.flows.length === 1 && saved.screens.length === D.screens.length);
 D.dark = false; let steps = 0; while (undoStack.length && steps < 200) { travel(undoStack, redoStack); steps++; }
 { const a = JSON.parse(pack()), b = JSON.parse(start); ok('undo all the way back', JSON.stringify(a.screens) === JSON.stringify(b.screens) && !a.comments.length && !a.ink.length, steps); }

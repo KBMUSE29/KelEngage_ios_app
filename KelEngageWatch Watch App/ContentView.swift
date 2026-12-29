@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(WatchStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var page: WatchPage = UserDefaults.standard.object(forKey: "opensOnClock") as? Bool ?? true ? .clock : .now
+    @State private var notingMeal = false
 
     var body: some View {
         Group {
@@ -22,6 +23,7 @@ struct ContentView: View {
                     MoreView().tag(WatchPage.more)
                 }
                 .tabViewStyle(.verticalPage)
+                .sheet(isPresented: $notingMeal) { MealNoteView() }
             } else {
                 PairView()
             }
@@ -41,10 +43,10 @@ struct ContentView: View {
         #if DEBUG
         if ClockDemo.isOn {
             ClockDemo.export()
-            return ClockView(readings: ClockDemo.example, shift: ClockDemo.shift, dim: ClockDemo.isDim, bpm: ClockDemo.bpm ?? heartBPM, open: open)
+            return ClockView(readings: ClockDemo.example, shift: ClockDemo.shift, dim: ClockDemo.isDim, bpm: ClockDemo.bpm ?? heartBPM, noteMeal: { notingMeal = true }, open: open)
         }
         #endif
-        return ClockView(readings: readings, bpm: heartBPM, open: open)
+        return ClockView(readings: readings, bpm: heartBPM, noteMeal: { notingMeal = true }, open: open)
     }
 
     private var heartBPM: Double? { HeartRate.shared.bpm(at: .now) }

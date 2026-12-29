@@ -13,12 +13,15 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 
 | To | Do |
 | --- | --- |
-| Get around | Scroll to move, pinch or ⌘-scroll to zoom. ⌘9 shows everything, ⌘8 the selection. ⌘K jumps to any screen. |
+| Get around | Scroll to move, pinch or ⌘-scroll to zoom. ⌘9 shows everything, ⌘8 the selection. |
+| Find something | ⌘K, or the search bar: features, screens, any words on a screen, and commands. Return zooms to it. |
+| Work on one feature | Click its name on its border, or press F with something selected. Show All brings the rest back. Drag the name to move all its screens; right-click it to rename. Move to a Feature is in the Edit panel. |
+| Clean up | Tidy Up lines screens up by feature, with linked screens close together. Undo puts them back. |
 | Change something | Click it, then use the Edit panel. Double-click words to type over them. |
 | Move it | Drag, on the same screen or to another. ⌥-drag copies. ⌘-drag places it anywhere. |
 | Cut, copy, paste | ⌘X or ⌘C, point where it goes, ⌘V. |
 | Add a button | Add panel: click or drag. Or the + under the selection. |
-| Say what it opens | Drag its arrow handle to a screen, or press L. |
+| Say what it opens | Drag its arrow handle to a screen, or press L. To change it, drag its flow line onto another screen (or empty canvas for the list). |
 | Add a picture | Drop it from the Finder, or copy it in any app and press ⌘V: onto a screen, or empty canvas for a panel of its own. |
 | Bring in the real app | File › Add Simulator Screenshot: the iPhone simulator, or the Watch one on the Watch and Complications tabs. |
 | See the flow | ⌘↩ plays: each button pressed adds the next screen beside the last. Save it to replay or draw it on the canvas. |
@@ -40,6 +43,9 @@ The design saves itself to `~/Library/Application Support/Kel Engage Studio/`, n
 - `web/library.js`, `web/screens.css`: the parts, and how they look.
 - `web/screens.js`: the apps' screens as they are today, with **made-up data only**.
 - `web/app.js`, `web/app.css`: the canvas.
+- `web/organize.js`: features, Tidy Up, search, dragging flow lines, and the pictures that stand in for phone screens while they're small or
+  the canvas is moving (`web/painter.html` draws them; kept in `pictures/` beside the design, made again for each new build).
+- `bench.js`: what zooming costs. Run it like `test.js`, on a copy of a design; painting far out should stay well under 100 ms.
 - `web/faces.js`: the watch face designer: layouts, backgrounds and `FUNCS`, what complications can show.
 - `web/finish.js`, `markup.js`: taking in what Claude has built (below).
 

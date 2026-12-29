@@ -39,6 +39,7 @@ struct ClockTests {
     @Test func readingsComeFromTheSnapshotWithoutWhatWasCheckedOff() throws {
         let snap = try #require(try JSONDecoder().decode(StateResponse.self, from: Data(CompanionContractTests.stateJSON.utf8)).snapshot)
         let r = ClockReadings(snapshot: snap, unsent: 2, today: "2026-10-07", isCheckedOff: { $0 == "todo-1" || $0 == "t-fin-1" }, isPlanDone: { $0 == "p1" })
+        #expect(r.caloriesEaten == 1240)
         #expect(r.caloriesLeft == 760 && abs(r.energy - 0.38) < 0.001)
         #expect(r.todos == 1)
         #expect(r.actions == 1)

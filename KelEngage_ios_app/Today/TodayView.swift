@@ -91,17 +91,6 @@ private struct TodayPage: View {
             if let problem = store.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
-            if uploadStore.usesDeviceToken {
-                Section {
-                    HStack {
-                        TileButton(title: "Briefing", systemImage: "newspaper", tint: .indigo) { shortcut = .briefing }
-                        TileButton(title: "Snapshot", systemImage: "list.bullet.rectangle", tint: .indigo) { shortcut = .snapshot }
-                        TileButton(title: "Projects", systemImage: "folder", tint: .indigo) { shortcut = .projects }
-                        TileButton(title: "Waiting", systemImage: "hourglass", tint: .indigo) { shortcut = .waiting }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
             Section {
                 Button { bodySection = .meals; open(.body) } label: {
                     CaloriesCard(calories: store.calories(live: today?.calories))
@@ -118,6 +107,15 @@ private struct TodayPage: View {
                     }
                 }
                 .padding(.vertical, 4)
+                if uploadStore.usesDeviceToken {
+                    HStack {
+                        TileButton(title: "Briefing", systemImage: "newspaper", tint: .indigo) { shortcut = .briefing }
+                        TileButton(title: "Snapshot", systemImage: "list.bullet.rectangle", tint: .indigo) { shortcut = .snapshot }
+                        TileButton(title: "Projects", systemImage: "folder", tint: .indigo) { shortcut = .projects }
+                        TileButton(title: "Waiting", systemImage: "hourglass", tint: .indigo) { shortcut = .waiting }
+                    }
+                    .padding(.vertical, 4)
+                }
             }
             if let review = review.lists, review.plan_day, !review.planned {
                 Section {

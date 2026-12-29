@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Painter</title>
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="screens.css">
+<style>html,body{background:transparent!important;margin:0;overflow:hidden;display:block}.scr{left:0!important;top:0!important;box-shadow:none!important}*{animation:none!important}</style></head>
+<body><script>
+// Draws one screen for Studio.swift to photograph (organize.js › Pictures of screens). Resolves when its icons and pictures have loaded.
+const loaded = new Map(), load = src => { if (!loaded.has(src)) { const i = new Image(); i.src = src; loaded.set(src, i.decode().catch(() => {})); } return loaded.get(src); };
+window.paint = async html => { document.body.innerHTML = html; await Promise.all([...html.matchAll(/sym\/[^'")]+\.png/g)].map(m => load(m[0]))); await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); };
+</script></body></html>
