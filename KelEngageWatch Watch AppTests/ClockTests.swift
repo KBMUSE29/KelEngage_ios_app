@@ -69,4 +69,10 @@ struct ClockTests {
         let beats = zip(glow, glow.dropFirst()).filter { $0 < 0.8 && $1 >= 0.8 }.count
         #expect(beats == Int(bpm))
     }
+
+    @Test func onlyTheComplicationsLinkOpensTheClock() {
+        #expect(ClockLink.opens(URL(string: "kelengage-watch://clock")!))
+        #expect(!ClockLink.opens(URL(string: "kelengage-watch://more")!))
+        #expect(!ClockLink.opens(URL(string: "https://clock")!))
+    }
 }

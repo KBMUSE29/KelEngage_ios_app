@@ -96,6 +96,8 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
   is overdue), Projects (next actions), Health (calories left; a runner while there's training to do), More (changes still on the way).
   `HeartRate.swift` reads the latest heart rate (read only, never saved or sent) for the red pulse; after 30 minutes without one it stops.
   An app page, since Apple allows no custom watch faces. `_statusBarHidden()` is undocumented: check it on each new watchOS.
+- **Dwarven Clock complication** (`KelEngageComplications/ClockComplication.swift`, `ClockEmblem.swift`): a still emblem that always opens the
+  app on the clock (`ClockLink` in `ContentView.swift`). No hands on it, since they'd show the wrong time.
 - **Now** (week focus, top 3 to-dos with check-off and Undo, + To-do, waiting count), **Projects** (each group's next
   action), **Health** (calories vs target, today's training Done, weight by Digital Crown, meal note, recent meals —
   these wait on the phone's Today for Confirm), **More** (what's on the way with Cancel, Refresh, Unpair, staging switch).

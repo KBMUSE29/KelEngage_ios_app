@@ -1,4 +1,7 @@
 New in build 21:
+- Watch: a Dwarven Clock complication, crossed swords over a gear. Touch and hold your watch face, tap Edit, swipe to the
+  complications, tap a slot, then pick Engage > Dwarven Clock. Tapping it always opens Engage on the clock, even with Open on the
+  clock off or another page left open.
 - Watch: a clock button at the top left of Now, Projects, Health and More takes you straight back to the clock, however far
   you've scrolled. To get it, update Engage in the iPhone's Watch app.
 - Watch: a test of 3D gears. In More, scroll to Testing and tap 3D gears, then tilt your wrist to look around them. The numbers at

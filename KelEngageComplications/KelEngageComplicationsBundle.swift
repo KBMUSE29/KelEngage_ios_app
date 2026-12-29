@@ -12,5 +12,6 @@ import SwiftUI
 struct KelEngageComplicationsBundle: WidgetBundle {
     var body: some Widget {
         KelEngageComplications()
+        ClockComplication()
     }
 }

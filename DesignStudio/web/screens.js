@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 7;
+const SEED_VERSION = 8;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -326,6 +326,11 @@ const SEED = [];
   comp('k-left', 'Calories left', 100, 100, corner('tl')); comp('k-todo', 'No calorie target', 100, 100, { t: 'cCorner', text: '3', title: 'to-dos', corner: 'tl' });
   group = 'Inline';
   comp('i-both', 'To-dos and calories', 210, 60, inl); comp('i-todo', 'To-dos only', 210, 60, { t: 'cInline', text: '3 to-dos' }); comp('i-none', 'Nothing yet', 210, 60, { t: 'cInline', text: 'Kel Engage' });
+
+  group = 'Dwarven Clock';
+  const clock = (id, name, w, h, e) => S(id, name, 'comp', 'KelEngageComplications/ClockComplication.swift', [{ ...e, link: 'watch-clock', free: { x: (w - TYPES[e.t].w) / 2, y: (h - TYPES[e.t].h) / 2, w: TYPES[e.t].w, h: TYPES[e.t].h } }], { w, h });
+  clock('d-circ', 'Circular', 100, 100, { t: 'cCirc', icon: 'gearshape.fill', tint: 'orange' }); clock('d-corner', 'Corner', 100, 100, { t: 'cCorner', icon: 'gearshape.fill', title: 'Engage', corner: 'tl', tint: 'orange' });
+  clock('d-rect', 'Rectangular', 210, 100, { t: 'cRect', caption: 'Engage', title: 'Dwarven Clock' }); clock('d-inline', 'Inline', 210, 60, { t: 'cInline', icon: 'gearshape.fill', text: 'Dwarven Clock' });
 
   // Ids in order, so the same component has the same id in every copy of the seed.
   for (const s of SEED) { let n = 0; s.els = structuredClone(s.els); const walk = l => l.forEach(e => { e.id = `${s.id}~${n++}`; if (e.kids) walk(e.kids); }); walk(s.els); s.x = 0; s.y = 0; }

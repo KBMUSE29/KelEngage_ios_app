@@ -2,12 +2,22 @@ import SwiftUI
 
 enum WatchPage: Hashable { case clock, now, projects, health, more }
 
+/// What the Dwarven Clock complication opens (its `ClockComplication.url`; keep the two in step).
+enum ClockLink {
+    static let url = URL(string: "kelengage-watch://clock")!
+    static func opens(_ url: URL) -> Bool { url == Self.url }
+}
+
 /// Pair on first run (or after a 401); then five vertical pages: the clock, Now, Projects, Health, More.
 struct ContentView: View {
     @Environment(WatchStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var page: WatchPage = UserDefaults.standard.object(forKey: "opensOnClock") as? Bool ?? true ? .clock : .now
     @State private var notingMeal = false
+    /// Raised to start the pages afresh, which closes any screen or sheet opened from them.
+    @State private var visit = 0
+    /// Taps on the Dwarven Clock complication since the app started.
+    @State private var clockTaps = 0
 
     var body: some View {
         Group {
@@ -30,6 +40,7 @@ struct ContentView: View {
                     .environment(\.showClock) { withAnimation { page = .clock } }
                     .sheet(isPresented: $notingMeal) { MealNoteView() }
                 }
+                .id(visit)
             } else {
                 PairView()
             }
@@ -37,6 +48,14 @@ struct ContentView: View {
         // Over every page, so a running timer is what the watch shows when the wrist comes up.
         .fullScreenCover(isPresented: Binding(get: { IntervalRunner.shared.isShown }, set: { if !$0 { IntervalRunner.shared.close() } })) {
             IntervalRunView(runner: .shared).interactiveDismissDisabled()
+        }
+        .onOpenURL { if ClockLink.opens($0) { clockTaps += 1 } }
+        // A tap that starts the app arrives before the pages, which would then overwrite the page: a task runs once they're up.
+        .task(id: clockTaps) {
+            guard clockTaps > 0 else { return }
+            notingMeal = false
+            // Already on the clock, there's nothing above it to close, and a fresh start would interrupt the heart rate.
+            if page != .clock { page = .clock; visit += 1 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
