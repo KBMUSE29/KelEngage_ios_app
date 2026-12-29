@@ -377,7 +377,7 @@ final class Studio: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithR
             NSMenuItem(title: "Quit Kel Engage Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
         ])
         menu("File", [
-            item("New Screen", "newScreen", "n"), item("Add Simulator Screenshot", "simulator"), line(),
+            item("New Screen", "newScreen", "n"), item("New Watch Face…", "newFace", "n", [.command, .shift]), item("Add Simulator Screenshot", "simulator"), line(),
             item("Save Version…", "saveVersion", "s"), item("Versions…", "versions"), line(),
             item("Open Design File…", "import", "o"), item("Save a Copy…", "export", "s", [.command, .shift]), line(),
             item("Export Picture…", "picture", "e"), item("Copy Picture", "copyPicture", "c", [.command, .shift]), item("Send to Claude", "send", "e", [.command, .shift]), item("Copy Changes as Text", "handoff"), line(),

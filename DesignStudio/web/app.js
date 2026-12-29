@@ -38,7 +38,7 @@ let base = new Map();      // the original screens
 
 const fresh = () => ({ v: 1, seed: SEED_VERSION, screens: clone(SEED), base: clone(SEED), comments: [], ink: [], flows: [], images: {}, dark: true, big: false });
 const shown = () => D.screens.filter(s => s.tab === T);
-const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls]);
+const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls, s.bg]);
 
 function index() {
   at = new Map(); byId = new Map();
@@ -273,7 +273,10 @@ function renew(e) { const map = new Map(), walk = x => { const id = uid(); map.s
 /** Puts `e` in a list, changed to suit where it lands. Rows dropped straight on a phone screen get a section of their own. */
 function put(e, screen, parent, i, free) {
   if (free || ['face', 'comp'].includes(screen.kind)) {
-    const T1 = TYPES[e.t], r = free || { x: 10, y: 10 };
+    const T1 = TYPES[e.t], r = free || { x: 10, y: 10 }, size = screen.kind === 'face' && e.t !== 'slot' && sizeOf(e);
+    // Dropped on an empty slot of its size: it takes the slot's place.
+    const hole = size && screen.els.find(x => x.t === 'slot' && sizeOf(x) === size && x.free && Math.abs(r.x + (e.free?.w || T1.w) / 2 - x.free.x - x.free.w / 2) < x.free.w / 2 && Math.abs(r.y + (e.free?.h || T1.h) / 2 - x.free.y - x.free.h / 2) < x.free.h / 2);
+    if (hole) { e.free = { ...hole.free }; if (hole.corner) e.corner = hole.corner; screen.els.splice(screen.els.indexOf(hole), 1, e); return e; }
     e.free = { x: Math.round(r.x), y: Math.round(r.y), ...(e.free?.w || T1.w || !['button', 'barbtn', 'symbol', 'label', 'chip'].includes(e.t) ? { w: e.free?.w || T1.w || Math.min(screen.w - 40, 320) } : {}), ...(e.free?.h || T1.h ? { h: e.free?.h || T1.h } : {}) };
     screen.els.push(e);
     return e;
@@ -546,6 +549,7 @@ stage.addEventListener('dblclick', e => {
   const ink = e.target.closest('[data-ink]')?.dataset.ink;
   if (ink) { const i = thing(ink); if (i.kind === 'words') { const t = promptBox('Note', i.text, v => edit(() => { i.text = v; })); } return; }
   const id = e.target.closest('#screens [data-id]')?.dataset.id;
+  if (id && at.get(id)?.el.t === 'slot') return pickFunc(id, e.clientX, e.clientY);
   if (id) startText(id, e.target.closest('[data-p]'));
 });
 stage.addEventListener('contextmenu', e => {
@@ -664,7 +668,7 @@ function leftPanel() {
     for (const g of [...new Set(list.map(s => s.group))]) html += `<div class="gh">${esc(g)}</div>` + list.filter(s => s.group === g).map(s => `<button class="li ${sel.has(s.id) ? 'on' : ''}" data-go="${esc(s.id)}"><span>${esc(s.name)}</span>${mod.has(s.id) ? '<i class="dot"></i>' : ''}${s.status ? `<i class="st ${esc(s.status)}" style="font-style:normal">${esc(s.status)}</i>` : ''}</button>`).join('');
     html += `<div class="row" style="margin-top:12px"><button data-cmd="newScreen">New Screen</button>${bridge ? '<button data-cmd="simulator">From Simulator</button>' : ''}</div>`;
   } else if (leftTab === 'add') {
-    const all = partsHere(); html = '<p class="dim" style="margin:0 4px 8px">Click to add below what’s selected, or drag onto a screen.</p>';
+    const all = partsHere(); html = '<p class="dim" style="margin:0 4px 8px">Click to add below what’s selected, or drag onto a screen.</p>'; if (T === 'faces') html = funcList() + html;
     for (const c of [...new Set(all.map(([, t]) => t.cat))]) html += `<div class="gh">${c}</div><div class="pal">${all.filter(([, t]) => t.cat === c).map(([k, t]) => `<button data-part="${k}">${ic(t.icon)}<span>${esc(t.name)}</span></button>`).join('')}</div>`;
   } else html = (D.flows.length ? '' : '<p class="empt">Play from a screen (⌘↩), press through the app, then save the flow. It’s kept here to replay or show on the canvas.</p>') + D.flows.map(f => `<div class="card ${shownFlow === f.id ? 'sel' : ''}"><b>${esc(f.name)}</b><p class="dim">${f.steps.map(s => esc(byId.get(s.s)?.name || 'Deleted screen')).join(' → ')}</p><div class="row"><button data-fl="play" data-id="${f.id}">Play</button><button data-fl="show" data-id="${f.id}">${shownFlow === f.id ? 'Hide' : 'Show'}</button><button data-fl="del" data-id="${f.id}">Delete</button></div></div>`).join('') + '<button class="main" data-cmd="play">Play a New Flow</button>';
   if (out._h !== html) { out.innerHTML = html; out._h = html; if (!holds && leftTab === 'screens') out.querySelector('.li.on')?.scrollIntoView({ block: 'nearest' }); }
@@ -680,10 +684,11 @@ $('#left').addEventListener('click', e => {
   if (t.dataset.fl === 'show') { const id = shownFlow === f.id ? null : f.id, s = byId.get(f.steps[0].s); if (id && s && s.tab !== T) setTab(s.tab); shownFlow = id; sel.clear(); render(); if (id) fitTo(f.steps.map(x => byId.get(x.s)).filter(x => x?.tab === T).map(screenRect)); }
 });
 
+const OPTIONS = { circ: 'Circular', corner: 'Corner', rect: 'Rectangular', inline: 'Inline', tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' };
 function fieldRow(key, name, kind, value) {
   const id = 'f-' + key, v = value ?? '';
   let c;
-  if (Array.isArray(kind)) c = `<select id="${id}" data-f="${key}">${(kind.includes(v) ? kind : ['', ...kind]).map(k => `<option ${k === v ? 'selected' : ''} value="${esc(k)}">${esc(k || 'usual')}</option>`).join('')}</select>`;
+  if (Array.isArray(kind)) c = `<select id="${id}" data-f="${key}">${(kind.includes(v) ? kind : ['', ...kind]).map(k => `<option ${k === v ? 'selected' : ''} value="${esc(k)}">${esc(OPTIONS[k] || k || 'usual')}</option>`).join('')}</select>`;
   else if (kind === 'area') c = `<textarea id="${id}" data-f="${key}" rows="2">${esc(v)}</textarea>`;
   else if (kind === 'bool') c = `<input id="${id}" type="checkbox" data-f="${key}" ${v ? 'checked' : ''}>`;
   else if (kind === 'num') c = `<input id="${id}" type="number" data-f="${key}" value="${esc(v)}">`;
@@ -703,7 +708,7 @@ function sidePanel() {
     else if (ids.length > 1) html = `<h3>${ids.length} selected</h3><div class="row"><button data-cmd="cut">Cut</button><button data-cmd="copy">Copy</button><button data-cmd="duplicate">Duplicate</button><button data-cmd="delete">Delete</button></div>${pickEls().length === ids.length ? `<div style="margin-top:12px">${fieldRow('tint', 'Color', 'tint', '')}</div>` : pickScreens().length === ids.length ? '<div class="row" style="margin-top:8px"><button data-a="line">Line Up in a Row</button></div>' : ''}`;
     else if (i) {
       const T1 = TYPES[i.el.t], to = i.el.link;
-      html = `<h3>${esc(T1.name)}</h3><p class="dim" style="margin:-6px 0 10px">In ${esc(i.screen.name)}${i.parent ? ' › ' + esc(describe(i.parent)) : ''}</p>` + T1.fields.map(([k, nm, kd]) => fieldRow(k, nm, kd || 'text', i.el[k])).join('')
+      html = `<h3>${esc(T1.name)}</h3><p class="dim" style="margin:-6px 0 10px">In ${esc(i.screen.name)}${i.parent ? ' › ' + esc(describe(i.parent)) : ''}</p>` + compPanel(i) + T1.fields.map(([k, nm, kd]) => fieldRow(k, nm, kd || 'text', i.el[k])).join('')
         + `<div class="gh">When it’s pressed</div><div class="row"><button data-a="link">${to === 'back' ? 'Goes back' : to ? 'Opens ' + esc(byId.get(to)?.name || 'a deleted screen') : 'Nothing yet. Choose…'}</button>${to && to !== 'back' && byId.has(to) ? '<button data-a="follow">Go There</button>' : ''}<button data-a="pick">Pick on Canvas</button></div>`
         + `<div class="gh">Note for Claude</div><textarea data-f="note" rows="2" placeholder="What it should do, if that isn’t clear">${esc(i.el.note || '')}</textarea>`
         + `<div class="gh">Place</div><div class="row"><button data-a="up" title="↑">Up</button><button data-a="down" title="↓">Down</button><button data-a="free" class="${i.el.free ? 'on' : ''}">Place Anywhere</button></div>${i.el.free ? `<div class="row" style="margin-top:7px;flex-wrap:nowrap">${['x', 'y', 'w', 'h'].map(k => `<label class="row" style="flex:1;flex-wrap:nowrap">${k.toUpperCase()}<input type="number" data-free="${k}" value="${i.el.free[k] ?? ''}"></label>`).join('')}</div>` : ''}`
@@ -713,6 +718,7 @@ function sidePanel() {
       const into = D.screens.flatMap(o => linksOf(o).filter(e => e.link === s.id && at.get(e.id).parent?.t !== 'tabbar').map(e => [o, e]));
       html = fieldRow('name', 'Name', 'text', s.name) + fieldRow('group', 'Group', 'text', s.group) + `<div class="fr"><label>Kind</label><select data-f="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === s.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` + (list.length ? `<div class="fr"><label>Size</label><select data-size>${list.map(([nm, w, h]) => `<option value="${w}x${h}" ${w === s.w ? 'selected' : ''}>${nm}</option>`).join('')}${list.some(l => l[1] === s.w) ? '' : '<option selected>Its own size</option>'}</select></div>` : '')
         + `<div class="fr"><label>Status</label><div class="row">${['Idea', 'Approved', 'Cut'].map(k => `<button data-status="${k}" class="${s.status === k ? 'on' : ''}">${k}</button>`).join('')}</div></div><div class="fr top"><label>Notes</label><textarea data-f="notes" rows="3">${esc(s.notes || '')}</textarea></div>${s.src ? `<p class="dim">Built in ${esc(s.src)}</p>` : ''}`
+        + (s.kind === 'face' ? facePanel(s) : '')
         + `<div class="gh">Opened by</div>${into.map(([o, e]) => `<button class="li" data-go="${esc(e.id)}"><span>${esc(label(e) || TYPES[e.t].name)} <span class="dim">on ${esc(o.name)}</span></span></button>`).join('') || '<p class="dim" style="margin:0 4px">Nothing yet.</p>'}`
         + `<div class="gh">Actions</div><div class="row"><button class="main" data-cmd="play">Play From Here</button><button data-cmd="duplicate">Try a Variation</button><button data-cmd="copyPicture">Copy Picture</button>${base.has(s.id) && content(s) !== content(base.get(s.id)) ? '<button data-a="reset">Back to Original</button>' : ''}<button data-cmd="delete">Delete</button></div>`;
     } else { const k = thing(id); html = `<h3>Drawing</h3>${k?.kind === 'words' ? `<textarea data-f="text" rows="4">${esc(k.text)}</textarea>` : ''}<div class="row" style="margin-top:8px"><button data-cmd="delete">Delete</button></div>`; }
@@ -720,7 +726,7 @@ function sidePanel() {
     const list = [...D.comments].filter(c => !c.done || D.showDone);
     html = `<div class="row" style="margin-bottom:10px"><button class="main" data-a="newc">Add a Comment</button><button data-a="showdone" class="${D.showDone ? 'on' : ''}">Show Resolved</button></div>` + (list.map(c => { const s = byId.get(c.screen), e = at.get(c.el)?.el; return `<div class="card"><b>${c.n}</b> <span class="dim">${esc(s?.name || 'Canvas')}${e ? ' › ' + esc(describe(e)) : ''}</span>${thread(c)}<div class="row"><button data-cg="${c.id}">Show</button><button data-cd="${c.id}">${c.done ? 'Reopen' : 'Resolve'}</button></div></div>`; }).join('') || '<p class="empt">No comments. Press C, then click where the comment goes.</p>');
   } else if (sideTab === 'changes') {
-    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="send" ${n || open || D.ink.length ? '' : 'disabled'}>Send to Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>${sendTo()}` + (D.news ? `<div class="card"><b>Claude finished, ${new Date(D.news.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</b><ul>${D.news.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="dim">Your design from before is in File › Versions.</p><div class="row"><button data-a="hidenews">Hide</button></div></div>` : '') + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
+    html = `<div class="row" style="margin-bottom:10px"><button class="main" data-cmd="send" ${n || open || D.ink.length || D.funcs?.length ? '' : 'disabled'}>Send to Claude</button><button data-cmd="original" class="${showOriginal ? 'on' : ''}">Show Original</button></div>${sendTo()}` + (D.news ? `<div class="card"><b>Claude finished, ${new Date(D.news.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}</b><ul>${D.news.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p class="dim">Your design from before is in File › Versions.</p><div class="row"><button data-a="hidenews">Hide</button></div></div>` : '') + (ds.map(d => `<div class="card"><b>${esc(d.name)}</b><ul>${d.lines.slice(0, 14).map(l => `<li>${esc(l)}</li>`).join('')}${d.lines.length > 14 ? `<li>and ${d.lines.length - 14} more</li>` : ''}</ul><div class="row">${byId.has(d.id) ? `<button data-go="${esc(d.id)}">Show</button>` : ''}${base.has(d.id) ? `<button data-reset="${esc(d.id)}">${byId.has(d.id) ? 'Back to Original' : 'Bring Back'}</button>` : ''}</div></div>`).join('') || '<p class="empt">Nothing changed from the app as it is today. Your changes are listed here as you make them.</p>');
   } else {
     const list = checks();
     html = `<p class="dim" style="margin:0 2px 10px">On the ${TABS.find(t => t[0] === T)[1]} tab. These are things to look at, not all are mistakes.</p>` + list.map(([title, items]) => `<div class="gh">${esc(title)} (${items.length})</div>${items.slice(0, 40).map(([id, text]) => `<button class="li" data-go="${esc(id)}"><span title="${esc(text)}">${esc(text)}</span></button>`).join('') || '<p class="dim" style="margin:0 8px">None.</p>'}`).join('');
@@ -772,7 +778,7 @@ function resetScreen(id) { edit(() => { const o = clone(base.get(id)), s = byId.
 // ---------- What changed from the app today ----------
 let diffCache = { of: null, out: [] };
 const flat = els => { const out = []; const walk = (l, p) => l.forEach(e => { out.push({ e, p }); if (e.kids) walk(e.kids, e); }); walk(els, null); return out; };
-const NAMES = { free: 'position', t: 'kind', text: 'words', link: 'what it opens', on: 'selected or on', pct: 'amount filled', look: 'look', detail: 'second line', kids: '' };
+const NAMES = { fn: 'function', free: 'position', t: 'kind', text: 'words', link: 'what it opens', on: 'selected or on', pct: 'amount filled', look: 'look', detail: 'second line', kids: '' };
 const screenName = id => id === 'back' ? 'back' : id ? byId.get(id)?.name || base.get(id)?.name || 'a deleted screen' : 'nothing';
 function diffs() {
   const mark = undoStack.length + ':' + redoStack.length + ':' + lastAt;
@@ -788,6 +794,7 @@ function diffs() {
     if (s.notes) lines.push(`Note: ${s.notes}`);
     if (s.name !== b.name) lines.push(`Renamed from “${b.name}” to “${s.name}”`);
     if (s.kind !== b.kind) lines.push(`Now a ${(KINDS[s.kind] || s.kind).toLowerCase()}, was a ${(KINDS[b.kind] || b.kind).toLowerCase()}`);
+    if (JSON.stringify(s.bg) !== JSON.stringify(b.bg)) lines.push(`Background: ${backName(s.bg)} (preview only)`);
     if (s.w !== b.w || s.h !== b.h) lines.push(`Size ${b.w}×${b.h} to ${s.w}×${s.h}`);
     const gone = flat(b.els).filter(x => !ids.has(x.e.id));
     for (const { e, p } of gone) { if (p && gone.some(g => g.e === p)) continue; const to = at.get(e.id); lines.push(to ? `${describe(e)} moved to ${to.screen.name}` : `Removed ${describe(e)}`); }
@@ -798,7 +805,7 @@ function diffs() {
       else if ((o.p?.id || '') !== (p?.id || '')) lines.push(`${describe(e)} moved${place()}`);
       for (const k of new Set([...Object.keys(o.e), ...Object.keys(e)])) {
         if (k === 'id' || k === 'kids' || k === 'note' || JSON.stringify(o.e[k]) === JSON.stringify(e[k])) continue;
-        const v = x => k === 'link' ? screenName(x) : x == null ? 'none' : typeof x === 'object' ? Object.entries(x).map(([a, c]) => `${a} ${c}`).join(' ') : `“${x}”`;
+        const v = x => k === 'link' ? screenName(x) : k === 'fn' ? funcOf(x)?.name || 'none' : x == null ? 'none' : typeof x === 'object' ? Object.entries(x).map(([a, c]) => `${a} ${c}`).join(' ') : `“${x}”`;
         lines.push(`${describe(o.e)}: ${NAMES[k] || (TYPES[e.t].fields.find(f => f[0] === k)?.[1] || k).toLowerCase()} from ${v(o.e[k])} to ${v(e[k])}`);
       }
       if (e.note && e.note !== o.e.note) lines.push(`${describe(e)}, note: ${e.note}`);
@@ -814,14 +821,15 @@ function diffs() {
   diffCache = { of: D, mark, out };
   return out;
 }
-function outline(s) { const lines = []; const walk = (l, n) => l.forEach(e => { const bits = [e.detail, e.value].filter(x => x && x !== label(e)).map(x => String(x).replace(/\n/g, ' / ')); lines.push(`${'  '.repeat(n)}- ${describe(e)}${bits.length ? ` (${bits.join('; ')})` : ''}${e.icon ? ` [${e.icon}]` : ''}${e.link ? ` → ${screenName(e.link)}` : ''}${e.free ? ` at ${e.free.x},${e.free.y}` : ''}`); if (e.kids) walk(e.kids, n + 1); }); walk(s.els, 0); return lines.join('\n'); }
+function outline(s) { const lines = []; const walk = (l, n) => l.forEach(e => { const bits = [e.detail, e.value].filter(x => x && x !== label(e)).map(x => String(x).replace(/\n/g, ' / ')); lines.push(`${'  '.repeat(n)}- ${describe(e)}${bits.length ? ` (${bits.join('; ')})` : ''}${e.icon ? ` [${e.icon}]` : ''}${e.fn && funcOf(e.fn) ? ` {shows ${funcOf(e.fn).name}}` : ''}${e.link ? ` → ${screenName(e.link)}` : ''}${e.free ? ` at ${e.free.x},${e.free.y}` : ''}`); if (e.kids) walk(e.kids, n + 1); }); walk(s.els, 0); return lines.join('\n'); }
 function handoff() {
   const ds = diffs(), open = D.comments.filter(c => !c.done), out = ['# Kel Engage design changes', '', `From Kel Engage Studio, ${new Date().toLocaleDateString('en-US', { dateStyle: 'long' })}. The data shown on the screens is made up; the layout, words and flow are what to build.`, ''];
   for (const [tab, name] of TABS) {
     const here = ds.filter(d => (byId.get(d.id) || base.get(d.id)).tab === tab); if (!here.length) continue;
     out.push(`## ${name}`, '');
-    for (const d of here) { const s = byId.get(d.id); out.push(`### ${d.name} [${d.id}]`, '', ...(d.src ? [`Source: \`${d.src}\``, ''] : []), ...d.lines.map(l => `- ${l.replace(/\n/g, ' / ')}`), ''); if (s) out.push('How it should be now:', '', outline(s), ''); }
+    for (const d of here) { const s = byId.get(d.id); out.push(`### ${d.name} [${d.id}]`, '', ...(d.src ? [`Source: \`${d.src}\``, ''] : []), ...d.lines.map(l => `- ${l.replace(/\n/g, ' / ')}`), ''); if (s) out.push('How it should be now:', '', ...(s.bg ? [`Background: ${backName(s.bg)} (preview only)`, ''] : []), outline(s), ''); }
   }
+  out.push(...funcNotes());
   if (open.length) out.push('## Comments', '', ...open.map(c => { const e = at.get(c.el)?.el; return `${c.n}. ${byId.get(c.screen)?.name || 'Canvas'}${e ? ` › ${describe(e)}` : ''}: ${[c.text, ...(c.replies || []).map(r => `${r.by}: ${r.text}`)].filter(Boolean).join(' / ').replace(/\n/g, ' / ')} [comment:${c.n}]`; }), '');
   const words = D.ink.filter(i => i.kind === 'words'); if (words.length) out.push('## Notes on the canvas', '', ...words.map(i => `- ${byId.get(i.screen)?.name || 'Canvas'}: ${i.text.replace(/\n/g, ' / ')} [ink:${i.id}]`), '');
   const marks = D.ink.filter(i => i.kind !== 'words'); if (marks.length) out.push('## Drawings', '', 'The pictures from `markup.js read` show them.', '', ...marks.map(i => `- ${{ pen: 'Pen', mark: 'Marker', arrow: 'Arrow', box: 'Box' }[i.kind] || i.kind} on ${byId.get(i.screen)?.name || 'the canvas'} [ink:${i.id}]`), '');
@@ -843,12 +851,12 @@ function sendTo() {
 }
 function sendText() {
   const ds = diffs(), notes = D.comments.filter(c => !c.done).length, many = (n, word) => n ? [`${n} ${word}${n > 1 ? 's' : ''}`] : [];
-  const what = [...many(ds.length, 'changed screen'), ...many(notes, 'open comment'), ...many(D.ink.length, 'note or drawing').map(t => t.replace('note or drawings', 'notes or drawings'))];
+  const what = [...many(ds.length, 'changed screen'), ...many((D.funcs || []).filter(f => !FUNCS.some(b => b.id === f.id)).length, 'new complication function'), ...many(notes, 'open comment'), ...many(D.ink.length, 'note or drawing').map(t => t.replace('note or drawings', 'notes or drawings'))];
   if (!what.length) return '';
   return `Please make my Kel Engage Studio changes (${what.join(', ')}). Read them with \`node DesignStudio/markup.js read\`, and follow “When Kel asks for his Studio changes” in DesignStudio/README.md.`;
 }
-async function send() {
-  const text = sendText(); if (!text) return toast('Nothing to send yet. Change a screen, or add a comment or drawing.');
+async function send(text = sendText()) {
+  if (!text) return toast('Nothing to send yet. Change a screen, or add a comment or drawing.');
   await flush(); if (unsaved) return;   // Claude reads the saved design.
   await lookForSessions();
   const to = target(), r = await mac('send', { name: to, text });
@@ -962,7 +970,8 @@ const COMMANDS = {
   dark: ['Dark Appearance', () => { D.dark = !D.dark; render(); saveSoon(); }], largeText: ['Large Text', () => { D.big = !D.big; render(); saveSoon(); }], notes: ['Hide or Show Notes and Comments', () => { D.hideNotes = !D.hideNotes; render(); saveSoon(); }],
   original: ['Show Original', () => { showOriginal = !showOriginal; $('#hint').textContent = showOriginal ? 'The app as it is today. Press Original again to go back to your design.' : ''; render(); }], panels: ['Hide or Show Side Panels', () => { document.body.classList.toggle('nopanels'); overlay(); }],
   tidy: ['Tidy Up the Canvas', () => { edit(() => tidy(T)); fitTo(shown().map(screenRect)); toast('Lined up by group.', 'Undo', () => travel(undoStack, redoStack)); }],
-  newScreen: ['New Screen', () => { const k = T === 'iphone' ? ['phone', 'sheet', 'cover', 'dialog', 'widget'] : T === 'watch' ? ['watch'] : ['face', 'comp']; if (k.length === 1) newScreen(k[0], blank(k[0])); else chooser('New…', k.map(x => [KINDS[x], '', () => newScreen(x, blank(x))])); }],
+  newScreen: ['New Screen', () => { const k = T === 'iphone' ? ['phone', 'sheet', 'cover', 'dialog', 'widget'] : T === 'watch' ? ['watch'] : ['face', 'comp']; if (k.length === 1) newScreen(k[0], blank(k[0])); else chooser('New…', k.map(x => [KINDS[x], '', () => x === 'face' ? newFace() : newScreen(x, blank(x))])); }],
+  newFace: ['New Watch Face', () => newFace()], newFunc: ['New Complication Function', () => funcForm()], ideas: ['Ask Claude for Complication Ideas', attempt(() => askIdeas())],
   simulator: ['Add Simulator Screenshot', attempt(async () => { toast('Taking the screenshot…'); await addPicture(await mac('simulator', { family: T === 'iphone' ? 'iOS' : 'watchOS' }), 'Simulator'); toast('Added the simulator’s screen.'); })],
   saveVersion: ['Save Version', () => promptBox('Name this version', new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), attempt(async name => { await mac('saveVersion', { name, text: JSON.stringify(D) }); toast(`Saved “${name}”. Find it under File › Versions.`); }))], versions: ['Versions', doVersions],
   export: ['Save a Copy', attempt(async () => { const n = await mac('export', { name: 'Kel Engage design', text: JSON.stringify(D) }); if (n) toast(`Saved ${n}.`); })], import: ['Open Design File', attempt(async () => { const t = await mac('import'); if (t) adopt(t, 'Opened. Undo goes back.'); })],
@@ -1017,6 +1026,7 @@ $('#top').addEventListener('click', e => { const d = e.target.closest('button')?
 addEventListener('resize', () => { overlay(); if (!$('#play').hidden) drawPlay(); });
 
 // ---------- Start ----------
+faceEvents();
 (async () => {
   let text = null, isNew = false;
   try { text = await mac('load'); } catch (e) { toast('Your saved design couldn’t be read: ' + (e?.message || e)); }

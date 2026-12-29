@@ -16,7 +16,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), vm = requi
 const args = process.argv.slice(2), h = args.indexOf('--home'), home = h < 0 ? path.join(os.homedir(), 'Library/Application Support/Kel Engage Studio') : args.splice(h, 2)[1];
 const [what, ...items] = args, file = n => path.join(home, n), json = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const fail = text => { console.error(text); process.exit(1); };
-const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls]);
+const content = s => JSON.stringify([s.name, s.kind, s.w, s.h, s.els, s.cls, s.bg]);
 const put = (f, text) => { fs.writeFileSync(f + '.new', text); fs.renameSync(f + '.new', f); };
 
 if (what === 'read') {

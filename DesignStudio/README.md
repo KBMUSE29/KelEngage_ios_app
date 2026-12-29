@@ -25,6 +25,8 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 | Mark up | C comment, P pen, M marker, A arrow, R box, T note. |
 | Try another idea | ⌘D on a screen makes a variation next to it. |
 | Compare with the app today | Hold \ |
+| Design a watch face | Complications tab › Add › New Watch Face (⇧⌘N). Click a dashed slot to choose what it shows. Click the face itself for moving backgrounds, or drop on a picture or GIF. |
+| Make a complication function | Add › New Function, or Ask Claude for Ideas. |
 | Build it | Changes › Send to Claude (⇧⌘E). Pick the Claude session; it opens with your message copied (⌘V, Return). A new session has it typed in already. |
 | Answer Claude | An orange ? is a question from Claude. Click it and type your answer. |
 
@@ -38,6 +40,7 @@ The design saves itself to `~/Library/Application Support/Kel Engage Studio/`, n
 - `web/library.js`, `web/screens.css`: the parts, and how they look.
 - `web/screens.js`: the apps' screens as they are today, with **made-up data only**.
 - `web/app.js`, `web/app.css`: the canvas.
+- `web/faces.js`: the watch face designer: layouts, backgrounds and `FUNCS`, what complications can show.
 - `web/finish.js`, `markup.js`: taking in what Claude has built (below).
 
 The screens open in dark mode, like Kel's phone (View › Dark Appearance switches). Colors, spacing and rows were matched to the app on an
@@ -55,6 +58,9 @@ because the app hides them until you pull down.
 Studio then saves a version, shows those screens as built, resolves the comments and clears the drawings. It does this when it opens, or in a
 few seconds if it's open and idle. Anything Kel changed after `read` is left alone. Never edit `design.json` by hand.
 If `Studio.swift` changed, Studio has to be quit and opened again.
+
+**Complication functions:** the hand-off lists the ones to build. Faces and backgrounds are previews, since Apple allows no custom watch faces. When a
+function is built, put it in `FUNCS` in `web/faces.js` with the same id and `state: 'built'`; it replaces Kel's copy. New ideas Kel picks go there too.
 
 **When an app screen changes**, change it in `web/screens.js` too and raise `SEED_VERSION`: screens Kel hasn't touched update,
 and his own changes stay. Keep existing screen `id`s (parts keep theirs by themselves). Then run both checks:

@@ -1,5 +1,6 @@
 // Uses the editor the way a person does: real pointer and key events on a throwaway design.
 //   "build/Kel Engage Studio.app/Contents/MacOS/Studio" --home $(mktemp -d) --script test.js
+const $$ = q => [...document.querySelectorAll(q)];
 const wait = ms => new Promise(r => setTimeout(r, ms)), out = [], bad = [];
 const ok = (name, yes, more) => { out.push(name); if (!yes) bad.push(name + (more === undefined ? '' : ': ' + JSON.stringify(more))); };
 for (let i = 0; i < 100 && !window.studioReady; i++) await wait(100);
@@ -63,6 +64,23 @@ sideTab = 'changes'; sidePanel(); await lookForSessions(); ok('send to Claude is
 sideTab = 'checks'; sidePanel(); ok('checks run', checks().length >= 4);
 select('today'); command('duplicate'); ok('variation made', byId.get([...sel][0]).name === 'Today B' && drawn.has([...sel][0]));
 { const a = byId.get([...sel][0]); ok('variation covers nothing', !shown().some(o => o !== a && o.x < a.x + a.w && o.x + o.w > a.x && o.y < a.y + heightOf(a) && o.y + heightOf(o) > a.y)); }
+// Watch face designer
+command('newFace'); ok('layouts offered', $$('.pop .mi').length === Object.keys(LAYOUTS).length); $('.pop .mi').click(); { const s = byId.get([...sel][0]), node = () => drawn.get(s.id).node, first = s.els.find(e => e.t === 'slot').id, r = s.els.find(e => e.takes === 'rect').id;
+  ok('new face has slots and a moving background', s.els.filter(e => e.t === 'slot').length === 5 && node().getAnimations({ subtree: true }).length > 0);
+  $('#side [data-bg=rain]').click(); ok('background changes', byId.get(s.id).bg.kind === 'rain' && !!node().querySelector('.fbg.rain'));
+  { const q = $('#side [data-bgf=speed]'); q.value = 'still'; q.dispatchEvent(new Event('input', { bubbles: true })); ok('background can stand still', node().getAnimations({ subtree: true }).every(a => a.playState === 'paused')); }
+  click(...mid(first)); ok('a slot gets suggestions', $$('#side [data-fn]').length >= 3); $('#side [data-fn=waiting]').click(); ok('a function fills the slot', E(first).el.t === 'cCirc' && E(first).el.fn === 'waiting' && E(first).el.link === 'watch-now', E(first).el);
+  { const next = byId.get(s.id).els.find(e => e.t === 'slot' && e.takes === 'circ'), l = suggest(next, byId.get(s.id)).map(f => f.id); ok('shown functions are suggested last', l.at(-1) === 'waiting', l); }
+  select(r); funcForm(null, r); $('#q-name').value = 'Water today'; $('#q-text').value = '5'; $('#q-main').value = '5 of 8 cups'; $('.pop [data-a=ok]').click(); ok('own function is made and placed', E(r).el.title === '5 of 8 cups' && D.funcs.length === 1, E(r).el);
+  funcForm(D.funcs[0]); $('#q-main').value = '6 of 8 cups'; $('.pop [data-a=ok]').click(); ok('changing it changes the face', E(r).el.title === '6 of 8 cups');
+  { const c = make('cCirc'), hole = byId.get(s.id).els.find(e => e.t === 'slot' && e.takes === 'circ'), f = { ...hole.free }; edit(() => put(c, byId.get(s.id), null, undefined, { x: f.x + 5, y: f.y + 4 })); ok('a dropped complication snaps into the slot', E(c.id).el.free.x === f.x && !at.has(hole.id)); }
+  { const c = document.createElement('canvas'); c.width = 40; c.height = 50; const f = byId.get(s.id), box = drawn.get(s.id).node.getBoundingClientRect(); await addPicture(c.toDataURL('image/png'), 'Mine', box.left + box.width / 2, box.top + box.height / 2);
+    $('#side [data-a=asback]').click(); ok('own picture becomes the background', byId.get(s.id).bg.kind === 'picture' && !!node().querySelector('.fbg img') && !byId.get(s.id).els.some(e => e.t === 'image')); $('#side [data-bg=rain]').click(); }
+  const words = handoff(); ok('hand-off lists the functions to build', words.includes('Water today [function:') && words.includes('Waiting on [function:waiting]') && words.includes('Background: Rain'));
+  select(r); $('#side [data-a=fnslot]').click(); ok('a slot can be emptied', E(r).el.t === 'slot' && E(r).el.takes === 'rect');
+  for (const [size, [t]] of Object.entries(SIZES)) ok('functions for ' + size, FUNCS.filter(f => { const e = { id: 'x', t: 'slot', takes: size }; return wear(e, f) && e.t === t; }).length >= 5);
+  ok('functions open real screens', FUNCS.every(f => !f.opens || byId.has(f.opens)), FUNCS.filter(f => f.opens && !byId.has(f.opens)).map(f => f.id));
+}
 command('tab3'); show('face-modular', 'face-info'in window ? 'face-info' : 'face-modular'); { const id = byId.get('face-modular').els.find(e => e.t === 'cCirc').id, x0 = E(id).el.free.x, [x, y] = mid(id); drag(x, y, x + 20 * cam().z, y + 10 * cam().z); ok('complications move freely', E(id).el.free.x === x0 + 20, [x0, E(id).el.free.x]); }
 { const id = byId.get('face-modular').els.find(e => e.t === 'cRect').id; click(...mid(id)); const b = $('[data-h=size]').getBoundingClientRect(), w0 = E(id).el.free.w; drag(b.left + 6, b.top + 6, b.left + 6 - 30 * cam().z, b.top + 6); ok('resize handle', Math.abs(E(id).el.free.w - w0 + 30) < 2, E(id).el.free.w); }
 command('tab2'); show('watch-now'); { const id = named('watch-now', '+ To-do').id; click(...mid(id)); key('Backspace'); ok('delete on the watch', !at.has(id)); }
