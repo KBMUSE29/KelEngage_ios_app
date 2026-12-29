@@ -11,7 +11,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if store.isPaired || isDemo {
+            if isGears {
+                GearLabView()
+            } else if store.isPaired || isDemo {
                 // One stack around all the pages: with one in each, jumping to a page that has a toolbar button crashes.
                 NavigationStack {
                     TabView(selection: $page) {
@@ -63,6 +65,15 @@ struct ContentView: View {
         !ClockDemo.isOn || UserDefaults.standard.bool(forKey: "clockHeart")
         #else
         true
+        #endif
+    }
+
+    /// `-gearLab` opens the 3D test at once.
+    private var isGears: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-gearLab")
+        #else
+        false
         #endif
     }
 

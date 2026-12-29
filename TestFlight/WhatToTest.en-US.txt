@@ -1,6 +1,8 @@
 New in build 21:
 - Watch: a clock button at the top left of Now, Projects, Health and More takes you straight back to the clock, however far
   you've scrolled. To get it, update Engage in the iPhone's Watch app.
+- Watch: a test of 3D gears. In More, scroll to Testing and tap 3D gears, then tilt your wrist to look around them. The numbers at
+  the bottom are frames per second and the longest wait for a frame; after a minute they add the battery used.
 
 New in build 20:
 - Watch: a dwarven clock is the first page, with turning gears, burning runes and swords for hands. Tap a corner wheel for Now,

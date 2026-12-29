@@ -4,7 +4,7 @@ import SwiftUI
 // points of a 44mm watch (184 × 224) and scaled to other sizes. Parts are drawn once into pictures; each frame only turns them.
 
 /// A wheel. Two wheels mesh when they share a tooth size and their pitch circles touch.
-struct Cog {
+nonisolated struct Cog {
     let center: CGPoint
     let radius: Double
     let teeth: Int
