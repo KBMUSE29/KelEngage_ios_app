@@ -6,6 +6,14 @@ import Testing
 /// accepts (companion/src/core.mjs). The state below is the Companion's own test fixture (fixtures/snapshots.json,
 /// "base"), trimmed, plus a health part shaped like `X.workHealth.snapshot()` and one waiting check-off.
 struct CompanionContractTests {
+    @Test func aWatchLeftOnStagingComesHome() throws {
+        let name = "staging-test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("staging", forKey: "server")
+        #expect(WatchStore.startingServer(defaults) == .production)
+        #expect(defaults.string(forKey: "server") == nil)
+    }
+
     static let stateJSON = #"""
 {"snapshot": {"v": 1, "at": "2026-10-07T18:00:00.000Z", "today": "2026-10-07", "focus": "", "todos": [{"id": "todo-1", "title": "Call the dentist", "minutes": 10, "places": []}, {"id": "todo-2", "title": "Return library books", "minutes": 20, "places": ["errand"]}], "groups": [{"id": "software", "name": "Software", "items": [{"id": "t-ledger-1", "title": "Install the kit, reproduce the bug", "minutes": 120, "places": ["laptop"], "project": "Ledger", "project_id": "p-ledger"}, {"id": "t-fin-1", "title": "Run project-kickoff", "minutes": 45, "places": ["laptop"], "project": "Finance tracker", "project_id": "p-fin"}]}], "waiting": [{"id": "w-past", "title": "Answer on the side-business request", "project": null, "person": "Neighbor", "follow_up": "2026-10-05", "overdue": true}, {"id": "w-later", "title": "Get a repair quote", "project": "Stone siding", "person": "Contractor", "follow_up": "2026-10-27", "overdue": false}], "health": {"today": "2026-10-07", "units": "imperial", "calories": {"eaten": 1240, "target": 2000}, "weight": {"date": "2026-10-06", "kg": 99.79}, "plan": [{"id": "p1", "activity": "Jog/walk combination", "detail": "35 min", "done": false}], "recent": [{"key": "oatmeal", "name": "Oatmeal with berries", "calories": 320}]}}, "inbox": [{"id": "wabc123def", "at": "2026-10-07T18:05:00.000Z", "kind": "check_off", "task_id": "todo-1", "title": "Call the dentist"}]}
 

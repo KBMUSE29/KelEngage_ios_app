@@ -41,7 +41,7 @@ final class WatchStore {
     private var api: CompanionAPI { CompanionAPI(baseURL: server.url, token: token) }
 
     init() {
-        server = Server(rawValue: UserDefaults.standard.string(forKey: "server") ?? "") ?? .production
+        server = Self.startingServer()
         token = WatchKeychain.token(for: server)
         if let cache: Cache = Files.read("cache.json"), cache.server == server {
             snapshot = cache.snapshot
@@ -49,6 +49,18 @@ final class WatchStore {
             fetchedAt = cache.fetchedAt
         }
         queue = Files.read("queue.json") ?? []
+    }
+
+    /// Always Kel Engage. Until build 22 a button in More could switch to staging, which had no way back without a second pairing:
+    /// forgetting that choice brings such a watch home, with the key it already has.
+    static func startingServer(_ defaults: UserDefaults = .standard) -> Server {
+        defaults.removeObject(forKey: "server")
+        #if DEBUG
+        // For development: launch with `-server staging`.
+        return Server(rawValue: defaults.string(forKey: "server") ?? "") ?? .production
+        #else
+        return .production
+        #endif
     }
 
     // MARK: - Pairing
@@ -78,18 +90,6 @@ final class WatchStore {
         saveQueue()
         Files.remove("cache.json")
         publishComplication()
-    }
-
-    func switchServer(to newServer: Server) {
-        guard newServer != server else { return }
-        server = newServer
-        UserDefaults.standard.set(newServer.rawValue, forKey: "server")
-        token = WatchKeychain.token(for: newServer)
-        snapshot = nil
-        inbox = []
-        fetchedAt = nil
-        queue = []
-        saveQueue()
     }
 
     // MARK: - Reading

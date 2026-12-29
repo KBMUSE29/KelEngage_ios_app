@@ -1,3 +1,7 @@
+New in build 23:
+- Watch: Use staging is gone from More, and a watch left on staging goes back to your own lists by itself after this update. No new
+  pairing code needed.
+
 New in build 22:
 - Watch: the 3D gears (More > Testing > 3D gears) have real lightning. Each strike is different: it forks, splits into several arcs,
   crawls around the teeth and along the spokes, dives through the openings and lands on the heart as it beats. The gears open

@@ -314,16 +314,12 @@ struct MoreView: View {
             }
             Section {
                 Button("Refresh") { Task { await store.refresh() } }
-                LabeledContent("Server", value: store.server.label)
                 Button("Unpair", role: .destructive) { confirmUnpair = true }
             } footer: {
                 Text("Unpairing forgets this watch's key. Revoke it on the work page too.")
             }
             Section("Testing") {
                 NavigationLink("3D gears") { GearLabView() }
-                Button(store.server == .staging ? "Use Kel Engage" : "Use staging") {
-                    store.switchServer(to: store.server == .staging ? .production : .staging)
-                }
             }
         }
         .navigationTitle("More")
