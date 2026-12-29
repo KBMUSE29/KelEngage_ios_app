@@ -199,7 +199,7 @@ nonisolated struct GearMesh {
         var m = GearMesh(reach: size)
         for corner in 0..<8 {
             let x = corner & 1 == 0 ? -1.0 : 1, y = corner & 2 == 0 ? -1.0 : 1, z = corner & 4 == 0 ? -1.0 : 1
-            let tip = SIMD3(Float(x), Float(y), Float(z)) * Float(size * 0.62), k = Float(size * 0.5), base = [SIMD3(Float(x) * k, 0, 0), SIMD3(0, Float(y) * k, 0), SIMD3(0, 0, Float(z) * k)]
+            let tip = SIMD3(Float(x), Float(y), Float(z)) * Float(size * 0.62), k = Float(size * 0.36), base = [SIMD3(Float(x) * k, 0, 0), SIMD3(0, Float(y) * k, 0), SIMD3(0, 0, Float(z) * k)]
             for i in 0..<3 { m.quad([tip, base[i], base[(i + 1) % 3], tip], facing: tip, shade: [1, 0.7, 0.7, 1]) }
         }
         return m
@@ -221,25 +221,51 @@ nonisolated struct GearMesh {
             }
         }
         for a in [Double.pi / 2, .pi * 7 / 6, .pi * 11 / 6] {
-            let side = at(1.5, a + .pi / 2, 0)
-            m.quad([at(17, a, -13) - side, at(radius, a, -1) - side, at(radius, a, 0), at(17, a, -11.5)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.2, 1.2])
-            m.quad([at(17, a, -13) + side, at(radius, a, -1) + side, at(radius, a, 0), at(17, a, -11.5)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.2, 1.2])
+            let side = at(1.5, a + .pi / 2, 0), from = a < .pi ? 23.0 : 17   // The top one ends above the heart.
+            m.quad([at(from, a, -12) - side, at(radius, a, -1) - side, at(radius, a, 0), at(from, a, -10.5)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.2, 1.2])
+            m.quad([at(from, a, -12) + side, at(radius, a, -1) + side, at(radius, a, 0), at(from, a, -10.5)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.2, 1.2])
         }
         return m
     }
 
-    /// A sword pointing up from 0,0 with a ridge down its blade; the shape Forge.sword draws.
-    static func sword(length: Double, width: Double, hilt: Double, reach: Double) -> GearMesh {
+    /// A sword pointing up from 0,0: a straight blade with a ridge, a guard like two raised wings, a wrapped grip and a pommel.
+    static func sword(_ s: Sword, reach: Double) -> GearMesh {
         var m = GearMesh(reach: reach, tint: SIMD3(repeating: 1.25))
-        let h = width / 2
-        // Half its width, height and how far the middle stands out, from the point down.
-        let half: [(Double, Double, Double)] = [(0.05, length, 0.4), (h * 0.72, length * 0.86, 1.7), (h, length * 0.76, 2), (h * 0.72, length * 0.45, 2), (h * 0.82, hilt + 3.6, 2.2),
-            (h + 3.6, hilt + 3.5, 2.6), (h + 5, hilt + 0.6, 3), (h + 3.6, hilt - 1.8, 2.6), (1.9, hilt - 2.3, 2), (1.9, -12.2, 2), (3.6, -14.2, 2.6), (3.6, -16.6, 2.6), (1.6, -19, 1.6), (0.05, -19.6, 0.4)]
-        for (p, q) in zip(half, half.dropFirst()) {
-            for side in [-1.0, 1] {
-                func v(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Float> { SIMD3(Float(side * x), Float(y), Float(z)) }
-                m.quad([v(0, p.1, p.2), v(p.0, p.1, 0), v(q.0, q.1, 0), v(0, q.1, q.2)], facing: SIMD3(0, 0, 1), shade: [1, 1, 1, 1])
-                m.quad([v(p.0, p.1, 0), v(q.0, q.1, 0), v(q.0, q.1, -1.4), v(p.0, p.1, -1.4)], facing: v(1, p.0 - q.0 == 0 ? 0 : (p.1 - q.1 > 0 ? 0.2 : 0), 0), shade: [0.5, 0.5, 0.2, 0.2])
+        for side in [-1.0, 1] {
+            func v(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Float> { SIMD3(Float(side * x), Float(y), Float(z)) }
+            for (part, high) in [(s.blade, 1.8), (s.grip, 2.0), (s.pommel, 2.6)] {
+                for (p, q) in zip(part, part.dropFirst()) {
+                    // The ridge comes down to the edge at a point.
+                    let hp = min(high, p.x + 0.4), hq = min(high, q.x + 0.4)
+                    m.quad([v(0, p.y, hp), v(p.x, p.y, 0), v(q.x, q.y, 0), v(0, q.y, hq)], facing: SIMD3(0, 0, 1), shade: [1, 1, 1, 1])
+                    m.quad([v(p.x, p.y, 0), v(q.x, q.y, 0), v(q.x, q.y, -1.4), v(p.x, p.y, -1.4)], facing: v(1, 0, 0), shade: [0.5, 0.5, 0.2, 0.2])
+                }
+            }
+            for (p, q) in zip(s.wing, s.wing.dropFirst()) {
+                let hp = 3.2 - 1.6 * p.x / s.wing[s.wing.count - 1].x, hq = 3.2 - 1.6 * q.x / s.wing[s.wing.count - 1].x, mp = (p.top + p.bottom) / 2, mq = (q.top + q.bottom) / 2
+                m.quad([v(p.x, p.top, 1), v(q.x, q.top, 1), v(q.x, mq, hq), v(p.x, mp, hp)], facing: SIMD3(0, 0, 1), shade: [0.8, 0.8, 1.1, 1.1])
+                m.quad([v(p.x, p.bottom, 1), v(q.x, q.bottom, 1), v(q.x, mq, hq), v(p.x, mp, hp)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.1, 1.1])
+                m.quad([v(p.x, p.top, 1), v(q.x, q.top, 1), v(q.x, q.top, -1.6), v(p.x, p.top, -1.6)], facing: SIMD3(0, 1, 0), shade: [0.5, 0.5, 0.2, 0.2])
+                m.quad([v(p.x, p.bottom, 1), v(q.x, q.bottom, 1), v(q.x, q.bottom, -1.6), v(p.x, p.bottom, -1.6)], facing: SIMD3(0, -1, 0), shade: [0.4, 0.4, 0.15, 0.15])
+            }
+        }
+        return m
+    }
+
+    /// The balance: a rim weighted with screws, on three arms.
+    static func balance(_ radius: Double, tint: SIMD3<Float>) -> GearMesh {
+        var m = hoop(radius, wide: 2.6, thick: 3.2, tint: tint)
+        for i in 0..<12 {
+            let a = (Double(i) + 0.5) / 12 * 2 * .pi, across = at(1, a + .pi / 2, 0) * 1.05, up = SIMD3<Float>(0, 0, 1.05), low = at(radius - 0.2, a, 0), top = at(radius + 1.9, a, 0)
+            let ends = [-across - up, across - up, across + up, -across + up]
+            for k in 0..<4 { m.quad([low + ends[k], low + ends[(k + 1) % 4], top + ends[(k + 1) % 4], top + ends[k]], facing: ends[k] + ends[(k + 1) % 4], shade: [0.6, 0.6, 1.2, 1.2]) }
+            m.quad(ends.map { top + $0 }, facing: at(1, a, 0), shade: [1.2, 1.2, 1.2, 1.2])
+        }
+        for i in 0..<3 {
+            let a = Double(i) / 3 * 2 * .pi + .pi / 2, across = at(1, a + .pi / 2, 0) * 1.25, x = at(2, a, 0), y = at(radius - 2, a, 0), up = SIMD3<Float>(0, 0, 1.2), down = SIMD3<Float>(0, 0, -1)
+            for s in [Float(-1), 1] {
+                m.quad([x + up, y + up, y + across * s, x + across * s], facing: SIMD3(0, 0, 1), shade: [1.1, 1.1, 0.6, 0.6])
+                m.quad([x + across * s, y + across * s, y + across * s + down, x + across * s + down], facing: across * s, shade: [0.5, 0.5, 0.2, 0.2])
             }
         }
         return m
@@ -281,19 +307,39 @@ nonisolated struct GearMesh {
         return m
     }
 
-    /// The metal band that holds the heart.
-    static func band(_ size: Double, wide: Double, from low: Double, to high: Double) -> GearMesh {
-        var m = GearMesh(reach: size * 0.6)
+    /// The metal frame that holds the heart, raised along its middle.
+    static func band(_ size: Double, wide: Double, from low: Double, to high: Double, tint: SIMD3<Float>) -> GearMesh {
+        var m = GearMesh(reach: size * 0.6, tint: tint)
         let around = 48
         for i in 0..<around {
             func p(_ k: Int, _ s: Double, _ z: Double) -> SIMD3<Float> { let q = heart(s, Double(k) / Double(around) * 2 * .pi); return SIMD3(q.x, q.y, Float(z)) }
-            let big = size + wide * 2
-            m.quad([p(i, size, high), p(i + 1, size, high), p(i + 1, big, high), p(i, big, high)], facing: SIMD3(0, 0, 1), shade: [0.8, 0.8, 1, 1])
+            let big = size + wide * 2, mid = size + wide
+            m.quad([p(i, size, high - 2), p(i + 1, size, high - 2), p(i + 1, mid, high), p(i, mid, high)], facing: SIMD3(0, 0, 1), shade: [0.6, 0.6, 1.1, 1.1])
+            m.quad([p(i, mid, high), p(i + 1, mid, high), p(i + 1, big, high - 1.5), p(i, big, high - 1.5)], facing: SIMD3(0, 0, 1), shade: [1.1, 1.1, 0.8, 0.8])
             let out = p(i, big, 0) + p(i + 1, big, 0)
-            m.quad([p(i, big, low), p(i + 1, big, low), p(i + 1, big, high), p(i, big, high)], facing: out, shade: [0.25, 0.25, 0.8, 0.8])
+            m.quad([p(i, big, low), p(i + 1, big, low), p(i + 1, big, high - 1.5), p(i, big, high - 1.5)], facing: out, shade: [0.25, 0.25, 0.8, 0.8])
         }
         return m
     }
+}
+
+/// The hands' outline, for the 3D swords and for the pictures laid over them: right half only, y toward the point.
+nonisolated struct Sword {
+    let length: Double, width: Double, hilt: Double
+    static let hour = Sword(length: 43, width: 10.5, hilt: 9), minute = Sword(length: 63, width: 8.6, hilt: 14)
+
+    /// A long straight blade that widens into two small spurs above the guard.
+    var blade: [(x: Double, y: Double)] {
+        let h = width / 2
+        return [(0.05, length), (h * 0.5, length - h * 1.15), (h * 0.84, length - h * 2.5), (h * 0.8, length * 0.55), (h * 0.86, hilt + 9), (h * 1.2, hilt + 7.2), (h * 0.86, hilt + 5), (h * 0.86, hilt)]
+    }
+    /// From the middle of the guard out to the raised tip of the wing.
+    var wing: [(x: Double, top: Double, bottom: Double)] {
+        let h = width / 2
+        return [(0, hilt + 3.4, hilt - 3.2), (h * 0.55, hilt + 2.8, hilt - 2.6), (h + 0.6, hilt + 1.6, hilt - 2.4), (h + 2.4, hilt + 2.4, hilt - 1.6), (h + 3.9, hilt + 4.2, hilt + 0.2), (h + 5, hilt + 6.8, hilt + 3.2), (h + 5.4, hilt + 8.2, hilt + 7.6)]
+    }
+    var grip: [(x: Double, y: Double)] { [(1.9, hilt - 1.5), (1.6, (hilt - 13) / 2), (1.9, -13)] }
+    var pommel: [(x: Double, y: Double)] { [(1.9, -12.4), (3.5, -14), (3.7, -15.6), (2.4, -17.6), (0.05, -19.8)] }
 }
 
 /// Where the viewer's eyes are, guessed from how the Watch turns: it has no camera. The eyes stay put in the room while the wrist

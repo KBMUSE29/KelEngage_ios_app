@@ -19,7 +19,13 @@ enum GearPictures {
                 g.fill(Path(CGRect(x: 32, y: 0, width: 32, height: 64)), with: .linearGradient(Gradient(colors: [.black, Color(white: 0.45), .white, Color(white: 0.45), .black]), startPoint: CGPoint(x: 32, y: 0), endPoint: CGPoint(x: 64, y: 0)))
                 g.fill(Path(CGRect(x: 64, y: 0, width: 64, height: 64)), with: .radialGradient(Gradient(stops: [(0, 1), (0.15, 0.72), (0.4, 0.27), (0.7, 0.06), (0.95, 0)].map { .init(color: Color(white: $0.1), location: $0.0) }), center: CGPoint(x: 96, y: 32), startRadius: 0, endRadius: 32))
             }),
-            ("none", plain(.black)), ("heart", plain(Color(red: 0.55, green: 0.04, blue: 0.03))), ("heart-fire", plain(Color(red: 0.95, green: 0.16, blue: 0.07))), ("star", plain(Color(red: 1, green: 0.9, blue: 0.65))),
+            ("none", plain(.black)), ("heart", plain(Color(red: 0.55, green: 0.04, blue: 0.03))), ("heart-fire", plain(Color(red: 0.95, green: 0.16, blue: 0.07))), ("heart-glass", draw(CGSize(width: 96, height: 96)) { g, size in
+                // Lit from inside, darker at the edge, with a shine on its upper left.
+                g.fill(all(size), with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.2, blue: 0.22), Color(red: 0.92, green: 0.03, blue: 0.09), Color(red: 0.45, green: 0, blue: 0.05)]), center: CGPoint(x: 48, y: 42), startRadius: 4, endRadius: 46))
+                g.addFilter(.blur(radius: 1.2))
+                g.stroke(Path { $0.addArc(center: CGPoint(x: 33, y: 33), radius: 15, startAngle: .degrees(170), endAngle: .degrees(265), clockwise: false) }, with: .color(Color(red: 1, green: 0.86, blue: 0.86)), style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                g.fill(Path(ellipseIn: CGRect(x: 63, y: 20, width: 9, height: 5)), with: .color(Color(red: 1, green: 0.75, blue: 0.75).opacity(0.8)))
+            }), ("silver", plain(Color(red: 0.36, green: 0.38, blue: 0.44))), ("star", plain(Color(red: 1, green: 0.9, blue: 0.65))),
             ("brass", draw(CGSize(width: 150, height: 150)) { g, size in
                 metal(brass, 75, seed: 40, &g, size)
                 for r in [22.0, 40, 58, 66] { g.stroke(Forge.circle(r), with: .color(Forge.shadow.opacity(0.35)), lineWidth: 0.7) }
@@ -41,8 +47,8 @@ enum GearPictures {
                 }
             }),
             ("hour", ClockParts.shared.all["hour"]?.image), ("minute", ClockParts.shared.all["minute"]?.image),
-            ("hour-steel", draw(CGSize(width: 100, height: 100)) { sword(length: 41, width: 13, hilt: 9, runes: 3, first: 1, &$0, $1) }),
-            ("minute-steel", draw(CGSize(width: 140, height: 140)) { sword(length: 61, width: 9.5, hilt: 14, runes: 5, first: 0, &$0, $1) }),
+            ("hour-steel", draw(CGSize(width: 100, height: 100)) { sword(.hour, runes: 3, first: 1, &$0, $1) }),
+            ("minute-steel", draw(CGSize(width: 140, height: 140)) { sword(.minute, runes: 5, first: 0, &$0, $1) }),
             ("orb", draw(CGSize(width: 64, height: 32)) { g, size in
                 var dice = Forge.Dice(8)
                 g.fill(all(size), with: .color(Color(red: 0.25, green: 0.65, blue: 0.95)))
@@ -109,11 +115,11 @@ enum GearPictures {
         }
     }
 
-    private static func sword(length: Double, width: Double, hilt: Double, runes: Int, first: Int, _ g: inout GraphicsContext, _ size: CGSize) {
+    private static func sword(_ shape: Sword, runes: Int, first: Int, _ g: inout GraphicsContext, _ size: CGSize) {
         // Metal beyond the edges too, so no gap shows where the shape is a little wider.
-        g.fill(all(size), with: .color(Color(red: 0.6, green: 0.5, blue: 0.36)))
+        g.fill(all(size), with: .color(Color(red: 0.4, green: 0.42, blue: 0.7)))
         g.translateBy(x: size.width / 2, y: size.height / 2)
-        Forge.sword(length: length, width: width, hilt: hilt, runes: runes, first: first, in: &g)
+        Forge.sword(shape, runes: runes, first: first, in: &g)
     }
 
     /// Rows of scales that wrap around, each with its own luck from 0 to 1.

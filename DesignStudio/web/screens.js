@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 10;
+const SEED_VERSION = 11;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -288,7 +288,8 @@ const SEED = [];
   S('watch-clock', 'Clock', 'watch', 'KelEngageWatch Watch App/ClockView.swift', [{ t: 'text', text: 'MON 28', style: 'forge', align: 'center', free: { x: 64, y: 4, w: 56 } },
     press(31, 31, 'watch-now', 'The gyro'), press(153, 31, 'watch-projects', 'The ball of lightning'), press(31, 193, 'watch-health', "The dragon's egg: brighter with more calories left"), press(153, 193, 'watch-meal', 'The burning cog'),
     plaque('☑︎ 3', 31, 50, 'red'), plaque('⚒︎ 7', 153, 50), plaque('760', 31, 212), plaque('1240', 153, 212),
-    { t: 'text', text: ' ', link: 'watch-more', note: 'A button nothing marks, on the heart', free: { x: 68, y: 88, w: 48, h: 48 } }, { t: 'text', text: '♥︎ 72', style: 'forge', align: 'center', free: { x: 64, y: 202, w: 56 } }], { bg: { kind: 'forge3d' } });
+    { t: 'text', text: ' ', link: 'watch-more', note: 'The heart container', free: { x: 66, y: 84, w: 52, h: 36 } }, { t: 'text', text: '♥︎ 72', style: 'forge', align: 'center', free: { x: 64, y: 202, w: 56 } },
+    { t: 'text', text: ' ', link: 'watch-more', note: 'The balance wheel, which swings back and forth', free: { x: 74, y: 133, w: 36, h: 36 } }], { bg: { kind: 'forge3d' } });
   S('watch-now', 'Now', 'watch', SC, [wn('Now'), sec('Week focus', [row('Finish the garage shelves')]), sec('To-dos', [wt('Call the dentist'), wt('Return library books'), wt('Measure the total length', 'Edging'), btn('+ To-do', '', 'watch-todo')]), txt('Waiting on 3 · 1 overdue', 'footnote', { tint: 'orange' }), fresh, dots(0)]);
   S('watch-projects', 'Projects', 'watch', SC, [wn('Projects'), sec('Home', [wt('Measure the total length', 'Edging')]), sec('Family', [wt('Pick three photos', 'Family album')]), fresh, dots(1)]);
   S('watch-health', 'Health', 'watch', SC, [wn('Health'), sec('', [{ t: 'gauge', pct: 62, text: '', title: '1240 / 2000 cal', detail: '760 left', tint: 'green', size: 38 }, nl('Intervals', 'watch-intervals', { icon: 'timer' })]), sec("Today's training", [wt('Jog / walk', '35 min'), done('Plank', '3 × 10')]), sec('', [btn('Weight', '', 'watch-weight'), btn('Meal note', '', 'watch-meal'), nl('Recent meals', 'watch-recent')], "These wait on your phone's Today for you to confirm."), fresh, dots(2)]);

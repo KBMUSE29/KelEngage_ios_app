@@ -34,8 +34,8 @@ struct ClockReadings: Equatable {
 }
 
 /// The dwarven clock: a 3D movement behind sword hands (GearClock), with a piece in each corner for a page. An app screen, not a
-/// watch face (Apple allows no custom ones). Pressing a corner opens the page it's about, or a meal note; the heart is a button
-/// nothing marks, for More. A picture with the same hands stands in until the first frame, and while the wrist is down.
+/// watch face (Apple allows no custom ones). Pressing a corner opens the page it's about, or a meal note; the heart and
+/// the balance wheel open More. A picture with the same hands stands in until the first frame, and while the wrist is down.
 struct ClockView: View {
     let readings: ClockReadings
     /// Added to the time, for pictures at a set hour.
@@ -116,10 +116,14 @@ struct ClockView: View {
     private var marks: some View {
         let r = readings
         return ZStack {
-            Button { open(.more) } label: { Color.clear.frame(width: 48, height: 48).contentShape(Circle()) }
+            Button { open(.more) } label: { Color.clear.frame(width: 52, height: 40).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("More. " + (r.unsent > 0 ? "\(r.unsent) on the way" : "Everything is sent"))
-                .position(Movement.middle)
+                .position(x: Movement.middle.x, y: Movement.middle.y - 1)
+            // The balance wheel opens More too.
+            Button { open(.more) } label: { Color.clear.frame(width: 38, height: 38).contentShape(Circle()) }
+                .buttonStyle(.plain).accessibilityHidden(true)
+                .position(x: Movement.middle.x + Double(GearClock.balance.x), y: Movement.middle.y - Double(GearClock.balance.y))
             corner(0, r.hasData ? "\(r.todos)" : "–", "checklist", .now, "Now. \(r.todos) to-dos left" + (r.overdue > 0 ? ", \(r.overdue) overdue" : ""), alert: r.overdue > 0)
             corner(1, r.hasData ? "\(r.actions)" : "–", "hammer.fill", .projects, "Projects. \(r.actions) next actions")
             // The runner replaces the flame while there's training to do.

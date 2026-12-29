@@ -95,7 +95,8 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
   off. The movement is wider than the glass, and tilting the wrist (CoreMotion, `EyeGuess`) looks further in. The toothed ring turns once a
   minute, its lit tooth is the seconds, and it drives the corner pieces: a gyro opens Now (to-dos left; its star is red when something is
   overdue), a ball of lightning Projects (next actions), a dragon's egg Health (calories left, which it glows with; a runner while there's
-  training to do), and a cog in purple fire a meal note. The heart opens More, which also says how fast the clock runs. Lightning leaves the
+  training to do), and a cog in purple fire a meal note. The heart, a red vessel in a silver frame, opens More, as does
+  the balance wheel swinging below it; More also says how fast the clock runs. Lightning leaves the
   ball every few beats (`Lightning.swift`). `Gears/poster` stands in until the first frames and while the wrist is down: retake it with
   `-clockDemo -gearPoster -gearTilt 0,0` after changing the scene, and the other pictures with `-gearExport` (`GearPictures.swift`).
   `HeartRate.swift` reads the latest heart rate (read only, never saved or sent) for the red pulse; after 30 minutes without one it stops.

@@ -214,5 +214,12 @@ nonisolated struct Glow {
         triangles += [0, 1, 2, 0, 2, 3].map { first + $0 }
     }
 
+    /// A lit pane, `inner` in the middle and `outer` around its edge.
+    mutating func pane(_ middle: SIMD3<Float>, _ rim: [SIMD3<Float>], _ inner: SIMD3<Float>, _ outer: SIMD3<Float>) {
+        let first = UInt16(points.count), n = UInt16(rim.count)
+        points += [middle] + rim; colors += [inner] + rim.map { _ in outer }; uvs += Array(repeating: SIMD2(0.375, 0.5), count: rim.count + 1)
+        for i in 0..<n { triangles += [first, first + 1 + i, first + 1 + (i + 1) % n] }
+    }
+
     var geometry: SCNGeometry { SCNGeometry(sources: [GearMesh.source(points, .vertex, 3), GearMesh.source(colors, .color, 3), GearMesh.source(uvs, .texcoord, 2)], elements: [SCNGeometryElement(indices: triangles, primitiveType: .triangles)]) }
 }

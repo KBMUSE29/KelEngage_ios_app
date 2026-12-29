@@ -26,8 +26,10 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
     /// The great wheel at the back and those it drives, wider than the glass: tilt the wrist to see all of them.
     static let great = GearWheel(cog: Cog(center: CGPoint(x: -20, y: -14), radius: 128, teeth: 40), thick: 18, twist: 0.12, level: -92, spokes: 7, sweep: 0.4, tint: tint(0.18))
     static let far = [great.driving(teeth: 22, degrees: 35, spokes: 6, sweep: -0.5), great.driving(teeth: 16, degrees: 130, spokes: 5, sweep: -0.5), great.driving(teeth: 18, degrees: -60, spokes: 5, sweep: -0.5)]
-    static let heart = SIMD3<Float>(0, 0, -24)
-    static let hours = 56.0
+    static let heart = SIMD3<Float>(0, 3, -24)
+    static let hours = 56.0, heartSize = 47.0
+    /// The balance wheel swings below the heart, inside the hours.
+    static let balance = SIMD3<Float>(0, -36, -13), balanceRadius = 15.5
     static func corner(_ i: Int) -> SIMD3<Float> { SIMD3(Float(corners[i].cog.center.x), Float(corners[i].cog.center.y), Float(corners[i].level)) }
     static let gyro = 0, ball = 1, egg = 2, burning = 3
 
@@ -35,13 +37,13 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
     static let paths = [ring, right, second, left, side, low, great]
     static let ways = [[0], [0, 3], [1, 2], [1], [0, 4], [6, 2], [0, 6], [1, 4], [6], [0, 5]]
 
-    struct Angles { var ring, second, left, right, low, side, great: Double, corners: [Double], helpers: [Double], far: [Double], worm: Double }
+    struct Angles { var ring, second, left, right, low, side, great: Double, corners: [Double], helpers: [Double], far: [Double], worm: Double, balance: Double }
     /// Every wheel's angle, `t` seconds in and at `second` seconds past the minute. Each follows from the one that drives it.
     static func angles(at t: Double, second s: Double) -> Angles {
         let ring = .pi / 2 - s / 60 * 2 * .pi, turn = t * 0.2, left = Self.left.cog.angle(drivenBy: second.cog, at: turn), right = Self.right.cog.angle(drivenBy: second.cog, at: turn), great = -t * 0.05
         let corners = corners.map { $0.cog.angle(drivenBy: Self.ring.cog, at: ring) }
         return Angles(ring: ring, second: turn, left: left, right: right, low: low.cog.angle(drivenBy: Self.left.cog, at: left), side: side.cog.angle(drivenBy: Self.right.cog, at: right), great: great,
-                      corners: corners, helpers: helpers.map { $0.cog.angle(drivenBy: Self.corners[0].cog, at: corners[0]) }, far: far.map { $0.cog.angle(drivenBy: Self.great.cog, at: great) }, worm: (turn - .pi / 2) * Double(second.cog.teeth))
+                      corners: corners, helpers: helpers.map { $0.cog.angle(drivenBy: Self.corners[0].cog, at: corners[0]) }, far: far.map { $0.cog.angle(drivenBy: Self.great.cog, at: great) }, worm: (turn - .pi / 2) * Double(second.cog.teeth), balance: sin(t * .pi) * 1.9)
     }
 
     // MARK: What the screen sets and asks
@@ -128,7 +130,7 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
 
         let hands = Movement.hands(Date.now.addingTimeInterval(input.shift)), a = Self.angles(at: clock, second: hands.second / (2 * .pi) * 60)
         func turn(_ name: String, _ angle: Double) { nodes[name]?.eulerAngles.z = Float(angle.remainder(dividingBy: 2 * .pi)) }
-        for (name, angle) in [("ring", a.ring), ("second", a.second), ("left", a.left), ("right", a.right), ("low", a.low), ("side", a.side), ("great", a.great), ("hour", -hands.hour), ("minute", -hands.minute)] { turn(name, angle) }
+        for (name, angle) in [("ring", a.ring), ("second", a.second), ("left", a.left), ("right", a.right), ("low", a.low), ("side", a.side), ("great", a.great), ("hour", -hands.hour), ("minute", -hands.minute), ("balance", a.balance)] { turn(name, angle) }
         for i in 0..<4 { turn("corner\(i)", a.corners[i]) }
         for i in 0..<2 { turn("helper\(i)", a.helpers[i]) }
         for i in 0..<3 { turn("far\(i)", a.far[i]) }
@@ -141,8 +143,9 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
 
         let beat = HeartRate.glow(at: beats, bpm: 60)
         nodes["heart"]?.simdScale = SIMD3(repeating: Float(1 + 0.09 * beat))
-        light("heart flesh", 0.3 + 0.95 * beat)
-        light("egg", (0.35 + 1.1 * input.energy) * (0.85 + 0.15 * sin(clock * 1.7)))
+        light("heart flesh", 0.55 + 0.6 * beat)
+        light("egg", (0.12 + 0.5 * input.energy) * (0.85 + 0.15 * sin(clock * 1.7)))
+        light("star", 2.2)
         if input.overdue != wasOverdue { wasOverdue = input.overdue; nodes["star"]?.geometry?.firstMaterial?.emission.contents = Self.picture(input.overdue ? "heart-fire" : "star") }
         under.intensity = 600 + 900 * beat
         under.color = UIColor(red: 0.25 + 0.75 * beat, green: 0.9 - 0.7 * beat, blue: 0.85 - 0.73 * beat, alpha: 1)
@@ -195,8 +198,19 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
         let tick = GearMesh.at(Self.ring.cog.radius, .pi / 2 - second, Self.ring.face + 3)
         glow.spot(tick, 8, SIMD3(0.2, 0.95, 0.85)); glow.spot(tick, 3, SIMD3(0.9, 1, 1))
 
-        let star = Self.corner(Self.gyro), twinkle = Float(0.85 + 0.15 * sin(t * 3.1))
-        glow.spot(star, 17, (input.overdue ? SIMD3(0.9, 0.15, 0.08) : SIMD3(0.75, 0.6, 0.3)) * twinkle); glow.spot(star, 6, SIMD3(1, 0.95, 0.8) * twinkle)
+        // The star shines past the hoops around it, with rays that slowly turn.
+        let star = Self.corner(Self.gyro), twinkle = Float(0.88 + 0.12 * sin(t * 3.1)), color = input.overdue ? SIMD3<Float>(1, 0.22, 0.1) : SIMD3(1, 0.8, 0.42), near = star + SIMD3(0, 0, 9)
+        glow.spot(star, 27, color * 0.75 * twinkle); glow.spot(near, 13, color * twinkle); glow.spot(near, 6.5, SIMD3(1, 0.95, 0.85) * twinkle)
+        for i in 0..<4 {
+            let ray = GearMesh.at((i % 2 == 0 ? 17 : 11) * Double(twinkle), t * 0.25 + Double(i) * .pi / 4, 0)
+            glow.strip([near - ray, near - ray * 0.4, near, near + ray * 0.4, near + ray], .flame) { k in ([0.1, 0.8, 1.7, 0.8, 0.1][k], (color * 0.6 + SIMD3(repeating: 0.4)) * [0, 0.55, 1, 0.55, 0][k]) }
+        }
+
+        // The balance spring: its inner end turns with the wheel, its outer end is held, so it coils and opens.
+        glow.strip((0...80).map { i in
+            let k = Double(i) / 80
+            return Self.balance + GearMesh.at(3 + 9.4 * k + 0.5 * a.balance * sin(k * .pi), -k * 4.5 * 2 * .pi + a.balance * (1 - k), 2.4)
+        }, .bolt) { _ in (0.95, SIMD3(0.55, 0.85, 0.85)) }
 
         let egg = Self.corner(Self.egg), fire = Float(0.12 + 0.4 * input.energy)
         glow.spot(egg + SIMD3(0, 0, -6), 27, SIMD3(1, 0.35, 0.06) * fire)
@@ -205,7 +219,8 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
             let k = (t * 0.35 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1), x = 9 * sin(Double(i) * 2.4 + k * 3)
             glow.spot(egg + SIMD3(Float(x), Float(-6 + 34 * k), 14), 1.5, SIMD3(1, 0.5, 0.12) * Float(sin(k * .pi)))
         }
-        flames(&glow, t)
+        serpent(&glow, t)
+        flames(&glow, t, a.corners[Self.burning])
 
         // The ball of lightning: threads that lick out from its core, wilder as it gathers a strike.
         let ball = Self.corner(Self.ball) + SIMD3(0, 0, 3), past = (beats - lands) * 60 / bpm, grown = 1 + past / 0.6, gathers = Float(max(0, min(1, 1 - abs(past + 0.6) * 1.6)))
@@ -238,31 +253,72 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
         glowNode.geometry = shape
     }
 
-    /// Dark purple fire that streams off the burning cog and curls upward.
-    private func flames(_ glow: inout Glow, _ t: Double) {
-        let wheel = Self.corners[Self.burning], c = Self.corner(Self.burning), count = 26
-        glow.spot(c + SIMD3(0, 2, -7), 42, SIMD3(0.26, 0.03, 0.5) * Float(0.85 + 0.15 * sin(t * 2.3)))
-        for i in 0..<count {
-            let a = (Double(i) + 0.3 * sin(t * 0.9 + Double(i))) / Double(count) * 2 * .pi, front = i % 3 != 0
-            // Each tongue rises and dies in its own time.
-            let life = (t * (0.7 + 0.11 * Double(i % 5)) + Double(i) * 0.618).truncatingRemainder(dividingBy: 1), swell = sin(life * .pi), long = (14 + 12 * abs(sin(Double(i) * 1.7))) * (0.35 + 0.65 * swell)
-            let out = simd_normalize(SIMD2(cos(a) * 0.75, sin(a) * 0.75 + 0.75) + SIMD2(0.001, 0)), across = SIMD2(-out.y, out.x), base = GearMesh.at(wheel.root + 1.5, a, front ? 6.5 : -6)
-            var line: [SIMD3<Float>] = []
-            for k in 0...5 {
-                let s = Double(k) / 5, sway = sin(t * 5 + Double(i) * 2.1 - s * 5) * 3.4 * s, q = out * long * s + across * sway
-                line.append(c + base + SIMD3(Float(q.x), Float(q.y), Float(s * 2)))
-            }
-            let bright = Float(0.35 + 0.65 * swell) * (front ? 1 : 0.7)
-            glow.strip(line, .flame) { k in
-                let s = Float(k) / 5
-                return (4.6 * (1 - s) * (0.55 + 1.3 * s) + 0.4, (SIMD3(0.62, 0.12, 1) * (1 - s) + SIMD3(0.2, 0.01, 0.5) * s) * bright * (1 - s * s * 0.8))
-            }
+    /// The egg's outline, from its foot (0) to its top (1).
+    static func shell(_ k: Double) -> (r: Double, y: Double) { let v = k * .pi; return (13.5 * sin(v) * (1 + 0.16 * cos(v)), -17 * cos(v)) }
+
+    /// One of the egg's scales: its column and row, its middle and its outline just above the shell, in the egg's own space. They lie
+    /// where GearPictures.scales draws them, 12 around and 11 high, a little smaller so the dark between them stays.
+    struct Scale { let column: Double, row: Double, middle: SIMD3<Float>, rim: [SIMD3<Float>] }
+    static let scales: [Scale] = (2...10).flatMap { row in (0..<12).map { i in
+        let column = Double(i) + (row % 2 == 0 ? 0.5 : 1), shape = [(0, -0.9), (0.32, -0.45), (0.478, 0.1), (0.26, 0.4), (-0.26, 0.4), (-0.478, 0.1), (-0.32, -0.45)]
+        func on(_ x: Double, _ y: Double) -> SIMD3<Float> {
+            let s = shell(1 - (Double(row) - 0.2 + (y + 0.2) * 0.9) / 11), a = (column + x * 0.9) / 12 * 2 * .pi, p = SIMD3(Float(s.r * sin(a)), Float(s.y), Float(s.r * cos(a)))
+            return p + simd_normalize(p) * 0.45
         }
-        for i in 0..<7 {
-            let k = (t * 0.42 + Double(i) * 0.29).truncatingRemainder(dividingBy: 1), x = 20 * sin(Double(i) * 1.9) + 4 * sin(t * 2 + Double(i))
-            glow.spot(c + SIMD3(Float(x), Float(8 + 40 * k), 9), 1.6, SIMD3(0.65, 0.25, 1) * Float(sin(k * .pi)))
+        return Scale(column: column, row: Double(row), middle: on(0, -0.2), rim: shape.map { on($0.0, $0.1) })
+    } }
+
+    /// The row where the snake under the shell is at each column: it winds up and down, and comes back to where it was after two turns.
+    static func winding(_ column: Double) -> Double { let k = column / 24 * 2 * .pi; return 6 + 1.4 * sin(3 * k) + 0.8 * sin(k) }
+    /// How long the snake is and how far it goes each second, in columns.
+    static let snake = (long: 10.0, speed: 0.8)
+    /// How strongly a scale is lit with the snake's head at column `head`: it comes up as the head slides under it, then slowly fades.
+    static func lit(_ scale: Scale, head: Double) -> Double {
+        [0.0, 12].map { turn in
+            let at = scale.column + turn, past = 24 * ((head - at + 1) / 24 - ((head - at + 1) / 24).rounded(.down)) - 1
+            guard past < snake.long else { return 0 }
+            let come = min(1, (past + 1) / 1.2), aside = (scale.row - winding(at)) / 0.95
+            return come * come * (3 - 2 * come) * pow(1 - max(0, past) / snake.long, 1.2) * exp(-aside * aside)
+        }.max()!
+    }
+
+    /// A snake of fire gliding under the shell: the scales over it light up one after another and fade behind it.
+    private func serpent(_ glow: inout Glow, _ t: Double) {
+        guard let turn = nodes["egg"]?.simdTransform else { return }
+        func world(_ p: SIMD3<Float>) -> SIMD3<Float> { let q = turn * SIMD4(p, 1); return SIMD3(q.x, q.y, q.z) }
+        for scale in Self.scales {
+            let b = Float(Self.lit(scale, head: t * Self.snake.speed))
+            // Bright in the middle and deep red at the edges, as light through a shell.
+            if b > 0.03 { glow.pane(world(scale.middle), scale.rim.map(world), SIMD3(1, 0.52, 0.1) * b, SIMD3(0.95, 0.26, 0.02) * b) }
         }
     }
+
+    /// Faint purple fire that clings to the burning cog's teeth and turns with it, bending back as it's carried around.
+    private func flames(_ glow: inout Glow, _ t: Double, _ turned: Double) {
+        let wheel = Self.corners[Self.burning], c = Self.corner(Self.burning), count = wheel.cog.teeth
+        glow.spot(c + SIMD3(0, 0, -7), 38, SIMD3(0.15, 0.02, 0.3) * Float(0.9 + 0.1 * sin(t * 1.6)))
+        for i in 0..<count {
+            let a = turned + Double(i) / Double(count) * 2 * .pi, front = i % 3 != 0
+            // Each tongue swells and sinks in its own time.
+            let swell = 0.5 + 0.5 * sin(t * (0.8 + 0.13 * Double(i % 5)) + Double(i) * 2.4), long = (9 + 6 * abs(sin(Double(i) * 1.7))) * (0.45 + 0.55 * swell)
+            var line: [SIMD3<Float>] = []
+            for k in 0...5 {
+                let s = Double(k) / 5, sway = 0.05 * sin(t * 2.6 + Double(i) * 2.1 - s * 4) * s
+                line.append(c + GearMesh.at(wheel.root + 1 + long * s, a - Self.bend * s * s + sway, (front ? 6.2 : -5) + s))
+            }
+            let bright = Float(0.3 + 0.35 * swell) * (front ? 1 : 0.7)
+            glow.strip(line, .flame) { k in
+                let s = Float(k) / 5
+                return (3.6 * (1 - s) * (0.6 + 1.2 * s) + 0.3, (SIMD3(0.55, 0.14, 1) * (1 - s) + SIMD3(0.2, 0.01, 0.5) * s) * bright * (1 - s * s * 0.8))
+            }
+        }
+        for i in 0..<4 {
+            let k = (t * 0.22 + Double(i) * 0.29).truncatingRemainder(dividingBy: 1), a = turned + Double(i) * 1.7 - Self.bend * k
+            glow.spot(c + GearMesh.at(wheel.root + 14 * k, a, 8), 1.2, SIMD3(0.4, 0.15, 0.7) * Float(sin(k * .pi)))
+        }
+    }
+    /// The burning cog turns left (the ring turns right), so its flames trail to the right.
+    private static let bend = 0.3
 
     // MARK: Building it
 
@@ -314,7 +370,7 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
         add("middle pivots", GearMesh.pivots(at: 23.5, tint: tint(1.9)), brass, to: middle)
         let inner = add("inner hoop", GearMesh.hoop(14.5, wide: 2.2, thick: 2.8, tint: silver), brass, to: middle)
         add("inner pivots", GearMesh.pivots(at: 17.5, tint: tint(1.9)), brass, to: inner).eulerAngles.z = .pi / 2
-        add("star", GearMesh.star(5.5), skin("star", fire: "star", metal: 0), to: inner)
+        add("star", GearMesh.star(6.5), skin("star", fire: "star", metal: 0), to: inner)
 
         let collar = add("corner1", Self.corners[Self.ball], brass)
         add("ball claws", GearMesh.claws(5, [(22.5, -2), (24, 5), (22, 12), (17, 17), (12, 19)], wide: 4.5, tint: SIMD3(1.6, 1.7, 1.9)), brass, to: collar)
@@ -322,18 +378,19 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
 
         let nest = add("corner2", Self.corners[Self.egg], brass)
         add("egg claws", GearMesh.claws(4, [(22.5, -2), (23, 4), (20, 9), (16, 12)], wide: 5, tint: tint(1.3)), brass, to: nest)
-        let egg = (0...12).map { i in let v = Double(i) / 12 * .pi; return (r: 13.5 * sin(v) * (1 + 0.16 * cos(v)), y: -17 * cos(v)) }
-        add("egg", GearMesh.turned(egg, sides: 24, tint: tint(1.4)), skin("egg", fire: "egg-fire", shine: 0.35, metal: 0.4), at: Self.corner(Self.egg) + SIMD3(0, 0, 2))
+        add("egg", GearMesh.turned((0...12).map { Self.shell(Double($0) / 12) }, sides: 24, tint: tint(0.6)), skin("egg", fire: "egg-fire", shine: 0.35, metal: 0.4), at: Self.corner(Self.egg) + SIMD3(0, 0, 2))
 
         add("corner3", Self.corners[Self.burning], skin("violet", fire: "violet-runes", shine: 0.22))
 
-        // The heart in its band, the hours around it, and the hands nearest the glass.
+        // The heart, a glossy red vessel in a bright silver frame, the hours around it, and the hands nearest the glass.
         let heart = SCNNode(); heart.simdPosition = Self.heart; root.addChildNode(heart); nodes["heart"] = heart
-        add("heart flesh", GearMesh.heart(34, thick: 11), skin("heart", fire: "heart-fire", shine: 0.22, metal: 0.2), to: heart)
-        add("heart band", GearMesh.band(34, wide: 2.6, from: -9, to: 1.5), brass, to: heart)
+        add("heart flesh", GearMesh.heart(Self.heartSize, thick: 11), skin("heart", fire: "heart-glass", shine: 0.12, metal: 0.1), to: heart)
+        add("heart band", GearMesh.band(Self.heartSize, wide: 3, from: -9, to: 3.5, tint: silver), skin("brass", fire: "silver", shine: 0.16), to: heart)
+        let balance = add("balance", GearMesh.balance(Self.balanceRadius, tint: SIMD3(3.6, 3.2, 2.4)), brass, at: Self.balance)
+        add("balance jewel", GearMesh.turned([(3.4, -1.5), (3.4, 1.4), (2.4, 2.6), (0.01, 3.2)], sides: 12, tint: tint(1.6)), skin("heart", fire: "heart-fire", metal: 0.2), to: balance).eulerAngles.x = .pi / 2
         add("hours", GearMesh.hours(Self.hours, tint: tint(1)), skin("hours", fire: "hours-runes", shine: 0.4), at: SIMD3(0, 0, -6))
-        add("hour", GearMesh.sword(length: 41, width: 13, hilt: 9, reach: 50), skin("hour-steel", fire: "hour-steel", shine: 0.25, metal: 0.6), at: SIMD3(0, 0, 0)).geometry?.firstMaterial?.emission.intensity = 0.45
-        add("minute", GearMesh.sword(length: 61, width: 9.5, hilt: 14, reach: 70), skin("minute-steel", fire: "minute-steel", shine: 0.25, metal: 0.6), at: SIMD3(0, 0, 4)).geometry?.firstMaterial?.emission.intensity = 0.45
+        add("hour", GearMesh.sword(.hour, reach: 50), skin("hour-steel", fire: "hour-steel", shine: 0.25, metal: 0.6), at: SIMD3(0, 0, 0)).geometry?.firstMaterial?.emission.intensity = 0.45
+        add("minute", GearMesh.sword(.minute, reach: 70), skin("minute-steel", fire: "minute-steel", shine: 0.25, metal: 0.6), at: SIMD3(0, 0, 4)).geometry?.firstMaterial?.emission.intensity = 0.45
         add("pin", GearMesh.turned([(3.6, -1), (3.6, 1), (2.6, 2.4), (0.01, 3)], sides: 12, tint: tint(1.5)), skin("heart", fire: "heart-fire", metal: 0.2), at: SIMD3(0, 0, 6)).eulerAngles.x = .pi / 2
 
         // Light: a lamp over the left shoulder, the energy below, and the bolt's own.

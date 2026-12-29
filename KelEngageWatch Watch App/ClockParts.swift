@@ -280,38 +280,36 @@ enum Forge {
         jewel(2, in: &g)
     }
 
-    /// A dwarven sword pointing up from 0,0: stepped guard, faceted blade, runes burning down the middle, wrapped grip and pommel.
-    static func sword(length: Double, width w: Double, hilt: Double, runes count: Int, first: Int, in g: inout GraphicsContext) {
-        func shape(_ points: [(Double, Double)]) -> Path { Path { p in p.addLines((points + points.reversed().map { (-$0.0, $0.1) }).map { CGPoint(x: $0.0, y: $0.1) }); p.closeSubpath() } }
-        let h = w / 2, tip = -length
-        // The blade widens before the point, like an old broad sword.
-        let blade = shape([(h * 0.82, -hilt), (h * 0.72, -length * 0.45), (h, -length * 0.76), (h * 0.72, -length * 0.86), (0, tip)])
-        g.drawLayer { s in
-            s.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.8, x: 0, y: 0))
-            s.fill(blade, with: .color(shadow))
-        }
-        let half = Path { p in p.addLines([(0, -hilt), (h * 0.82, -hilt), (h * 0.72, -length * 0.45), (h, -length * 0.76), (h * 0.72, -length * 0.86), (0, tip)].map { CGPoint(x: $0.0, y: $0.1) }); p.closeSubpath() }
-        g.fill(blade, with: .linearGradient(Gradient(colors: [Color(white: 0.98), Color(red: 0.78, green: 0.8, blue: 0.8)]), startPoint: CGPoint(x: 0, y: tip), endPoint: .zero))
-        g.fill(half, with: .linearGradient(Gradient(colors: [Color(red: 0.7, green: 0.72, blue: 0.74), Color(red: 0.4, green: 0.42, blue: 0.46)]), startPoint: CGPoint(x: 0, y: tip), endPoint: .zero))
-        g.stroke(blade, with: .color(.black), lineWidth: 0.8)
+    /// A sword pointing up from 0,0: a bright straight blade with runes burning down the middle, a violet winged guard with an amber
+    /// stone, a wrapped grip and a pommel.
+    static func sword(_ s: Sword, runes count: Int, first: Int, in g: inout GraphicsContext) {
+        func shape(_ half: [(x: Double, y: Double)]) -> Path { Path { p in p.addLines((half + half.reversed().map { (-$0.x, $0.y) }).map { CGPoint(x: $0.0, y: -$0.1) }); p.closeSubpath() } }
+        let w = s.width, tip = -s.length, hilt = s.hilt
+        let violet = Color(red: 0.36, green: 0.3, blue: 0.86), night = Color(red: 0.13, green: 0.09, blue: 0.42), sky = Color(red: 0.66, green: 0.66, blue: 1)
+        let blade = shape(s.blade), half = Path { p in p.addLines(([(0, s.length)] + s.blade + [(0, hilt)]).map { CGPoint(x: $0.0, y: -$0.1) }); p.closeSubpath() }
+        g.drawLayer { l in l.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.8, x: 0, y: 0)); l.fill(blade, with: .color(shadow)) }
+        g.fill(blade, with: .linearGradient(Gradient(colors: [.white, Color(red: 0.8, green: 0.86, blue: 0.93)]), startPoint: CGPoint(x: 0, y: tip), endPoint: .zero))
+        g.fill(half, with: .linearGradient(Gradient(colors: [Color(red: 0.74, green: 0.8, blue: 0.88), Color(red: 0.46, green: 0.52, blue: 0.64)]), startPoint: CGPoint(x: 0, y: tip), endPoint: .zero))
+        g.stroke(blade, with: .color(.black), lineWidth: 0.7)
         // The groove, and its runes.
-        let from = -length * 0.8, to = -hilt - 4.5, cell = (to - from) / Double(count)
-        g.stroke(Path { $0.move(to: CGPoint(x: 0, y: from - 2)); $0.addLine(to: CGPoint(x: 0, y: to + 2)) }, with: .color(shadow), style: StrokeStyle(lineWidth: w * 0.34, lineCap: .round))
-        for i in 0..<count {
-            carve(rune(first + i * 3, in: CGRect(x: -w * 0.14, y: from + (Double(i) + 0.14) * cell, width: w * 0.28, height: cell * 0.72)), width: 0.7, in: &g)
-        }
-        // Grip, guard and pommel. The guard is two axe heads back to back.
-        let grip = shape([(1.8, -hilt), (1.8, 13)])
-        g.fill(grip, with: .color(shadow))
-        for y in stride(from: -hilt + 2, to: 13, by: 1.8) { g.stroke(Path { $0.move(to: CGPoint(x: -1.8, y: y + 0.8)); $0.addLine(to: CGPoint(x: 1.8, y: y)) }, with: .color(brass), lineWidth: 0.7) }
-        let guardShape = shape([(h * 0.4, -hilt - 3.6), (h * 0.75, -hilt - 1.4), (h + 1.8, -hilt - 1.8), (h + 3.6, -hilt - 4.2), (h + 5, -hilt - 0.6), (h + 4, hilt * -1 + 3), (h + 1.6, -hilt + 1.2), (h * 0.6, -hilt + 1.8)])
-        let pommel = shape([(1.6, 12.2), (3.6, 14.2), (3.6, 16.6), (1.6, 19), (0, 19.6)])
+        let from = -s.length * 0.82, to = -hilt - 5, cell = (to - from) / Double(count)
+        g.stroke(Path { $0.move(to: CGPoint(x: 0, y: from - 1)); $0.addLine(to: CGPoint(x: 0, y: to + 1)) }, with: .color(shadow), style: StrokeStyle(lineWidth: w * 0.38, lineCap: .round))
+        for i in 0..<count { carve(rune(first + i * 3, in: CGRect(x: -w * 0.16, y: from + (Double(i) + 0.14) * cell, width: w * 0.32, height: cell * 0.72)), width: 0.7, in: &g) }
+        let grip = shape(s.grip)
+        g.fill(grip, with: .color(night))
+        for y in stride(from: -hilt + 3, to: 13, by: 2) { g.stroke(Path { $0.move(to: CGPoint(x: -1.9, y: y + 0.9)); $0.addLine(to: CGPoint(x: 1.9, y: y)) }, with: .color(sky), lineWidth: 0.6) }
+        let guardShape = shape(s.wing.map { ($0.x, $0.top) } + s.wing.reversed().map { ($0.x, $0.bottom) }), pommel = shape(s.pommel)
         for part in [guardShape, pommel] {
-            g.fill(part, with: .linearGradient(Gradient(colors: [pale, brass, bronze]), startPoint: CGPoint(x: -h - 3, y: -hilt), endPoint: CGPoint(x: h + 3, y: -hilt + 6)))
-            g.stroke(part, with: .color(shadow), lineWidth: 0.6)
+            let box = part.boundingRect
+            g.fill(part, with: .linearGradient(Gradient(colors: [sky, violet, night]), startPoint: CGPoint(x: 0, y: box.minY), endPoint: CGPoint(x: 0, y: box.maxY)))
+            g.stroke(part, with: .color(Color(red: 0.05, green: 0.03, blue: 0.2)), lineWidth: 0.6)
         }
-        jewel(1.3, at: CGPoint(x: 0, y: -hilt - 0.3), color: ember, in: &g)
-        jewel(1.4, at: CGPoint(x: 0, y: 15.6), color: energy, in: &g)
+        // Feathers along the wings.
+        for side in [-1.0, 1] { for (p, q) in zip(s.wing.dropFirst(2), s.wing.dropFirst(3)) {
+            g.stroke(Path { $0.move(to: CGPoint(x: side * p.x, y: -(p.top + p.bottom) / 2)); $0.addLine(to: CGPoint(x: side * q.x, y: -(q.top + q.bottom) / 2)) }, with: .color(sky.opacity(0.9)), lineWidth: 0.6)
+        } }
+        jewel(1.9, at: CGPoint(x: 0, y: -hilt), color: Color(red: 1, green: 0.72, blue: 0.12), in: &g)
+        jewel(1.2, at: CGPoint(x: 0, y: 15.4), color: energy, in: &g)
     }
 
     /// The still parts under the wheels: dark iron, the light behind the movement, and the plates.
@@ -420,8 +418,8 @@ struct ClockParts {
         add("chapter", 138, Forge.chapter)
         add("ring", 156, Forge.ringWheel)
         add("corner", 62, Forge.cornerWheel)
-        add("hour", 100) { Forge.sword(length: 41, width: 13, hilt: 9, runes: 3, first: 1, in: &$0) }
-        add("minute", 140) { Forge.sword(length: 61, width: 9.5, hilt: 14, runes: 5, first: 0, in: &$0) }
+        add("hour", 100) { Forge.sword(.hour, runes: 3, first: 1, in: &$0) }
+        add("minute", 140) { Forge.sword(.minute, runes: 5, first: 0, in: &$0) }
         add("seconds", 20) { g in
             g.drawLayer { s in s.addFilter(.blur(radius: 2)); s.fill(Forge.circle(4), with: .color(Forge.energy)) }
             Forge.jewel(2.4, color: Forge.energy, in: &g)

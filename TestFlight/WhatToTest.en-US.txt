@@ -1,3 +1,10 @@
+New in build 25:
+- Watch: the balance wheel is back below the middle of the clock, swinging back and forth with a coiling spring. It opens More.
+- The heart is now a glossy red heart in a silver frame, and still opens More.
+- Something glows its way around under the dragon's egg's shell, lighting the scales one after another. The star in the
+  gyro is brighter, and the hands are new swords with violet winged guards and the same runes.
+- The purple flames are fainter and turn with their cog.
+
 New in build 24:
 - Watch: the clock is now fully 3D. Tilt your wrist to look past the edges at the big wheels behind it.
 - Each corner is its own piece, and pressing it opens a page: a three-axis gyro with a star (Now), a ball of lightning (Projects), a

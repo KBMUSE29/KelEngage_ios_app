@@ -32,6 +32,27 @@ struct GearClockTests {
         }
     }
 
+    /// The balance swings evenly to both sides, once around in two seconds, and fits between the heart and the hours.
+    @Test func theBalanceSwingsBackAndForth() {
+        func swing(_ t: Double) -> Double { GearClock.angles(at: t, second: 0).balance }
+        #expect(swing(0.5) > 1.5 && abs(swing(0.5) + swing(1.5)) < 0.0001 && abs(swing(0.7) - swing(2.7)) < 0.0001)
+        #expect(Double(-GearClock.balance.y) + GearClock.balanceRadius + 1.9 < GearClock.hours)
+    }
+
+    /// The snake under the egg's shell never jumps, lights the scales one after another, and some of it is always in front.
+    @Test func theSnakeLightsTheScalesInTurn() {
+        #expect(GearClock.scales.count == 108 && abs(GearClock.winding(0) - GearClock.winding(24)) < 0.0001)
+        for scale in GearClock.scales { for p in [scale.middle] + scale.rim { #expect(abs(p.y) < 17.5 && hypot(p.x, p.z) < 14.8) } }
+        for step in 0..<480 {
+            let head = Double(step) * 0.05, now = GearClock.scales.map { GearClock.lit($0, head: head) }, next = GearClock.scales.map { GearClock.lit($0, head: head + 0.05) }
+            #expect(zip(now, next).allSatisfy { abs($0 - $1) < 0.1 }, "\(head)")
+            #expect((4...60).contains(now.filter { $0 > 0.2 }.count) && now.max()! > 0.6 && now.max()! <= 1, "\(head)")
+        }
+        // The scale the head is under is brighter than those it left, and those ahead are dark.
+        func brightest(_ column: Double) -> Double { GearClock.scales.filter { abs($0.column - column) < 0.3 }.map { GearClock.lit($0, head: 11) }.max()! }
+        #expect(brightest(10.5) > brightest(7.5) && brightest(7.5) > brightest(4.5) && brightest(4.5) > 0.1)
+    }
+
     /// The outer ring's lit tooth is the second hand.
     @Test func theRingTurnsOnceAMinute() {
         let a = GearClock.angles(at: 5, second: 0), b = GearClock.angles(at: 5, second: 15)
@@ -61,7 +82,7 @@ struct GearClockTests {
             // The outermost points are teeth: their sides must not face the axle.
             #expect(zip(m.points, m.normals).allSatisfy { p, n in hypot(Double(p.x), Double(p.y)) <= cog.radius || p.x * n.x + p.y * n.y > -1 })
         }
-        let shapes = [GearMesh.hoop(20, wide: 2, thick: 3, tint: .one), .pivots(at: 20, tint: .one), .worm(long: 60, pitch: 12, tint: .one), .claws(5, [(20, 0), (22, 8), (12, 16)], wide: 4, tint: .one), .star(5), .hours(56, tint: .one), .sword(length: 60, width: 9, hilt: 14, reach: 70), .turned([(0, -5), (5, 0), (0, 5)])]
+        let shapes = [GearMesh.hoop(20, wide: 2, thick: 3, tint: .one), .pivots(at: 20, tint: .one), .worm(long: 60, pitch: 12, tint: .one), .claws(5, [(20, 0), (22, 8), (12, 16)], wide: 4, tint: .one), .star(5), .hours(56, tint: .one), .sword(.hour, reach: 50), .sword(.minute, reach: 70), .balance(15, tint: .one), .turned([(0, -5), (5, 0), (0, 5)])]
         for m in shapes { #expect(m.points.count == m.uvs.count && m.points.count < 65_536 && m.normals.allSatisfy { abs(simd_length($0) - 1) < 0.01 }) }
     }
 
