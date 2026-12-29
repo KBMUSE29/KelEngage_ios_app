@@ -52,30 +52,29 @@ struct NowView: View {
     @State private var adding = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let focus = store.snapshot?.focus, !focus.isEmpty {
-                    Section("Week focus") { Text(focus) }
-                }
-                Section {
-                    ForEach((store.snapshot?.todos ?? []).prefix(3)) { TaskRow(task: $0) }
-                    Button("+ To-do") { adding = true }
-                } header: {
-                    Text("To-dos")
-                }
-                if let waiting = store.snapshot?.waiting, !waiting.isEmpty {
-                    let overdue = waiting.filter { $0.overdue == true }.count
-                    Text("Waiting on \(waiting.count)" + (overdue > 0 ? " · \(overdue) overdue" : ""))
-                        .font(.footnote).foregroundStyle(overdue > 0 ? Color.orange : Color.secondary)
-                }
-                FreshnessLine()
+        List {
+            if let focus = store.snapshot?.focus, !focus.isEmpty {
+                Section("Week focus") { Text(focus) }
             }
-            .navigationTitle("Now")
-            .sheet(isPresented: $adding) { AddTodoView() }
-            .overlay {
-                if store.snapshot == nil {
-                    if store.isRefreshing { ProgressView() } else { Text("Open Kel Engage on your phone once so the lists reach the watch.").font(.footnote).multilineTextAlignment(.center) }
-                }
+            Section {
+                ForEach((store.snapshot?.todos ?? []).prefix(3)) { TaskRow(task: $0) }
+                Button("+ To-do") { adding = true }
+            } header: {
+                Text("To-dos")
+            }
+            if let waiting = store.snapshot?.waiting, !waiting.isEmpty {
+                let overdue = waiting.filter { $0.overdue == true }.count
+                Text("Waiting on \(waiting.count)" + (overdue > 0 ? " · \(overdue) overdue" : ""))
+                    .font(.footnote).foregroundStyle(overdue > 0 ? Color.orange : Color.secondary)
+            }
+            FreshnessLine()
+        }
+        .navigationTitle("Now")
+        .clockButton()
+        .sheet(isPresented: $adding) { AddTodoView() }
+        .overlay {
+            if store.snapshot == nil {
+                if store.isRefreshing { ProgressView() } else { Text("Open Kel Engage on your phone once so the lists reach the watch.").font(.footnote).multilineTextAlignment(.center) }
             }
         }
     }
@@ -109,17 +108,16 @@ struct ProjectsView: View {
     @Environment(WatchStore.self) private var store
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(store.snapshot?.groups ?? []) { group in
-                    if let next = group.items.first {
-                        Section(group.name) { TaskRow(task: next) }
-                    }
+        List {
+            ForEach(store.snapshot?.groups ?? []) { group in
+                if let next = group.items.first {
+                    Section(group.name) { TaskRow(task: next) }
                 }
-                FreshnessLine()
             }
-            .navigationTitle("Projects")
+            FreshnessLine()
         }
+        .navigationTitle("Projects")
+        .clockButton()
     }
 }
 
@@ -131,37 +129,36 @@ struct HealthView: View {
     @State private var noting = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let health = store.snapshot?.health {
-                    if let cal = health.calories, let eaten = cal.eaten {
-                        CaloriesRow(eaten: eaten, target: cal.target)
-                    }
-                    intervals
-                    if let plan = health.plan, !plan.isEmpty {
-                        Section("Today's training") {
-                            ForEach(plan) { item in PlanRow(item: item) }
-                        }
-                    }
-                    Section {
-                        Button("Weight") { weighing = true }
-                        Button("Meal note") { noting = true }
-                        if let recent = health.recent, !recent.isEmpty {
-                            NavigationLink("Recent meals") { RecentMealsView(meals: recent) }
-                        }
-                    } footer: {
-                        Text("These wait on your phone's Today for you to confirm.")
-                    }
-                } else {
-                    intervals
-                    Text("No health data yet. Open Kel Engage on your phone.").font(.footnote)
+        List {
+            if let health = store.snapshot?.health {
+                if let cal = health.calories, let eaten = cal.eaten {
+                    CaloriesRow(eaten: eaten, target: cal.target)
                 }
-                FreshnessLine()
+                intervals
+                if let plan = health.plan, !plan.isEmpty {
+                    Section("Today's training") {
+                        ForEach(plan) { item in PlanRow(item: item) }
+                    }
+                }
+                Section {
+                    Button("Weight") { weighing = true }
+                    Button("Meal note") { noting = true }
+                    if let recent = health.recent, !recent.isEmpty {
+                        NavigationLink("Recent meals") { RecentMealsView(meals: recent) }
+                    }
+                } footer: {
+                    Text("These wait on your phone's Today for you to confirm.")
+                }
+            } else {
+                intervals
+                Text("No health data yet. Open Kel Engage on your phone.").font(.footnote)
             }
-            .navigationTitle("Health")
-            .sheet(isPresented: $weighing) { WeightView(health: store.snapshot?.health) }
-            .sheet(isPresented: $noting) { MealNoteView() }
+            FreshnessLine()
         }
+        .navigationTitle("Health")
+        .clockButton()
+        .sheet(isPresented: $weighing) { WeightView(health: store.snapshot?.health) }
+        .sheet(isPresented: $noting) { MealNoteView() }
     }
 
     private var intervals: some View {
@@ -294,44 +291,43 @@ struct MoreView: View {
     @AppStorage("opensOnClock") private var opensOnClock = true
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("On the way") {
-                    if store.queue.isEmpty {
-                        Text("Nothing waiting").foregroundStyle(.secondary)
-                    }
-                    ForEach(store.queue) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.change.summary).lineLimit(2)
-                            Text(item.applied == true ? "saved" : item.isSent ? (item.change.waitsForPhone ? "sent · confirm on your phone" : "sent · waiting for your phone") : (item.lastError ?? "queued"))
-                                .font(.caption2).foregroundStyle(.secondary)
-                            if item.applied != true {
-                                Button("Cancel", role: .destructive) { Task { await store.cancel(item.cid) } }
-                                    .font(.caption)
-                            }
+        List {
+            Section("On the way") {
+                if store.queue.isEmpty {
+                    Text("Nothing waiting").foregroundStyle(.secondary)
+                }
+                ForEach(store.queue) { item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.change.summary).lineLimit(2)
+                        Text(item.applied == true ? "saved" : item.isSent ? (item.change.waitsForPhone ? "sent · confirm on your phone" : "sent · waiting for your phone") : (item.lastError ?? "queued"))
+                            .font(.caption2).foregroundStyle(.secondary)
+                        if item.applied != true {
+                            Button("Cancel", role: .destructive) { Task { await store.cancel(item.cid) } }
+                                .font(.caption)
                         }
                     }
                 }
-                Section {
-                    Toggle("Open on the clock", isOn: $opensOnClock)
-                }
-                Section {
-                    Button("Refresh") { Task { await store.refresh() } }
-                    LabeledContent("Server", value: store.server.label)
-                    Button("Unpair", role: .destructive) { confirmUnpair = true }
-                } footer: {
-                    Text("Unpairing forgets this watch's key. Revoke it on the work page too.")
-                }
-                Section("Testing") {
-                    Button(store.server == .staging ? "Use Kel Engage" : "Use staging") {
-                        store.switchServer(to: store.server == .staging ? .production : .staging)
-                    }
+            }
+            Section {
+                Toggle("Open on the clock", isOn: $opensOnClock)
+            }
+            Section {
+                Button("Refresh") { Task { await store.refresh() } }
+                LabeledContent("Server", value: store.server.label)
+                Button("Unpair", role: .destructive) { confirmUnpair = true }
+            } footer: {
+                Text("Unpairing forgets this watch's key. Revoke it on the work page too.")
+            }
+            Section("Testing") {
+                Button(store.server == .staging ? "Use Kel Engage" : "Use staging") {
+                    store.switchServer(to: store.server == .staging ? .production : .staging)
                 }
             }
-            .navigationTitle("More")
-            .confirmationDialog("Unpair this watch?", isPresented: $confirmUnpair) {
-                Button("Unpair", role: .destructive) { store.unpair() }
-            }
+        }
+        .navigationTitle("More")
+        .clockButton()
+        .confirmationDialog("Unpair this watch?", isPresented: $confirmUnpair) {
+            Button("Unpair", role: .destructive) { store.unpair() }
         }
     }
 }

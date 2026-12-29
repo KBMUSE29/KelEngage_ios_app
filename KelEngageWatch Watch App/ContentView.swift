@@ -12,18 +12,22 @@ struct ContentView: View {
     var body: some View {
         Group {
             if store.isPaired || isDemo {
-                TabView(selection: $page) {
-                    clock
-                        .task(id: scenePhase == .background) { if scenePhase == .background { HeartRate.shared.stop() } else if needsHeart { await HeartRate.shared.start() } }
-                        .onDisappear { HeartRate.shared.stop() }
-                        .tag(WatchPage.clock)
-                    NowView().tag(WatchPage.now)
-                    ProjectsView().tag(WatchPage.projects)
-                    HealthView().tag(WatchPage.health)
-                    MoreView().tag(WatchPage.more)
+                // One stack around all the pages: with one in each, jumping to a page that has a toolbar button crashes.
+                NavigationStack {
+                    TabView(selection: $page) {
+                        clock
+                            .task(id: scenePhase == .background) { if scenePhase == .background { HeartRate.shared.stop() } else if needsHeart { await HeartRate.shared.start() } }
+                            .onDisappear { HeartRate.shared.stop() }
+                            .tag(WatchPage.clock)
+                        NowView().tag(WatchPage.now)
+                        ProjectsView().tag(WatchPage.projects)
+                        HealthView().tag(WatchPage.health)
+                        MoreView().tag(WatchPage.more)
+                    }
+                    .tabViewStyle(.verticalPage)
+                    .environment(\.showClock) { withAnimation { page = .clock } }
+                    .sheet(isPresented: $notingMeal) { MealNoteView() }
                 }
-                .tabViewStyle(.verticalPage)
-                .sheet(isPresented: $notingMeal) { MealNoteView() }
             } else {
                 PairView()
             }
@@ -68,6 +72,27 @@ struct ContentView: View {
         #else
         false
         #endif
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var showClock: () -> Void = {}
+}
+
+extension View {
+    /// A button at the top left that goes straight back to the clock, however far the page is scrolled.
+    func clockButton() -> some View { modifier(ClockButton()) }
+}
+
+private struct ClockButton: ViewModifier {
+    @Environment(\.showClock) private var showClock
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Back to the clock", systemImage: "clock", action: showClock).labelStyle(.iconOnly)
+            }
+        }
     }
 }
 

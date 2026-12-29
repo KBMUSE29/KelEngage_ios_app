@@ -1,3 +1,7 @@
+New in build 21:
+- Watch: a clock button at the top left of Now, Projects, Health and More takes you straight back to the clock, however far
+  you've scrolled. To get it, update Engage in the iPhone's Watch app.
+
 New in build 20:
 - Watch: a dwarven clock is the first page, with turning gears, burning runes and swords for hands. Tap a corner wheel for Now,
   Projects, Health or a meal note. The swinging wheel below the middle opens More. It asks to read your heart rate, then pulses red with your latest one; say no and it stays blue. To

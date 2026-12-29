@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 5;
+const SEED_VERSION = 6;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -279,7 +279,7 @@ const SEED = [];
   // ======== Watch (Series 5, 44 mm: 184 × 224 pt) ========
   tab = 'watch'; W = 184; H = 224;
   const SC = 'KelEngageWatch Watch App/Screens.swift', IT = 'KelEngageWatch Watch App/IntervalTimer.swift', RC = 'KelEngageWatch Watch App/RunCueNotification.swift';
-  const wn = (title, isBack) => nav(title, isBack ? [back] : [], !isBack), dots = on => ({ t: 'tabbar', kids: [['Clock', 'watch-clock'], ['Now', 'watch-now'], ['Projects', 'watch-projects'], ['Health', 'watch-health'], ['More', 'watch-more']].map(([text, link], i) => ({ t: 'tab', text, link, icon: i === on + 1 ? 'circle.fill' : 'circle', ...(i === on + 1 ? { on: true } : {}) })) });
+  const wn = (title, isBack) => nav(title, [isBack ? back : bb('clock', 'watch-clock', { side: 'left' })], false), dots = on => ({ t: 'tabbar', kids: [['Clock', 'watch-clock'], ['Now', 'watch-now'], ['Projects', 'watch-projects'], ['Health', 'watch-health'], ['More', 'watch-more']].map(([text, link], i) => ({ t: 'tab', text, link, icon: i === on + 1 ? 'circle.fill' : 'circle', ...(i === on + 1 ? { on: true } : {}) })) });
   const wt = (t, d) => ({ t: 'row', title: t, lead: 'circle', ...(d ? { caption: d } : {}) }), fresh = txt('as of 6:02 PM\nchecked 2 minutes ago', 'footnote', { tint: 'secondary' });
   const wb = (text, link, more) => ({ t: 'button', text, style: 'bordered', full: true, ...go(link), ...more });
   group = 'Pages (swipe up and down)';
