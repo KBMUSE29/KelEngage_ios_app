@@ -1,4 +1,4 @@
-New in build 26 (iPhone):
+New in build 26:
 - Projects: tap a step's circle to check it off, or a done step's to put it back. Add steps, reorder them, make a new project, change its
   name, group or link, park it, close it or reopen it, reorder a group, and read its design notes.
 - Tasks: open one and tap Edit for its title, notes, due day, time, places, project, link and repeat. Also there: Next Action, Waiting on
