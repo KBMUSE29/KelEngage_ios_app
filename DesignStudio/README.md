@@ -64,6 +64,7 @@ because the app hides them until you pull down.
 Studio then saves a version, shows those screens as built, resolves the comments and clears the drawings. It does this when it opens, or in a
 few seconds if it's open and idle. Anything Kel changed after `read` is left alone. Never edit `design.json` by hand.
 If `Studio.swift` changed, Studio has to be quit and opened again.
+If Kel leaves Studio open, `--install` alone doesn't refresh it: it keeps the old screens until it's quit, or until a `done` list like the one in step 4 arrives.
 
 **Complication functions:** the hand-off lists the ones to build. Apple allows no custom watch faces, so a face
 Kel wants for real is built as a page of the Watch app, like the dwarven clock. When a

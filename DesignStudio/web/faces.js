@@ -103,7 +103,7 @@ const LAYOUTS = {
   Infograph: ['Clock hands, four corners and three inside', () => [P({ t: 'dial' }, 12, 32, 160, 160), slot('corner', 2, 2, 58, 58, 'tl'), slot('corner', 124, 2, 58, 58, 'tr'), slot('corner', 2, 164, 58, 58, 'bl'), slot('corner', 124, 164, 58, 58, 'br'), slot('circ', 34, 94, 36, 36), slot('circ', 114, 94, 36, 36), slot('circ', 74, 136, 36, 36)]],
   Photos: ['Time over a picture, one line', () => [P(DATE, 98, 12, 76), P({ t: 'faceTime', text: '10:09', size: 52 }, 24, 28, 150, 56), slot('inline', 10, 194, 164, 20)]],
   'Big Time': ['Time in the middle, two small and one line', () => [slot('inline', 12, 18, 160, 20), P({ t: 'faceTime', text: '10:09', size: 64 }, 6, 68, 170, 70), slot('circ', 28, 160, 50, 50), slot('circ', 106, 160, 50, 50)]],
-  Dwarven: ['Skeleton clock with sword hands, four wheels', () => [P({ t: 'text', text: 'MON 28', style: 'forge', align: 'center' }, 64, 11, 56), ...[[31, 31], [153, 31], [31, 193], [153, 193]].map(([x, y]) => slot('circ', x - 20, y - 20, 40, 40)), P({ t: 'text', text: '♥︎ 72', style: 'forge', align: 'center' }, 64, 195, 56)], { kind: 'forge' }],
+  Dwarven: ['The 3D clock in Engage: heart container, sword hands, four corners', () => [P({ t: 'text', text: 'MON 28', style: 'forge', align: 'center' }, 64, 4, 56), ...[[31, 31], [153, 31], [31, 193], [153, 193]].map(([x, y]) => slot('circ', x - 20, y - 20, 40, 40)), P({ t: 'text', text: '♥︎ 72', style: 'forge', align: 'center' }, 64, 202, 56)], { kind: 'forge3d' }],
   Blank: ['Just the time. Place the rest yourself', () => [P({ t: 'faceTime', text: '10:09', size: 46 }, 58, 20, 116, 50)]],
 };
 function newFace() {
