@@ -27,7 +27,7 @@ private struct TodayPage: View {
 
     @State private var shortcut: Shortcut?
 
-    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, review }
+    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, review, todos }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
     @State private var actions = DerivedModel<ActionsLists>("actions")
@@ -57,6 +57,7 @@ private struct TodayPage: View {
             .navigationDestination(item: $shortcut) { place in
                 switch place {
                 case .briefing: BriefingView()
+                case .todos: TodosView()
                 case .snapshot: SnapshotView()
                 case .projects: ProjectsView()
                 case .waiting: WaitingView()
@@ -82,6 +83,8 @@ private struct TodayPage: View {
         case .meal: sheet = .meal
         case .scan: sheet = .scan
         case .review: sheet = nil; shortcut = .review
+        case .week: sheet = nil; shortcut = .week
+        case .todos: sheet = nil; shortcut = .todos
         }
     }
     #endif

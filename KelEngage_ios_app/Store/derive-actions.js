@@ -229,7 +229,8 @@ var KEPhone = {
       return {
         id: t.id, title: NA.plainText(t.title || ''), due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
         minutes: typeof t.minutes === 'number' && t.minutes > 0 ? t.minutes : null, places: NA.placesOf(t),
-        repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null, project: p ? p.name || '' : null, hidden_until: t.hidden_until || null
+        repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null, project: p ? p.name || '' : null, hidden_until: t.hidden_until || null,
+        next: NA.checkNext(t) || null, quick: NA.isQuick(t), soon: NA.isDueSoon(t, today)
       };
     }
     var snap = NA.snapshot(S, today, 3, null);
@@ -291,7 +292,7 @@ var KEPhone = {
       plan: NA.planOf(S, p.id).map(function (t, i) {
         return {
           id: t.id, n: i + 1, title: NA.plainText(t.title || ''), status: t.status || 'queued',
-          minutes: t.minutes > 0 ? t.minutes : null, places: NA.fmtPlaces(t) || '', checklist: NA.checkCount(t) || '', took: NA.estTookLabel(t) || ''
+          minutes: t.minutes > 0 ? t.minutes : null, places: NA.fmtPlaces(t) || '', checklist: NA.checkCount(t) || '', took: NA.estTookLabel(t) || '', next: t.status === 'done' ? null : NA.checkNext(t) || null
         };
       })
     };
@@ -302,7 +303,7 @@ var KEPhone = {
    * it; the to-do's own link only when nothing else has it (Kel, 2026-12-26). null when the task is gone. */
   task: function (S, today, id) {
     var NA = this.NA || globalThis.NA;
-    var t = NA.byId(S.tasks, id); if (!t) return null;
+    var t = NA.byId(S.tasks, id); if (!t || t.status === 'archived') return null;
     var p = t.project_id ? NA.byId(S.projects, t.project_id) : null, view = NA.taskLinkView(t), notes = [];
     function part(q) { return { text: q.text, url: q.url || null }; }
     view.notes.forEach(function (b, i) {
@@ -311,8 +312,8 @@ var KEPhone = {
       b.items.forEach(function (item, n) { notes = notes.concat([part({ text: (n ? '\n' : '') + '\u2022 ' })], item.map(part)); });
     });
     return {
-      id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null, notes: notes, link: view.link,
-      checklist: NA.checklistOf(t).map(function (c) { return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, parts: view.steps[c.id].map(part) }; })
+      id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null, notes: notes, link: view.link, pinned: NA.isPinned(S, t.id),
+      checklist: NA.checklistOf(t).map(function (c) { return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, parts: view.steps[c.id].map(part), text: c.text || '' }; })
     };
   },
 

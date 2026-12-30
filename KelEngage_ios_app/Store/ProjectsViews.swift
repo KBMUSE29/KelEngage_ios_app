@@ -6,6 +6,8 @@ struct ProjectsView: View {
     @State private var model = DerivedModel<ProjectsLists>("projects")
     @State private var search = ""
     @AppStorage("projectsFilter") private var filter = Filter.active
+    @State private var adding = false
+    @State private var reordering: ProjectsLists.Group?
 
     enum Filter: String, CaseIterable { case active = "Active", quiet = "Quiet", parked = "Parked", done = "Done" }
 
@@ -20,16 +22,23 @@ struct ProjectsView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 }
+                NewProjectButton { adding = true }
                 if groups.isEmpty {
                     Text(search.isEmpty ? "No \(filter.rawValue.lowercased()) projects." : "No projects match “\(search)”.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(groups, id: \.0.id) { group, projects in
-                    Section(group.name) {
+                    Section {
                         ForEach(Array(projects.enumerated()), id: \.element.id) { k, project in
                             NavigationLink { ProjectView(id: project.id, name: project.name) } label: {
                                 ProjectLine(project: project, number: number(project, k))
                             }
+                        }
+                    } header: {
+                        HStack {
+                            Text(group.name)
+                            Spacer()
+                            if filter == .active, search.isEmpty, projects.count > 1 { ReorderButton { reordering = .init(id: group.id, name: group.name, projects: projects) } }
                         }
                     }
                 }
@@ -39,6 +48,10 @@ struct ProjectsView: View {
         }
         .navigationTitle("Projects")
         .appPage()
+        .sheet(isPresented: $adding) { ProjectFormSheet() }
+        .sheet(item: $reordering) { group in
+            ReorderSheet(title: "Reorder \(group.name)", rows: group.projects.map { .init(id: $0.id, title: $0.name) }) { .projectsOrder(group.id, $0, was: $1) }
+        }
     }
 
     /// The web app's filters: Quiet is any project with nothing checked off for two weeks or more.
@@ -64,6 +77,18 @@ struct ProjectsView: View {
         if filter == .active { return "\(k + 1)" }
         return p.priority == p.priority.rounded() ? "\(Int(p.priority))" : "\(p.priority)"
     }
+}
+
+private struct NewProjectButton: View {
+    @Environment(\.storeSave) private var save
+    let action: () -> Void
+    var body: some View { if save != nil { Section { Button("New Project", systemImage: "folder.badge.plus", action: action) } } }
+}
+
+private struct ReorderButton: View {
+    @Environment(\.storeSave) private var save
+    let action: () -> Void
+    var body: some View { if save != nil { Button("Reorder", action: action).font(.subheadline).textCase(nil) } }
 }
 
 struct ProjectLine: View {
@@ -107,6 +132,9 @@ struct ProjectView: View {
     let name: String
     @State private var model: DerivedModel<ProjectPage?>
     @AppStorage("planHideDone") private var hideDone = false
+    @State private var sheet: Sheet?
+
+    private enum Sheet: String, Identifiable { case edit, add, reorder; var id: String { rawValue } }
 
     init(id: String, name: String) {
         self.id = id
@@ -118,7 +146,11 @@ struct ProjectView: View {
         StoreGate(model: model) { page in
             if let page {
                 List {
-                    Section { header(page) }
+                    Section {
+                        header(page)
+                        NavigationLink { DesignView(id: id) } label: { Label("Design", systemImage: "doc.text") }
+                    }
+                    ProjectActions(page: page) { sheet = .edit }
                     Section {
                         if page.done > 0 { Toggle("Hide done steps (\(page.done))", isOn: $hideDone) }
                     } footer: {
@@ -127,11 +159,18 @@ struct ProjectView: View {
                             if !page.time_done.isEmpty { Text(DayText.sentence(page.time_done)) }
                         }
                     }
-                    Section("Plan") {
+                    Section {
                         let steps = page.plan.filter { !(hideDone && $0.status == "done") }
                         if page.plan.isEmpty { Text("The plan is empty.").foregroundStyle(.secondary) }
                         else if steps.isEmpty { Text("Every step is done.").foregroundStyle(.secondary) }
                         ForEach(steps) { StepRow(step: $0) }
+                        AddStepButton { sheet = .add }
+                    } header: {
+                        HStack {
+                            Text("Plan")
+                            Spacer()
+                            if page.plan.count(where: { $0.status != "done" }) > 1 { ReorderButton { sheet = .reorder } }
+                        }
                     }
                     StoreFooter()
                 }
@@ -139,8 +178,18 @@ struct ProjectView: View {
                 ContentUnavailableView("Project Not Found", systemImage: "folder", description: Text("It may have been removed in Kel Engage."))
             }
         }
-        .navigationTitle(name)
+        .navigationTitle((model.lists ?? nil)?.name ?? name)
         .appPage()
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .edit: ProjectFormSheet(id: id)
+            case .add: AddTaskSheet(source: .step(project: id))
+            case .reorder:
+                ReorderSheet(title: "Reorder Steps", rows: ((model.lists ?? nil)?.plan ?? []).filter { $0.status != "done" }.map { .init(id: $0.id, title: $0.title) }) {
+                    .planOrder(id, $0, was: $1)
+                }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -163,10 +212,62 @@ struct ProjectView: View {
     }
 }
 
-struct StepRow: View {
-    let step: ProjectPage.Step
+private struct AddStepButton: View {
+    @Environment(\.storeSave) private var save
+    let action: () -> Void
+    var body: some View { if save != nil { Button("Add Step", systemImage: "plus", action: action) } }
+}
+
+/// Edit, and park, close or bring back the project.
+private struct ProjectActions: View {
+    @Environment(\.storeSave) private var save
+    let page: ProjectPage
+    let edit: () -> Void
 
     var body: some View {
+        if let save {
+            Section {
+                Menu("Change Project", systemImage: "ellipsis.circle") {
+                    Button("Edit Name, Group or Link", systemImage: "pencil", action: edit)
+                    let parked = page.status == "parked", done = page.status == "done"
+                    if parked || done { Button(done ? "Reopen" : "Resume", systemImage: "play") { set("active", save) } }
+                    if !parked && !done { Button("Park", systemImage: "pause") { set("parked", save) } }
+                    if !done { Button("Close as Done", systemImage: "checkmark") { set("done", save) } }
+                }
+                .disabled(save.isBusy)
+            }
+        }
+    }
+
+    private func set(_ status: String, _ save: StoreSaveAction) { save.run(.projectStatus(page.id, status), undo: .projectStatus(page.id, page.status)) }
+}
+
+/// A step's circle checks it off, or puts a done one back; the rest of the row opens its details (fb-imyacapbyfdfae).
+struct StepRow: View {
+    let step: ProjectPage.Step
+    @Environment(\.storeSave) private var save
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if step.status != "done" {
+                CheckOffCircle(id: step.id, title: step.title)
+            } else if let save {
+                Button { save.run(.uncheck(step.id)) } label: {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .disabled(save.isBusy)
+                .accessibilityLabel("Done: \(step.title)")
+                .accessibilityHint("Puts it back in the plan")
+                .padding(.leading, -11)
+                .padding(.vertical, -6)
+            }
+            words.opensTask(step.id)
+        }
+        .checkOffSwipe(step.id, isDone: step.status == "done")
+    }
+
+    private var words: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(step.n)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 18, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
@@ -177,15 +278,15 @@ struct StepRow: View {
                 if step.status != "done" {
                     let meta = [step.minutes.map(DayText.minutes), step.places.isEmpty ? nil : step.places.capitalized].compactMap { $0 }
                     if !meta.isEmpty { Text(meta.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
-                    if !step.checklist.isEmpty { Text("Checklist \(step.checklist.lowercased())").font(.caption).foregroundStyle(.secondary) }
+                    if !step.checklist.isEmpty {
+                        Text("Checklist \(step.checklist.lowercased())" + (step.next.map { " · next: \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
                 if !step.took.isEmpty { Text(DayText.sentence(step.took)).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 4)
             StatusPill(status: step.status)
         }
-        .opensTask(step.id)
-        .checkOffSwipe(step.id, isDone: step.status == "done")
     }
 }
 

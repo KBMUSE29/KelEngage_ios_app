@@ -35,7 +35,7 @@ struct LogHost: ViewModifier {
                 case .meal: LogMealSheet(log: record)
                 case .draft(let draft): LogMealSheet(draft: draft, log: record)
                 case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
-                case .todo: AddTodoSheet { record($0) }
+                case .todo: if storeSave != nil { AddTaskSheet() } else { AddTodoSheet { record($0) } }
                 case .exercise: LogExerciseSheet()
                 }
             }

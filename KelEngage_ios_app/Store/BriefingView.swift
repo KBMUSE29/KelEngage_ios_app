@@ -8,7 +8,9 @@ struct BriefingData: Decodable {
     struct Item: Decodable, Identifiable {
         let text: String, detail: String, when: String, flag: Bool
         let link: String?
-        var id: String { text + "|" + detail + "|" + when }
+        /// Where it is in the briefing, whether it's an email, and whether it's already a to-do.
+        var ref: String? = nil, mail: Bool? = nil, todo: Bool? = nil
+        var id: String { ref ?? text + "|" + detail + "|" + when }
     }
     struct Section: Decodable, Identifiable { let key: String, title: String, items: [Item]; var id: String { key + title } }
     struct Earlier: Decodable, Identifiable { let id: String, title: String, created: String }
@@ -23,6 +25,9 @@ struct BriefingData: Decodable {
 struct BriefingView: View {
     @State private var model: DerivedModel<BriefingData>
     @State private var asking: AskSubject?
+    @State private var making: Making?
+
+    private struct Making: Identifiable { let id: String }
     private let isEarlier: Bool
 
     init(id: String? = nil) {
@@ -48,7 +53,7 @@ struct BriefingView: View {
                     ForEach(b.sections) { sec in
                         SwiftUI.Section {
                             ForEach(sec.items) { item in
-                                BriefingRow(item: item) { asking = .briefing(item, section: sec.title, from: b.title) }
+                                BriefingRow(item: item, ask: { asking = .briefing(item, section: sec.title, from: b.title) }, makeTodo: item.ref.map { ref in { making = .init(id: ref) } })
                             }
                         } header: {
                             HStack {
@@ -80,6 +85,7 @@ struct BriefingView: View {
         .navigationTitle("Briefing")
         .appPage()
         .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
+        .sheet(item: $making) { AddTaskSheet(source: .briefing(ref: $0.id)) }
     }
 
     static func time(_ iso: String) -> Date? {
@@ -92,6 +98,8 @@ struct BriefingView: View {
 private struct BriefingRow: View {
     let item: BriefingData.Item
     let ask: () -> Void
+    let makeTodo: (() -> Void)?
+    @Environment(\.storeSave) private var save
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -103,11 +111,18 @@ private struct BriefingRow: View {
                     Text(item.text)
                 }
                 if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary) }
+                if item.todo == true { HStack(spacing: 4) { Image(systemName: "checkmark"); Text("On your list") }.font(.caption).foregroundStyle(.green) }
             }
             Spacer(minLength: 4)
             if !item.when.isEmpty { Text(item.when).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
-            Button("Ask Claude about this", systemImage: "sparkles", action: ask)
-                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
+            Menu("More for this item", systemImage: "ellipsis.circle") {
+                Button("Ask Claude", systemImage: "sparkles", action: ask)
+                if save != nil, let makeTodo, item.todo != true { Button("Make a To-Do", systemImage: "plus", action: makeTodo) }
+                if let save, let ref = item.ref, item.mail == true {
+                    Button("Mark Handled", systemImage: "envelope.open") { save.run(.emailDone(ref), undo: .emailUndo(ref)) }
+                }
+            }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
         }
     }
 }

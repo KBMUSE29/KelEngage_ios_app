@@ -21,7 +21,10 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   - `Rules.swift`, `derive-actions.js` — Engage web's rules (`engage-rules.js`) in JavaScriptCore, so the lists match the
     web app's. One context, made once; the state goes in as JSON text once per change. Never in widgets.
   - `ActionsViews.swift` — Snapshot (Projects or Tasks, Next Action, focus, Waiting count) and To-dos (search, soonest
-    due first, repeating ones hidden until due), opened from Today. No saves: changes still go through the inbox.
+    due first, repeating ones hidden until due), opened from Today.
+  - `derive-tasks.js`, `TaskSaves.swift` — changing tasks, checklists, Next Action, projects, briefing items, targets and
+    streaks (build 26). The rules work out every op; an edit carries the form as it opened, so nothing newer is overwritten.
+    Screens: `TaskEditViews.swift`, `ProjectEditViews.swift`, `HistoryView.swift`, `TargetsSheet.swift`.
   - `Rules/` — **not committed** (KelEngage is private): `scripts/rules-bundle.sh` makes it from
     `~/Documents/repos/KelEngage` (`node tools/ios-rules.js`). Run it before building; without it the screens say the
     rules are missing. The tests replay `engage-rules-vectors.json`, Engage web's made-up calls, in JavaScriptCore.

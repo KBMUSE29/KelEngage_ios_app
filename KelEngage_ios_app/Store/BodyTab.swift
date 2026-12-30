@@ -56,10 +56,13 @@ private struct BodyPage: View {
     @State private var model: DerivedModel<DayLog>
     @State private var trends: DerivedModel<TrendsData>
     @State private var today = DerivedModel<StoreToday>("today")
+    @State private var streaks: DerivedModel<StreaksData>
+    @State private var runs = DerivedModel<RunStats?>("runStats")
     @State private var editing: DayLog.Meal?
     @State private var editingWeight: DayLog.Weight?
     @State private var editingExercise: DayLog.Exercise?
     @State private var link: BodyLink?
+    @State private var settingTargets = false
 
     enum BodyLink: Hashable { case recent, recipes, mealPlan, groceries, plan, runs, routes }
 
@@ -69,6 +72,7 @@ private struct BodyPage: View {
         _sheet = sheet
         _range_ = range_
         _model = State(initialValue: DerivedModel<DayLog>("day", arg: day))
+        _streaks = State(initialValue: DerivedModel<StreaksData>("streaks", arg: day))
         _trends = State(initialValue: DerivedModel<TrendsData>("trends", arg: String(range)))
     }
 
@@ -86,6 +90,7 @@ private struct BodyPage: View {
             }
             .listSectionSpacing(.compact)
             .sheet(item: $editing) { MealEditSheet(meal: $0) }
+            .sheet(isPresented: $settingTargets) { TargetsSheet() }
             .sheet(item: $editingWeight) { WeightEditSheet(weight: $0, unit: log.weight_unit ?? "lb") }
             .sheet(item: $editingExercise) { ExerciseEditSheet(exercise: $0, day: log.day, distanceUnit: log.distance_unit ?? "mi") }
             .navigationDestination(item: $link) { place in
@@ -102,11 +107,17 @@ private struct BodyPage: View {
         }
         .onChange(of: copy.revision, initial: true) {
             trends.update(copy: copy)
+            if section != .weight { streaks.update(copy: copy) }
+            if section == .exercise { runs.update(copy: copy) }
             today.update(copy: copy)
         }
     }
 
     // MARK: Pieces
+
+    @ViewBuilder private func targetsButton(_ isSet: Bool) -> some View {
+        if save != nil { Button(isSet ? "Change Targets and Goal" : "Set Daily Targets", systemImage: "target") { settingTargets = true } }
+    }
 
     private func dayRow(_ log: DayLog) -> some View {
         HStack {
@@ -138,8 +149,9 @@ private struct BodyPage: View {
                     Text("Protein \(s.protein)% · Carbs \(s.carbs)% · Fat \(s.fat)%").font(.caption).foregroundStyle(.secondary)
                 }
             } else if !log.has_targets {
-                Text("Set your daily targets in Kel Engage to see the day against them.").font(.callout).foregroundStyle(.secondary)
+                Text("Set your daily targets to see the day against them.").font(.callout).foregroundStyle(.secondary)
             }
+            targetsButton(log.has_targets)
         }
         if log.is_today {
             Section {
@@ -159,6 +171,7 @@ private struct BodyPage: View {
                 .padding(.vertical, 4)
             }
         }
+        StreakSection(streaks: streaks.lists)
         if log.food.isEmpty {
             Section { Text(log.is_today ? "No food logged today yet." : "No food logged this day.").foregroundStyle(.secondary) }
         }
@@ -243,6 +256,8 @@ private struct BodyPage: View {
             }
             .padding(.vertical, 4)
         }
+        StreakSection(streaks: streaks.lists, showsTraining: true)
+        RunStatsSection(stats: runs.lists ?? nil)
         if let t = trends.lists {
             Section("Trends") {
                 rangePicker
@@ -269,6 +284,7 @@ private struct BodyPage: View {
             }
             if let t, !t.weight_month.isEmpty { Text(t.weight_month).font(.subheadline) }
             Button("Weigh In", systemImage: "scalemass") { sheet = .weight }
+            targetsButton(log.has_targets)
         }
         if let t {
             Section("Trend") {

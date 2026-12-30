@@ -6,8 +6,16 @@ struct TaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: DerivedModel<TaskDetail?>
     @State private var asking: AskSubject?
+    @State private var sheet: Sheet?
+    private let id: String
+    /// Runs after this sheet closes, so its note and Undo show on the screen underneath.
+    private let remove: (() -> Void)?
 
-    init(id: String) {
+    private enum Sheet: String, Identifiable { case edit, wait; var id: String { rawValue } }
+
+    init(id: String, remove: (() -> Void)? = nil) {
+        self.id = id
+        self.remove = remove
         _model = State(initialValue: DerivedModel<TaskDetail?>("task", arg: id))
     }
 
@@ -26,6 +34,12 @@ struct TaskSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .edit: TaskEditSheet(id: id)
+                case .wait: WaitSheet(id: id, title: (model.lists ?? nil)?.title ?? "")
+                }
+            }
         }
     }
 
@@ -42,18 +56,16 @@ struct TaskSheet: View {
                     Link(destination: url) { Label("Open \(link.text)", systemImage: "safari").lineLimit(1).truncationMode(.middle) }
                 }
                 Button("Ask Claude", systemImage: "sparkles") { asking = .task(task.id, task.title) }
+                if task.status != "done" { EditButtonRow { sheet = .edit } }
             }
             if !task.notes.isEmpty {
                 Section("Notes") {
                     LinkedText(parts: task.notes).textSelection(.enabled)
                 }
             }
-            if !task.checklist.isEmpty {
-                Section("Checklist") {
-                    ForEach(task.checklist) { item in
-                        CheckStepRow(task: task.id, item: item)
-                    }
-                }
+            ChecklistSection(task: task)
+            if task.status != "done" {
+                TaskActions(task: task, wait: { sheet = .wait }, remove: remove.map { remove in { dismiss(); remove() } })
             }
         }
     }
@@ -62,6 +74,58 @@ struct TaskSheet: View {
     static func url(_ part: TaskDetail.Part) -> URL? {
         guard let s = part.url, let url = URL(string: s), url.scheme?.lowercased() == "https", url.host() != nil else { return nil }
         return url
+    }
+}
+
+private struct EditButtonRow: View {
+    @Environment(\.storeSave) private var save
+    let action: () -> Void
+    var body: some View { if save != nil { Button("Edit", systemImage: "pencil", action: action) } }
+}
+
+private struct ChecklistSection: View {
+    @Environment(\.storeSave) private var save
+    let task: TaskDetail
+
+    var body: some View {
+        let canEdit = save != nil && task.status != "done"
+        if canEdit || !task.checklist.isEmpty {
+            Section("Checklist") {
+                ForEach(task.checklist) { item in
+                    CheckStepRow(task: task.id, item: item)
+                }
+                if canEdit {
+                    AddCheckItem(id: task.id)
+                    if !task.checklist.isEmpty { NavigationLink("Edit Checklist") { ChecklistEditor(id: task.id) } }
+                }
+            }
+        }
+    }
+}
+
+/// Next Action, Waiting, its place in the list, and Remove.
+private struct TaskActions: View {
+    @Environment(\.storeSave) private var save
+    let task: TaskDetail
+    let wait: () -> Void
+    let remove: (() -> Void)?
+
+    var body: some View {
+        if let save {
+            Section {
+                if task.status == "waiting" {
+                    Label("Waiting on someone", systemImage: "hourglass").foregroundStyle(.orange)
+                } else {
+                    let pinned = task.pinned == true
+                    Button(pinned ? "Take Off Next Action" : "Make It Next Action", systemImage: pinned ? "star.slash" : "star") { save.run(.next(task.id, !pinned)) }
+                    Button("Waiting on Someone", systemImage: "hourglass", action: wait)
+                    Button("Move to Top", systemImage: "arrow.up.to.line") { save.run(.taskMove(task.id, toTop: true)) }
+                    Button("Move to Bottom", systemImage: "arrow.down.to.line") { save.run(.taskMove(task.id, toTop: false)) }
+                }
+                if let remove { Button("Remove", systemImage: "archivebox", role: .destructive, action: remove).foregroundStyle(.red) }
+            } footer: { Text("Remove takes it off your lists; nothing is deleted.") }
+            .disabled(save.isBusy)
+        }
     }
 }
 
@@ -142,6 +206,7 @@ extension View {
 
 private struct OpensTask: ViewModifier {
     let id: String
+    @Environment(\.storeSave) private var save
     @State private var shown = false
 
     func body(content: Content) -> some View {
@@ -149,6 +214,6 @@ private struct OpensTask: ViewModifier {
             content.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $shown) { TaskSheet(id: id) }
+        .sheet(isPresented: $shown) { TaskSheet(id: id, remove: save.map { save in { save.run(.taskRemove(id), undo: .taskRestore(id)) } }) }
     }
 }

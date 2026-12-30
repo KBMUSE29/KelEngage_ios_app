@@ -32,6 +32,12 @@ enum NoticePlan {
     }
 
     static let idPrefix = "kel."
+    /// The page a tapped notice opens; nil for one that only opens the app.
+    static func place(_ id: String) -> AppRouter.Place? {
+        if id.hasPrefix(idPrefix + "due.") { return .todos }
+        if id.hasPrefix(idPrefix + "week.") || id.hasPrefix(idPrefix + "date.") { return .week }
+        return nil
+    }
     /// iOS keeps 64 per app; a few are left for the run guide.
     static let limit = 58
     private static let days = 30

@@ -8,7 +8,7 @@ import SwiftUI
 /// A place a shortcut asks the app to open.
 @Observable final class AppRouter {
     static let shared = AppRouter()
-    enum Place: Equatable { case meal, scan, review }
+    enum Place: Equatable { case meal, scan, review, week, todos }
     var place: Place?
     /// Settings or Feedback, over whatever page is showing.
     var sheet: AppSheet?

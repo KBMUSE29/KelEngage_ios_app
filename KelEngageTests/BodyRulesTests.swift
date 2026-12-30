@@ -145,7 +145,7 @@ struct BodyRulesTests {
         let food = ScannedFood(barcode: "0123456789012", name: "Granola bar", quantity: "1 bar (40 g)", servings: 2, calories: 380,
                                protein: 8, carbs: 50, fat: 14, date: "2026-12-23")
         let (plan, d) = try Self.save(.scannedFood(food))
-        #expect(plan.note == "Granola bar logged" && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(380))
+        #expect(plan.note.hasPrefix("Granola bar logged") && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(380))
         #expect(Self.list(d?["items"]).first?.object?["quantity"] == Self.s("2 × 1 bar (40 g)"))
         #expect(Self.list(d?["items"]).first?.object?["foodId"] == Self.s("off:0123456789012"))
         Self.envelopeIsWebs(d, source: "barcode")
@@ -153,7 +153,7 @@ struct BodyRulesTests {
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func aRecentMealIsACopyOfTheUsualOne() throws {
         let (plan, d) = try Self.save(.recentMeal(key: "big lunch", date: "2026-12-23"))
-        #expect(plan.note == "Big lunch logged" && d?["calories"] == Self.n(2500) && d?["date"] == Self.s("2026-12-23"))
+        #expect(plan.note.hasPrefix("Big lunch logged · ") && d?["calories"] == Self.n(2500) && d?["date"] == Self.s("2026-12-23"))
         Self.envelopeIsWebs(d, source: "copy")
         let (gone, _) = try Self.save(.recentMeal(key: "gone", date: "2026-12-23"))  // deleted, so not recent
         #expect(gone.ops.isEmpty && gone.problem != nil)
@@ -263,7 +263,7 @@ struct BodyRulesTests {
 
     @Test(.enabled(if: Rules.shared.isAvailable)) func aMealEnteredByHandIsSavedWithItsNumbers() throws {
         let (plan, d) = try Self.save(.typedMeal(.init(description: "Toast", calories: "250", protein: "8", carbs: "", fat: "4,5", date: "2026-12-23")))
-        #expect(plan.note == "Meal saved" && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(250))
+        #expect(plan.note.hasPrefix("Meal saved") && d?["type"] == Self.s("meal") && d?["calories"] == Self.n(250))
         #expect(d?["carbs"] == Self.n(0) && d?["items"] == .array([]))      // a blank macro counts as 0
         Self.envelopeIsWebs(d, source: "manual")
         let (none, _) = try Self.save(.typedMeal(.init(description: "Toast", calories: "", protein: "", carbs: "", fat: "", date: "2026-12-23")))
@@ -348,7 +348,7 @@ struct BodyRulesTests {
 
         let edit = StoreCopy.Save.MealEdit(description: "Toast", calories: 210, protein: 8, carbs: 15, fat: 7, items: one.items, as_recipe: true)
         let (plan, _) = try Self.save(.editMeal("e8", edit), extra: [toast])
-        #expect(plan.note == "Meal saved, and kept as a recipe" && plan.ops.count == 2)
+        #expect(plan.note.hasPrefix("Meal saved, and kept as a recipe") && plan.ops.count == 2)
         #expect(plan.ops.first?.object?["path"].flatMap { if case .string(let p) = $0 { p.hasPrefix("recipes/rc") } else { false } } == true)
         let saved = plan.ops.last?.object?["data"]?.object
         #expect(Self.list(saved?["items"]).count == 2 && saved?["calories"] == Self.n(210))
@@ -375,7 +375,7 @@ struct BodyRulesTests {
         let meal = StoreCopy.Save.EstimatedMeal(description: "Pizza", date: "2026-12-23", calories: "570", protein: "24", carbs: "70", fat: "20",
                                                 items: checked?.items ?? [], raw: raw, as_recipe: true, recipe_id: "rc-made-up-1")
         let (plan, _) = try Self.save(.estimatedMeal(meal))
-        #expect(plan.note == "Meal saved, and kept as a recipe" && plan.ops.count == 2)
+        #expect(plan.note.hasPrefix("Meal saved, and kept as a recipe") && plan.ops.count == 2)
         #expect(plan.ops.first?.object?["path"] == Self.s("recipes/rc-made-up-1"))
         let d = plan.ops.last?.object?["data"]?.object
         #expect(d?["source"] == Self.s("ai-assisted") && d?["calories"] == Self.n(570) && d?["rawEstimate"] == raw)

@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.notification.request.identifier.hasPrefix(NoticePlan.idPrefix) else { return }
-        await UIApplication.shared.open(AppSync.webApp)
+        if let place = NoticePlan.place(response.notification.request.identifier) { AppRouter.shared.place = place }
     }
 }
 #endif

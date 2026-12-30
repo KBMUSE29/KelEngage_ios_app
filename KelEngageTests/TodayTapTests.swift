@@ -112,3 +112,53 @@ struct BodyListTapTests {
         try await tap("3.11 mi", in: view, opens: "Avg Pace")
     }
 }
+
+/// A project's step is checked off by its circle, and the rest of the row still opens its details (fb-imyacapbyfdfae).
+@MainActor
+struct StepTapTests {
+    @Test func aStepsCircleChecksItOffOnTheProjectPage() async throws {
+        let step = ProjectPage.Step(id: "s1", n: 1, title: "Measure made up", status: "next", minutes: nil, places: "", checklist: "", took: "")
+        var asked: [StoreCopy.Save] = []
+        let view = List { StepRow(step: step) }
+            .environment(StoreCopy(file: nil, isOn: { false }, changes: { StoreChanges(docs: [], seq: $0, more: false) })).environment(UploadStore())
+            .environment(\.storeSave, StoreSaveAction(save: { request, _, _ in asked.append(request) }, isBusy: false))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        var circle: NSObject?
+        for _ in 0..<50 where circle == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            circle = TodayTapTests.find("Check off", in: window) ?? TodayTapTests.find("Done", in: window)
+        }
+        #expect(try #require(circle, "no circle on the step").accessibilityActivate())
+        for _ in 0..<40 where asked.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(asked.count == 1)
+    }
+}
+
+/// The streaks and run stats show in a List, and show nothing without data (in build 26's first try they never appeared).
+@MainActor
+struct BodySectionTests {
+    @Test func streaksAndRunStatsShowInAList() async throws {
+        let run = RunStats.Run(id: "r", name: "Running", day: "2026-12-20", distance: "5 km", time: "30 min", pace: "6:00 /km", versus: "")
+        let stats = RunStats(week: "5 km", last_week: "0 km", month: "5 km", month_runs: 1, month_pace: "", last_month: "0 km", last_month_runs: 0, count: 1, total: "5 km",
+                             best_pace: "6:00 /km", average_pace: "6:00 /km", longest: "5 km", longest_day: "2026-12-20", runs: [run])
+        let streaks = StreaksData(day: "2026-12-20", done: false, complete: true, rest: false, current: 2, best: 4, training: .init(current: 3, best: 3, next: 7))
+        let view = NavigationStack { List { StreakSection(streaks: streaks, showsTraining: true); RunStatsSection(stats: stats) } }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for label in ["Training streak", "Logging streak", "Longest run", "All Run Stats"] {
+            var row: NSObject?
+            for _ in 0..<50 where row == nil {
+                row = TodayTapTests.find(label, in: window)
+                if row == nil { try await Task.sleep(for: .milliseconds(100)) }
+            }
+            #expect(row != nil, "\(label) isn't shown")
+        }
+    }
+}

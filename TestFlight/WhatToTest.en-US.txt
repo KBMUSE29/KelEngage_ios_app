@@ -1,3 +1,18 @@
+New in build 26 (iPhone):
+- Projects: tap a step's circle to check it off, or a done step's to put it back. Add steps, reorder them, make a new project, change its
+  name, group or link, park it, close it or reopen it, reorder a group, and read its design notes.
+- Tasks: open one and tap Edit for its title, notes, due day, time, places, project, link and repeat. Also there: Next Action, Waiting on
+  Someone, Move to Top or Bottom, and Remove (with Undo; nothing is deleted).
+- Checklists: add items, tap Edit Checklist to rename, remove, reorder, untick all or clear what's ticked. To-dos show their next item.
+- Add To-Do has every detail, and can start as waiting on someone, with quick follow-up days.
+- Snapshot: Choose your Next Action list. To-dos: filter by Quick, Due Soon or place, reorder, and move everything past due to today.
+- Briefing: the button on each item makes it a to-do, asks Claude, or marks an email handled.
+- History (from Snapshot): what you finished, day by day, with search.
+- Body: set your daily targets and goal weight, with a calorie calculator; logging and training streaks with Done Logging Today; run stats
+  with each run against the one before; and a saved meal says how many calories are left.
+- Log Exercise: describe a workout and Fill In with AI. Until the Companion has it, it says it isn't set up yet.
+- Tapping a notification opens the right page here instead of the web app. The Soul widget's Write starts a voice chat in Claude.
+
 New in build 25:
 - Watch: the balance wheel is back below the middle of the clock, swinging back and forth with a coiling spring. It opens More.
 - The heart is now a glossy red heart in a silver frame, and still opens More.

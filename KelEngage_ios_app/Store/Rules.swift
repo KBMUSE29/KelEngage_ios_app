@@ -31,7 +31,7 @@ final class Rules {
         ctx.evaluateScript(derive, withSourceURL: deriveURL)
         // Body, Mind and Briefing (derive-body.js) add to KEPhone.
         // Then training, recipe and Card Palace changes (derive-plan.js), the journal (derive-journal.js) Ask Claude (derive-ask.js), Feedback (derive-feedback.js), lessons and songs (derive-soul.js) and the Weekly Review (derive-week.js).
-        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask", "derive-feedback", "derive-soul", "derive-week", "derive-meals", "derive-activity"] {
+        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask", "derive-feedback", "derive-soul", "derive-week", "derive-meals", "derive-activity", "derive-tasks"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "js"), let more = try? String(contentsOf: url, encoding: .utf8) {
                 ctx.evaluateScript(more, withSourceURL: url)
             } else {
@@ -100,6 +100,10 @@ struct ActionsLists: Decodable, Equatable {
         let `repeat`: String?
         let project: String?
         let hidden_until: String?
+        /// The next checklist item, and whether the web's Quick and Due soon filters keep it.
+        var next: String? = nil
+        var quick: Bool? = nil
+        var soon: Bool? = nil
     }
     struct Todos: Decodable, Equatable { let top: [Item]; let total: Int }
     struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let total: Int; let items: [Item] }
@@ -163,6 +167,7 @@ struct ProjectPage: Decodable, Equatable {
         let places: String
         let checklist: String
         let took: String
+        var next: String? = nil
     }
     let id: String
     let name: String
@@ -210,6 +215,8 @@ struct TaskDetail: Decodable, Equatable {
         let done: Bool
         /// The step's sentence with its links in place; an address linked before it stays plain words.
         let parts: [Part]
+        /// Exactly as saved, for changing it.
+        var text: String? = nil
     }
     let id: String
     let title: String
@@ -218,4 +225,5 @@ struct TaskDetail: Decodable, Equatable {
     let notes: [Part]
     let link: Part?
     let checklist: [CheckItem]
+    var pinned: Bool? = nil
 }

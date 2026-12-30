@@ -35,6 +35,7 @@ struct SnapshotView: View {
     @Environment(StoreCopy.self) private var copy
     @State private var model = DerivedModel<ActionsLists>("actions")
     @AppStorage("snapshotView") private var view = SnapshotMode.projects
+    @State private var picking = false
 
     enum SnapshotMode: String, CaseIterable { case projects = "Projects", tasks = "Tasks" }
 
@@ -45,7 +46,10 @@ struct SnapshotView: View {
                 if !lists.focus.isEmpty {
                     Section { Label(lists.focus, systemImage: "scope").font(.callout) } header: { Text("This week's focus") }
                 }
-                Section { NavigationLink { WeeklyReviewView() } label: { Label("Weekly Review", systemImage: "calendar.badge.checkmark") } }
+                Section {
+                    NavigationLink { WeeklyReviewView() } label: { Label("Weekly Review", systemImage: "calendar.badge.checkmark") }
+                    NavigationLink { HistoryView() } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                }
                 if lists.waiting > 0 {
                     Section {
                         NavigationLink { WaitingView() } label: {
@@ -55,9 +59,7 @@ struct SnapshotView: View {
                         }
                     }
                 }
-                if !lists.next_five.isEmpty {
-                    Section("Next Action") { LeavingForEach(items: lists.next_five) { ActionRow(item: $0, showsProject: true) } }
-                }
+                NextActionSection(items: lists.next_five) { picking = true }
                 Section {
                     Picker("Show", selection: $view) { ForEach(SnapshotMode.allCases, id: \.self) { Text($0.rawValue) } }
                         .pickerStyle(.segmented)
@@ -71,6 +73,7 @@ struct SnapshotView: View {
         }
         .navigationTitle("Snapshot")
         .appPage()
+        .sheet(isPresented: $picking) { NextActionPicker() }
     }
 
     @ViewBuilder
@@ -143,19 +146,23 @@ struct TodosView: View {
     @State private var search = ""
     @State private var showLater = false
     @AppStorage("todosDueFirst") private var dueFirst = false
+    @State private var filter = TodoFilter.all
+    @State private var reordering = false
 
     var body: some View {
         StoreGate(model: model) { lists in
-            let list = ordered(lists).filter { search.isEmpty || $0.title.localizedStandardContains(search) }
+            let list = ordered(lists).filter { filter.keeps($0) && (search.isEmpty || $0.title.localizedStandardContains(search)) }
             List {
                 if lists.read_only { ReadOnlyBanner() }
                 Section {
+                    if !lists.all_todos.isEmpty { TodoFilterRow(todos: lists.all_todos, filter: $filter) }
                     if lists.all_todos.contains(where: { $0.due != nil }) { Toggle("Soonest due first", isOn: $dueFirst) }
+                    TodoOrderButtons(todos: lists.all_todos) { reordering = true }
                 } footer: {
                     if !lists.todos_time.isEmpty { Text(lists.todos_time) }
                 }
                 Section {
-                    if list.isEmpty { Text(search.isEmpty ? "No to-dos." : "No to-dos match.").foregroundStyle(.secondary) }
+                    if list.isEmpty { Text(search.isEmpty && filter == .all ? "No to-dos." : "No to-dos match.").foregroundStyle(.secondary) }
                     LeavingForEach(items: list) { ActionRow(item: $0) }
                 } header: {
                     TodosHeader(lists: lists)
@@ -181,12 +188,89 @@ struct TodosView: View {
         }
         .navigationTitle("To-dos")
         .appPage()
+        .sheet(isPresented: $reordering) {
+            ReorderSheet(title: "Reorder To-Dos", rows: (model.lists?.all_todos ?? []).map { .init(id: $0.id, title: $0.title) }) { .todosOrder($0, was: $1) }
+        }
     }
 
     private func ordered(_ lists: ActionsLists) -> [ActionsLists.Item] {
         guard dueFirst else { return lists.all_todos }
         let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return lists.due_first.compactMap { byID[$0] }
+    }
+}
+
+/// Which to-dos show: all, the web's Quick and Due soon, or one place.
+enum TodoFilter: Hashable {
+    case all, quick, soon, place(String)
+
+    func keeps(_ item: ActionsLists.Item) -> Bool {
+        switch self {
+        case .all: true
+        case .quick: item.quick == true
+        case .soon: item.soon == true
+        // A to-do with no place can be done anywhere.
+        case .place(let place): item.places.isEmpty || item.places.contains(place)
+        }
+    }
+}
+
+private struct TodoFilterRow: View {
+    let todos: [ActionsLists.Item]
+    @Binding var filter: TodoFilter
+
+    var body: some View {
+        let places = Set(todos.flatMap(\.places)).sorted()
+        ChipRow(options: [(TodoFilter.all, "All"), (.quick, "Quick · \(count(.quick))"), (.soon, "Due Soon · \(count(.soon))")] + places.map { (.place($0), $0.capitalized) },
+                isOn: { $0 == filter }, tap: { filter = $0 == filter ? .all : $0 })
+    }
+
+    private func count(_ f: TodoFilter) -> Int { todos.count(where: f.keeps) }
+}
+
+/// Reorder, and everything past due moved to today.
+private struct TodoOrderButtons: View {
+    @Environment(\.storeSave) private var save
+    let todos: [ActionsLists.Item]
+    let reorder: () -> Void
+
+    var body: some View {
+        if let save {
+            let today = ISO8601.localDay()
+            let late = Dictionary(todos.compactMap { t in t.due.flatMap { $0 < today ? (t.id, $0) : nil } }, uniquingKeysWith: { a, _ in a })
+            if !late.isEmpty {
+                Button("Move \(late.count) Past Due to Today", systemImage: "calendar.badge.exclamationmark") { save.run(.overdueToday, undo: .overdueUndo(late, movedTo: today)) }
+                    .disabled(save.isBusy)
+            }
+            if todos.count > 1 { Button("Reorder", systemImage: "arrow.up.arrow.down", action: reorder) }
+        }
+    }
+}
+
+/// Next Action with a way to choose what's in it; swipe left takes one off.
+private struct NextActionSection: View {
+    @Environment(\.storeSave) private var save
+    let items: [ActionsLists.Item]
+    let choose: () -> Void
+
+    var body: some View {
+        if !items.isEmpty || save != nil {
+            Section {
+                if items.isEmpty { Text("Pick up to seven things to do next.").foregroundStyle(.secondary) }
+                LeavingForEach(items: items) { item in
+                    ActionRow(item: item, showsProject: true)
+                        .swipeActions(edge: .trailing) {
+                            if let save { Button("Take Off", systemImage: "minus.circle") { save.run(.next(item.id, false), undo: .next(item.id, true)) }.tint(.gray) }
+                        }
+                }
+            } header: {
+                HStack {
+                    Text("Next Action")
+                    Spacer()
+                    if save != nil { Button("Choose", action: choose).font(.subheadline).textCase(nil) }
+                }
+            }
+        }
     }
 }
 
@@ -291,6 +375,10 @@ struct ActionMeta: View {
                 if !parts.isEmpty { Text(parts.joined(separator: " · ")).foregroundStyle(.secondary) }
             }
             .font(.caption)
+        }
+        if let next = item.next, !next.isEmpty {
+            HStack(spacing: 4) { Image(systemName: "checklist"); Text(next).lineLimit(1) }
+                .font(.caption).foregroundStyle(.secondary).accessibilityElement(children: .ignore).accessibilityLabel("Next item: \(next)")
         }
     }
 }

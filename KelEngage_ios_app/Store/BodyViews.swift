@@ -168,7 +168,7 @@ private struct DayLogPage: View {
                         }
                     }
                 } else if !log.has_targets {
-                    Section { Text("Set your daily targets in Kel Engage to see the day against them.").foregroundStyle(.secondary) }
+                    Section { Text("Set your daily targets in Body to see the day against them.").foregroundStyle(.secondary) }
                 }
                 if !log.weights.isEmpty {
                     Section("Weigh-in") {

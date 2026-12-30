@@ -316,12 +316,13 @@
     function isMail(it) { return !!NA().gmailThreadId(it.link); }
     function items(pick) {
       var out = [];
-      (Array.isArray(cur.sections) ? cur.sections : []).forEach(function (sec) {
-        (Array.isArray(sec.items) ? sec.items : []).forEach(function (it) {
+      (Array.isArray(cur.sections) ? cur.sections : []).forEach(function (sec, si) {
+        (Array.isArray(sec.items) ? sec.items : []).forEach(function (it, ii) {
           if (typeof it === 'string') it = { text: it };
           if (it && pick(sec, it) && !NA().isDismissed(S, it.link, cur.created)) {
             var link = typeof it.link === 'string' && /^https:\/\//.test(it.link) ? (NA().gmailPhoneLink ? NA().gmailPhoneLink(it.link) : NA().gmailLink(it.link)) : null;
-            out.push({ text: it.text || '', detail: it.detail || '', when: it.when || '', flag: !!it.flag, link: link && /^https:\/\//.test(link) ? link : null });
+            out.push({ text: it.text || '', detail: it.detail || '', when: it.when || '', flag: !!it.flag, link: link && /^https:\/\//.test(link) ? link : null,
+              ref: cur.id + '|' + si + '|' + ii, mail: isMail(it), todo: !!NA().briefingTodoOf(S, cur.id + '|' + si + '|' + ii, it.link, it.text) });
           }
         });
       });

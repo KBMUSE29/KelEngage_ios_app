@@ -100,10 +100,13 @@ struct ExerciseAnswer: Decodable {
     var note: String? = nil
     var units: Units? = nil
     var can_save: Bool? = nil
+    /// Claude's own remark about a described workout.
+    var notes: String? = nil
 }
 
 /// + Exercise, as Engage web's: search the activity list, then minutes (or sets × reps × weight) per row, with
-/// calories from the MET table and the day's weigh-in unless typed (never AI, never-happen #7).
+/// calories from the MET table and the day's weigh-in unless typed (never AI, never-happen #7). Claude can fill in the
+/// names, minutes and sets from a description (Kel, 2026-12-30); Kel checks the rows and saves.
 struct LogExerciseSheet: View {
     @Environment(StoreCopy.self) private var copy
     @Environment(\.storeSave) private var save
@@ -114,8 +117,16 @@ struct LogExerciseSheet: View {
     @State private var note = ""
     @State private var units: ExerciseAnswer.Units?
     @State private var problem: String?
+    @Environment(UploadStore.self) private var uploadStore
+    @State private var words = ""
+    @State private var remark = ""
+    /// Shown under the button, not at the end of the form where the keyboard hides it.
+    @State private var askProblem: String?
+    @FocusState private var isDescribing: Bool
+    @State private var asking: Task<Void, Never>?
 
     private var date: String { ISO8601.localDay(day) }
+    private var described: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var hits: [ExerciseAnswer.Hit] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
@@ -144,6 +155,14 @@ struct LogExerciseSheet: View {
                     }
                     Button("Add Your Own", systemImage: "plus") { add(["op": "blank", "date": date]) }
                 }
+                Section {
+                    TextField("Or describe it: 20 min bike, then 3 sets of 10 squats at 95 lb", text: $words, axis: .vertical).lineLimit(2...5).focused($isDescribing)
+                    Button("Fill In with AI", systemImage: "sparkles") { fillIn() }.disabled(described.isEmpty || described.count > 500 || asking != nil)
+                    if let askProblem { Text(askProblem).foregroundStyle(.red) }
+                    else if described.count > 500 { Text("Keep it under 500 characters.").foregroundStyle(.red) }
+                } footer: {
+                    Text(remark.isEmpty ? "What you write goes to Claude, which fills in the exercises. Calories are still worked out here." : "Claude: \(remark)")
+                }
                 ForEach($rows) { $row in
                     Section {
                         ExerciseRowFields(row: $row, units: units, date: date)
@@ -163,11 +182,13 @@ struct LogExerciseSheet: View {
                     Section { Text(problem).foregroundStyle(.red) }
                 }
             }
+            .modifier(ThinkingOverlay(words: asking == nil ? nil : "Claude is reading it…"))
+            .interactiveDismissDisabled(asking != nil)
             .navigationTitle("Log Exercise")
             .navigationBarTitleDisplayMode(.inline)
             .keyboardDoneButton()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { asking?.cancel(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save") { submit() }.disabled(rows.isEmpty || save == nil) }
             }
             .onChange(of: date) { recompute() }
@@ -181,6 +202,33 @@ struct LogExerciseSheet: View {
         units = answer.units
         query = ""
         problem = nil
+    }
+
+    /// Asked once per tap (it costs money); the rows are added for Kel to check, and nothing is saved.
+    private func fillIn() {
+        guard let api = uploadStore.companion else { askProblem = uploadStore.configurationProblem ?? "Set up the Companion in Settings."; return }
+        askProblem = nil
+        remark = ""
+        isDescribing = false
+        let text = described
+        asking = Task {
+            defer { asking = nil }
+            do {
+                let answer = try await api.draft("exercise", ["text": text], field: "exercise")
+                guard !Task.isCancelled else { return }
+                guard let read = copy.ask("exerciseFromWords", json: .object(["answer": answer, "date": .string(date)]), as: ExerciseAnswer.self), let made = read.rows, !made.isEmpty else {
+                    askProblem = "Claude's answer couldn't be used. Try again, or search the list."
+                    return
+                }
+                rows += made
+                note = read.note ?? note
+                units = read.units ?? units
+                remark = read.notes ?? ""
+                words = ""
+            } catch {
+                if !Task.isCancelled { askProblem = error.localizedDescription }
+            }
+        }
     }
 
     /// A new day can mean a different weigh-in, so calories are worked out again.
