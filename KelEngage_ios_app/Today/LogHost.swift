@@ -5,7 +5,15 @@ enum LogSheet: Identifiable {
     case scan, meal, weight, todo, exercise
     /// A meal kept for later, to finish.
     case draft(MealDrafts.Draft)
-    var id: String { if case .draft(let draft) = self { draft.id } else { String(describing: self) } }
+    /// A workout said to the watch, to check.
+    case voice(SpokenWorkout)
+    var id: String {
+        switch self {
+        case .draft(let draft): draft.id
+        case .voice(let workout): workout.id
+        default: String(describing: self)
+        }
+    }
 }
 
 /// Records one change from a screen: after the switch straight to the shared store, as Engage web saves it; before it,
@@ -37,6 +45,7 @@ struct LogHost: ViewModifier {
                 case .weight: WeighInSheet(health: store.snapshot?.health) { record($0) }
                 case .todo: if storeSave != nil { AddTaskSheet() } else { AddTodoSheet { record($0) } }
                 case .exercise: LogExerciseSheet()
+                case .voice(let workout): LogExerciseSheet(spoken: workout)
                 }
             }
             .sensoryFeedback(.success, trigger: logged)

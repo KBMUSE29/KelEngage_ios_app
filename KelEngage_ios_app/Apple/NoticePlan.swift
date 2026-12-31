@@ -36,6 +36,7 @@ enum NoticePlan {
     static func place(_ id: String) -> AppRouter.Place? {
         if id.hasPrefix(idPrefix + "due.") { return .todos }
         if id.hasPrefix(idPrefix + "week.") || id.hasPrefix(idPrefix + "date.") { return .week }
+        if id == VoiceBook.noticeID { return .voice }
         return nil
     }
     /// iOS keeps 64 per app; a few are left for the run guide.

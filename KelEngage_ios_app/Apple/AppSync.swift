@@ -29,6 +29,7 @@ final class AppSync {
         AppServices.storeCopy.onChange = { [weak self] in self?.listsChanged() }
         WatchLink.shared.onReady = { [weak self] in self?.sendToWatch() }
         WatchLink.shared.onFinish = { [weak self] in self?.logIntervals() }
+        WatchLink.shared.onVoice = { [weak self] in self?.hearSets() }
         IntervalBook.shared.onChange = { [weak self] in self?.listsChanged() }
         observer = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .EKEventStoreChanged).map({ $0.name }) { self?.changed() }
@@ -45,14 +46,22 @@ final class AppSync {
         }
     }
 
-    /// In the background too: iOS gives half a minute.
     private func logIntervals() {
+        awake {
+            await AppServices.storeCopy.refresh()
+            await self.saveIntervals()
+        }
+    }
+
+    private func hearSets() { awake { await VoiceBook.shared.hear() } }
+
+    /// In the background too: iOS gives half a minute.
+    private func awake(_ work: @escaping () async -> Void) {
         var task = UIBackgroundTaskIdentifier.invalid
         func end() { UIApplication.shared.endBackgroundTask(task); task = .invalid }
         task = UIApplication.shared.beginBackgroundTask { end() }
         Task {
-            await AppServices.storeCopy.refresh()
-            await saveIntervals()
+            await work()
             end()
         }
     }
@@ -82,6 +91,7 @@ final class AppSync {
             await today.refresh()
             await AppServices.storeCopy.refresh()
             await saveIntervals()
+            hearSets()
             await AppServices.dailyCalories.sync(health: AppServices.healthStore, copy: AppServices.storeCopy)
             sendToWatch()
         }

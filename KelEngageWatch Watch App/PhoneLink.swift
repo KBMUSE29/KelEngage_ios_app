@@ -22,6 +22,38 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         if WCSession.default.isReachable { WCSession.default.sendMessage(finish.message, replyHandler: nil, errorHandler: nil) }
     }
 
+    /// The sound of one set. Straight to a phone that's near, which answers with what it heard; the system's copy gets there whatever happens.
+    func send(_ clip: VoiceClip, sound: URL) {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.transferFile(sound, metadata: clip.message)
+        if WCSession.default.isReachable, let data = try? Data(contentsOf: sound), data.count < 60_000 {
+            WCSession.default.sendMessage(clip.message.merging([VoiceClip.soundKey: data]) { a, _ in a }, replyHandler: nil, errorHandler: nil)
+        }
+    }
+
+    func send(_ end: VoiceEnd) {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.transferUserInfo(end.message)
+        if WCSession.default.isReachable { WCSession.default.sendMessage(end.message, replyHandler: nil, errorHandler: nil) }
+    }
+
+    /// The phone has its own copy now.
+    nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: Error?) {
+        guard error == nil else { return }
+        try? FileManager.default.removeItem(at: transfer.file.fileURL)
+        try? FileManager.default.removeItem(at: transfer.file.fileURL.deletingPathExtension().appendingPathExtension("json"))
+    }
+
+    /// Recordings whose transfer failed go again when the app next opens.
+    private func sendLeftovers() {
+        let sent = Set(WCSession.default.outstandingFileTransfers.map(\.file.fileURL.lastPathComponent))
+        for file in (try? FileManager.default.contentsOfDirectory(at: VoiceRunner.folder, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
+            let sound = file.deletingPathExtension().appendingPathExtension("m4a")
+            guard !sent.contains(sound.lastPathComponent), let data = try? Data(contentsOf: file), let clip = try? JSONDecoder().decode(VoiceClip.self, from: data) else { continue }
+            if FileManager.default.fileExists(atPath: sound.path) { WCSession.default.transferFile(sound, metadata: clip.message) } else { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
     /// For a background wake: give the session a few seconds to hand over what it holds.
     func settle() async {
         for _ in 0..<25 where WCSession.default.hasContentPending {
@@ -31,7 +63,10 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         let context = session.receivedApplicationContext[WatchPush.key] as? Data
-        Task { @MainActor in if let context { self.apply(context) } }
+        Task { @MainActor in
+            if let context { self.apply(context) }
+            if state == .activated { self.sendLeftovers() }
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
@@ -48,6 +83,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     /// A run guide cue while this app is open. The answer tells the phone it arrived.
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         Self.show(message)
+        if let heard = VoiceHeard(message) { Task { @MainActor in VoiceRunner.shared.heard(heard) } }
         replyHandler([:])
     }
 

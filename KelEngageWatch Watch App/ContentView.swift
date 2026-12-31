@@ -58,6 +58,9 @@ struct ContentView: View {
         .fullScreenCover(isPresented: Binding(get: { IntervalRunner.shared.isShown }, set: { if !$0 { IntervalRunner.shared.close() } })) {
             IntervalRunView(runner: .shared).interactiveDismissDisabled()
         }
+        .fullScreenCover(isPresented: Binding(get: { VoiceRunner.shared.isShown }, set: { _ in })) {
+            VoiceRunView(runner: .shared).interactiveDismissDisabled()
+        }
         // A run guide cue from the phone, for a few seconds.
         .overlay {
             if let note = RunCues.shared.shown {
@@ -99,6 +102,7 @@ struct ContentView: View {
             if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
         }
         .task { await store.refresh() }
+        .task { VoiceRunner.shared.restore() }
         .task(id: store.isPaired) { if store.isPaired || isDemo { RunCues.shared.askToNotify() } }
     }
 

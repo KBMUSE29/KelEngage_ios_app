@@ -1,3 +1,12 @@
+New in build 29:
+- Say your sets: on the watch, open Intervals and tap Say your sets. After a set, tap the big button and say it, such as "12 goblet squats at
+  35 pounds". It stops listening by itself. The watch shows what your iPhone heard. The microphone is only on for those few seconds.
+- You can also say "another set", "same again, 8 reps", or two at once: "12 squats, then 10 push-ups".
+- With Set times, the timer has the same microphone button.
+- Tap Finish, then check the workout on the iPhone, on Today or in Body, Exercise, under Said on Your Watch. Nothing is logged until you save it.
+- Please check: the first time, allow the microphone on the watch. Try it with your usual noise or music, and with the iPhone locked in
+  another room. Tell me how much battery a whole workout used.
+
 New in build 28:
 - Watch: the clock's buttons work while it loads. Please check: open Engage fresh and tap a corner straight away.
 - Watch: a new Intervals complication opens the timer directly. Add it to your watch face (touch and hold the face, Edit).

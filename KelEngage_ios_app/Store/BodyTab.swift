@@ -86,7 +86,9 @@ private struct BodyPage: View {
                 if section == .meals { MealDraftsSection(sheet: $sheet) }
                 switch section {
                 case .meals: meals(log)
-                case .exercise: exercise(log)
+                case .exercise:
+                    VoiceWorkoutsSection(sheet: $sheet)
+                    exercise(log)
                 case .weight: weight(log)
                 }
                 StoreFooter(saves: false)

@@ -115,6 +115,11 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
 - **Intervals** (`IntervalTimer.swift`, `Shared/Intervals.swift`): a 5-second countdown, then exercise and break for each round. Workouts saved
   on the iPhone (Training › Interval Workouts, `Store/IntervalWorkouts.swift`) come with the lists. One done to the end goes to the iPhone by
   `transferUserInfo`, which logs one entry per exercise (`interval_log` in `derive-activity.js`), once, however often it arrives.
+- **Say your sets** (`VoiceWorkout.swift`, `Shared/VoiceSets.swift`; also in the timer with times set on the watch): a tap records one set and
+  stops at a quiet moment (`QuietStop`). The iPhone (`Store/VoiceWorkouts.swift`) turns it into text with Apple's dictation on the phone,
+  deletes the sound and answers with the words. `KEPhone.spokenSets` (`derive-activity.js`, fixed rules, no AI) makes them rows, which Kel checks
+  and saves. The simulator has no microphone or dictation: run the watch with `-voiceClips <folder>` (1.m4a, 2.m4a …) and the iPhone with
+  `-voiceTexts "12 squats|10 push-ups"`. Use `.longDictation`: with `.shortDictation` Apple never marks the words final.
 - **Now** (week focus, top 3 to-dos with check-off and Undo, + To-do, waiting count), **Projects** (each group's next
   action), **Health** (calories vs target, today's training Done, weight by Digital Crown, meal note, recent meals —
   these wait on the phone's Today for Confirm), **More** (what's on the way with Cancel, Refresh, Unpair; `-server staging` at launch uses staging in a debug build).

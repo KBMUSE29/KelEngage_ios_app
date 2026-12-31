@@ -85,6 +85,7 @@ private struct TodayPage: View {
         case .review: sheet = nil; shortcut = .review
         case .week: sheet = nil; shortcut = .week
         case .todos: sheet = nil; open(.actions)
+        case .voice: if let workout = VoiceBook.shared.toCheck.first { sheet = .voice(workout) }
         }
     }
     #endif
@@ -115,6 +116,7 @@ private struct TodayPage: View {
             }
             WaitingSavesSection()
             FromWatchSection(sheet: $sheet)
+            VoiceWorkoutsSection(sheet: $sheet)
             MealDraftsSection(sheet: $sheet)
             if !store.queue.isEmpty { onTheWaySection }
             FreshnessFooter(storeUpdated: today == nil ? nil : copy.updatedAt)

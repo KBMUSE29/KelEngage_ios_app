@@ -131,27 +131,28 @@ import WatchKit
     }
 }
 
-/// The saved workouts, each a tap from starting, and the wheels; only the wheels when there are none.
+/// The saved workouts, each a tap from starting; a workout to say out loud; and the wheels.
 struct IntervalSetupView: View {
     var body: some View {
-        let saved = SavedIntervals.shared.list
-        if saved.isEmpty {
-            IntervalWheels()
-        } else {
-            List {
-                ForEach(saved) { workout in
-                    Button { IntervalRunner.shared.start(workout.plan, workout: workout) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(workout.name, systemImage: "play.fill").lineLimit(2)
-                            Text("\(workout.rounds) × \(IntervalPlan.clock(workout.work)) · \(IntervalPlan.clock(workout.plan.total))").font(.footnote).foregroundStyle(.secondary)
-                        }
+        List {
+            ForEach(SavedIntervals.shared.list) { workout in
+                Button { IntervalRunner.shared.start(workout.plan, workout: workout) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(workout.name, systemImage: "play.fill").lineLimit(2)
+                        Text("\(workout.rounds) × \(IntervalPlan.clock(workout.work)) · \(IntervalPlan.clock(workout.plan.total))").font(.footnote).foregroundStyle(.secondary)
                     }
-                    .disabled(!workout.plan.fits)
                 }
-                NavigationLink { IntervalWheels() } label: { Label("Set times", systemImage: "timer") }
+                .disabled(!workout.plan.fits)
             }
-            .navigationTitle("Intervals")
+            Button { VoiceRunner.shared.start() } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Say your sets", systemImage: "mic.fill")
+                    Text("No timer").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            NavigationLink { IntervalWheels() } label: { Label("Set times", systemImage: "timer") }
         }
+        .navigationTitle("Intervals")
     }
 }
 
@@ -210,13 +211,15 @@ struct IntervalRunView: View {
                 .font(.system(size: 56, weight: .bold, design: .rounded).monospacedDigit())
                 .minimumScaleFactor(0.6).lineLimit(1)
                 .multilineTextAlignment(.center)
-                Text(under(step, plan)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
+                Text(VoiceRunner.shared.news ?? under(step, plan)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
                 if runner.needsScreen {
                     Text("Keep the screen on to feel the taps").font(.caption2).foregroundStyle(.orange)
                 }
                 HStack {
-                    Button { runner.close() } label: { Image(systemName: "xmark") }
+                    Button { end() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("End")
+                    // A saved workout already knows its exercises, and logs itself.
+                    if runner.workout == nil, step.phase != .ready { VoiceButton() }
                     Button { runner.isPaused ? runner.resume() : runner.pause() } label: { Image(systemName: runner.isPaused ? "play.fill" : "pause.fill") }
                         .tint(color)
                         .accessibilityLabel(runner.isPaused ? "Resume" : "Pause")
@@ -226,9 +229,12 @@ struct IntervalRunView: View {
                 Text("Done").font(.title3.bold())
                 Text("\(plan.rounds) \(plan.rounds == 1 ? "round" : "rounds") · \(IntervalPlan.clock(plan.total))").foregroundStyle(.secondary)
                 if runner.workout != nil { Text("Your iPhone logs it").font(.footnote).foregroundStyle(.secondary) }
+                if runner.workout == nil, let line = VoiceRunner.shared.line { Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
                 HStack {
-                    Button { runner.close() } label: { Image(systemName: "xmark") }
+                    Button { end() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
+                    // The last set.
+                    if runner.workout == nil { VoiceButton() }
                     Button { runner.start(plan, workout: runner.workout) } label: { Image(systemName: "arrow.clockwise") }
                         .tint(.green)
                         .accessibilityLabel("Again")
@@ -236,6 +242,11 @@ struct IntervalRunView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func end() {
+        runner.close()
+        VoiceRunner.shared.finish()
     }
 
     private func title(_ step: IntervalPlan.Step) -> String {

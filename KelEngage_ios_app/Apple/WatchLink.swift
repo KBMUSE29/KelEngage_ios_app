@@ -11,6 +11,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// The watch can be sent to now: the link is up, or the watch app was just installed or its face changed.
     var onReady: (() -> Void)?
     var onFinish: (() -> Void)?
+    var onVoice: (() -> Void)?
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -74,11 +75,34 @@ final class WatchLink: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) { Self.receive(userInfo) }
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { Self.receive(message) }
     nonisolated private static func receive(_ message: [String: Any]) {
-        guard let finish = IntervalFinish(message) else { return }
-        Task { @MainActor in
-            IntervalBook.shared.receive(finish)
-            shared.onFinish?()
+        if let finish = IntervalFinish(message) {
+            Task { @MainActor in
+                IntervalBook.shared.receive(finish)
+                shared.onFinish?()
+            }
         }
+        if let clip = VoiceClip(message), let sound = message[VoiceClip.soundKey] as? Data { receive(clip, sound) }
+        if let end = VoiceEnd(message) {
+            Task { @MainActor in
+                VoiceBook.shared.receive(end)
+                shared.onVoice?()
+            }
+        }
+    }
+    /// iOS removes the file when this returns.
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        if let clip = VoiceClip(file.metadata ?? [:]), let sound = try? Data(contentsOf: file.fileURL) { Self.receive(clip, sound) }
+    }
+    nonisolated private static func receive(_ clip: VoiceClip, _ sound: Data) {
+        Task { @MainActor in
+            VoiceBook.shared.receive(clip, sound: sound)
+            shared.onVoice?()
+        }
+    }
+    /// What was heard, for the watch to show if it's still open.
+    func send(_ heard: VoiceHeard) {
+        guard WCSession.isSupported(), WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(heard.message, replyHandler: { @Sendable _ in }, errorHandler: nil)
     }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in
