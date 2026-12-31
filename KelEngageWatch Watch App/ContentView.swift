@@ -49,6 +49,15 @@ struct ContentView: View {
         .fullScreenCover(isPresented: Binding(get: { IntervalRunner.shared.isShown }, set: { if !$0 { IntervalRunner.shared.close() } })) {
             IntervalRunView(runner: .shared).interactiveDismissDisabled()
         }
+        // A run guide cue from the phone, for a few seconds.
+        .overlay {
+            if let note = RunCues.shared.shown {
+                RunCueView(cue: note.cue, meters: note.meters)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.black).ignoresSafeArea()
+                    .onTapGesture { RunCues.shared.hide() }
+            }
+        }
         .onOpenURL { if ClockLink.opens($0) { clockTaps += 1 } }
         // A tap that starts the app arrives before the pages, which would then overwrite the page: a task runs once they're up.
         .task(id: clockTaps) {
@@ -61,6 +70,7 @@ struct ContentView: View {
             if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
         }
         .task { await store.refresh() }
+        .task(id: store.isPaired) { if store.isPaired || isDemo { RunCues.shared.askToNotify() } }
     }
 
     private var clock: some View {

@@ -2,7 +2,7 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// The run guide while the phone is locked: distance left, time, the next turn, and Off route.
+/// The run guide while the phone is locked: distance run, time, the next turn, and Off route.
 struct RunLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { context in
@@ -13,8 +13,8 @@ struct RunLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading) {
-                        Text("Left").font(.caption2).foregroundStyle(.secondary)
-                        Text(RunActivityFormat.miles(context.state.left)).font(.title3.bold().monospacedDigit())
+                        Text("Distance").font(.caption2).foregroundStyle(.secondary)
+                        Text(RunActivityFormat.miles(context.state.distance)).font(.title3.bold().monospacedDigit())
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -30,7 +30,7 @@ struct RunLiveActivity: Widget {
                 Image(systemName: context.state.offRoute ? "exclamationmark.triangle.fill" : "figure.run")
                     .foregroundStyle(context.state.offRoute ? .red : .green)
             } compactTrailing: {
-                Text(RunActivityFormat.miles(context.state.left)).monospacedDigit()
+                Text(RunActivityFormat.miles(context.state.distance)).monospacedDigit()
             } minimal: {
                 Image(systemName: context.state.offRoute ? "exclamationmark.triangle.fill" : "figure.run")
                     .foregroundStyle(context.state.offRoute ? .red : .green)
@@ -51,14 +51,7 @@ struct RunLockScreenView: View {
                 // A live timer takes all the width it can; a fixed frame keeps it on the right.
                 RunClock(state: state).font(.headline.monospacedDigit()).multilineTextAlignment(.trailing).frame(width: 80, alignment: .trailing)
             }
-            ProgressView(value: min(state.done, context.attributes.total), total: max(context.attributes.total, 1))
-                .tint(state.offRoute ? .red : .green)
-            HStack {
-                Text("\(RunActivityFormat.miles(state.done)) done").monospacedDigit()
-                Spacer()
-                Text("\(RunActivityFormat.miles(state.left)) left").monospacedDigit().bold()
-            }
-            .font(.subheadline)
+            Text(RunActivityFormat.miles(state.distance)).font(.title2.bold().monospacedDigit())
             RunStatusLine(state: state, name: nil)
         }
     }
@@ -95,9 +88,9 @@ struct RunStatusLine: View {
     }
 }
 
-#Preview("Lock Screen", as: .content, using: RunActivityAttributes(routeName: "Arizona loop", total: 8047)) {
+#Preview("Lock Screen", as: .content, using: RunActivityAttributes(routeName: "Arizona loop")) {
     RunLiveActivity()
 } contentStates: {
-    RunActivityAttributes.ContentState(done: 3200, left: 4847, clockStart: .now.addingTimeInterval(-1260), elapsed: 1260, offRoute: false, nextTurn: "Turn left · 30 m", finished: false)
-    RunActivityAttributes.ContentState(done: 3300, left: 4747, clockStart: .now.addingTimeInterval(-1300), elapsed: 1300, offRoute: true, hint: "The route is 40 m to your left.", finished: false)
+    RunActivityAttributes.ContentState(distance: 3200, clockStart: .now.addingTimeInterval(-1260), elapsed: 1260, offRoute: false, nextTurn: "Turn left · 30 m", finished: false)
+    RunActivityAttributes.ContentState(distance: 3300, clockStart: .now.addingTimeInterval(-1300), elapsed: 1300, offRoute: true, hint: "The route is 40 m to your left.", finished: false)
 }

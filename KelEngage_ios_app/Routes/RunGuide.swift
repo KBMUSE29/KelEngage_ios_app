@@ -22,15 +22,12 @@ import UserNotifications
     static let turnCueMeters = 35.0
 
     let route: SavedRoute
-    private let points: [GeoPoint]
-    private let cumulative: [Double]
-    let turns: [RouteGeometry.Turn]
+    private var follower: RouteFollower
 
     private(set) var status: Status = .ready
     private(set) var authorization: CLAuthorizationStatus
-    private(set) var match: RouteGeometry.Match?
     private(set) var trace: [GeoPoint] = []
-    /// Meters run by GPS (pace uses this).
+    /// Meters run by GPS: the distance shown, on the route or not.
     private(set) var gpsDistance = 0.0
     private(set) var isOffRoute = false
     private(set) var offRouteHint = ""
@@ -41,16 +38,13 @@ import UserNotifications
     private var resumedAt: Date?
     private var accumulated: TimeInterval = 0
     private var offSince: Date?
-    private var lastOffAlert: Date?
     private var announcedTurns = Set<Int>()
     private let manager = CLLocationManager()
     private let liveActivity = RunActivityController()
 
     init(route: SavedRoute) {
         self.route = route
-        points = route.points
-        cumulative = RouteGeometry.cumulative(route.points)
-        turns = RouteGeometry.turns(route.points)
+        follower = RouteFollower(route.points)
         authorization = manager.authorizationStatus
         super.init()
         manager.delegate = self
@@ -60,27 +54,15 @@ import UserNotifications
         manager.pausesLocationUpdatesAutomatically = false
     }
 
-    var total: Double { cumulative.last ?? 0 }
-    var done: Double { match?.along ?? 0 }
-    var left: Double { max(0, total - done) }
+    var total: Double { follower.total }
 
     func elapsed(at now: Date = .now) -> TimeInterval {
         accumulated + (resumedAt.map { now.timeIntervalSince($0) } ?? 0)
     }
 
-    /// The next turn ahead of the matched spot, with its distance.
+    /// The next turn ahead, with its distance, while Kel is on the route.
     var nextTurn: (turn: RouteGeometry.Turn, index: Int, meters: Double)? {
-        guard let m = match else { return nil }
-        guard let i = turns.firstIndex(where: { $0.along > m.along + 3 }) else { return nil }
-        return (turns[i], i, turns[i].along - m.along)
-    }
-
-    /// The route split at Kel's spot: the part done (drawn solid) and the part left (dotted).
-    var split: (done: [GeoPoint], left: [GeoPoint]) {
-        guard let m = match else { return ([], points) }
-        let done = Array(points[0...m.segment]) + [m.point]
-        let left = [m.point] + Array(points[(m.segment + 1)...])
-        return (done, left)
+        follower.nextTurn
     }
 
     // MARK: Controls
@@ -95,14 +77,16 @@ import UserNotifications
         startedAt = .now
         resumedAt = .now
         status = .running
-        liveActivity.start(routeName: route.name, total: total, state: activityState)
+        liveActivity.start(routeName: route.name, state: activityState)
+        watch = .asking
+        send(RunCueNote(cue: .start))
     }
 
     /// What the Lock Screen and Dynamic Island show.
     private var activityState: RunActivityAttributes.ContentState {
         let turn = nextTurn.flatMap { $0.meters <= 200 ? "\(Self.turnText($0.turn.angle)) · \(Int(($0.meters / 10).rounded() * 10)) m" : nil }
         return .init(
-            done: done, left: left, clockStart: status == .running ? Date.now.addingTimeInterval(-elapsed()) : nil, elapsed: elapsed(),
+            distance: gpsDistance, clockStart: status == .running ? Date.now.addingTimeInterval(-elapsed()) : nil, elapsed: elapsed(),
             offRoute: isOffRoute, hint: isOffRoute ? offRouteHint : nil, nextTurn: turn, finished: finished)
     }
 
@@ -149,19 +133,12 @@ import UserNotifications
         lastFix = loc
         trace.append(p)
 
-        // Look ahead from the last spot first, so an out-and-back keeps to the leg Kel is on.
-        var m: RouteGeometry.Match?
-        if let prev = match {
-            m = RouteGeometry.match(p, on: points, cumulative: cumulative, segments: max(0, prev.segment - 10)..<(prev.segment + 400))
-        }
-        if m == nil || m!.offset > Self.offRouteMeters {
-            if let all = RouteGeometry.match(p, on: points, cumulative: cumulative), m == nil || all.offset + 10 < m!.offset { m = all }
-        }
-        guard let m else { return }
-        match = m
+        follower.move(to: p, heading: heading(at: loc))
+        guard let m = follower.nearest else { return }
         checkOffRoute(m, at: loc)
-        if !isOffRoute { checkTurns(m) }
-        if !finished, total > 0, m.along >= total - 15, trace.count > 5 {
+        checkTurns()
+        // Near its end and most of its length run, so passing the end early on doesn't count.
+        if !finished, follower.isOnLine, let place = follower.place, place.along >= total - 15, gpsDistance >= total * 0.8 {
             finished = true
             haptic(.success)
             notify(id: "finish", title: RunCue.finish.glyph, body: "Route complete: \(RouteFormat.miles(gpsDistance)) in \(RouteFormat.clock(elapsed())).", cue: .finish)
@@ -176,10 +153,9 @@ import UserNotifications
             offRouteHint = hint(m, loc)
             let offCue = RunCue.offRoute(side: side(m, loc))
             let longEnough = now.timeIntervalSince(offSince!) >= Self.offRouteSeconds
-            // Alert once, then again every 2 minutes while still off.
-            if longEnough, !isOffRoute || lastOffAlert.map({ now.timeIntervalSince($0) >= 120 }) ?? true {
+            // Once each time Kel leaves the route: it's a plan, not something to stick to (Kel, 2026-12-31).
+            if longEnough, !isOffRoute {
                 isOffRoute = true
-                lastOffAlert = now
                 haptic(.warning)
                 notify(id: "offroute", title: "\(offCue.glyph) \(Self.rounded(m.offset)) m", body: "Off route. \(offRouteHint)", cue: offCue, meters: Self.rounded(m.offset))
             }
@@ -187,10 +163,9 @@ import UserNotifications
             offSince = nil
             if isOffRoute, m.offset <= Self.backOnRouteMeters {
                 isOffRoute = false
-                lastOffAlert = nil
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["offroute"])
-                notify(id: "offroute", title: RunCue.backOn.glyph, body: "Back on route. \(RouteFormat.miles(left)) to go.", sound: false, cue: .backOn)
+                notify(id: "offroute", title: RunCue.backOn.glyph, body: "Back on route.", sound: false, cue: .backOn)
             }
         }
     }
@@ -220,7 +195,7 @@ import UserNotifications
         return loc.course >= 0 && loc.speed > 0.5 ? loc.course : nil
     }
 
-    private func checkTurns(_ m: RouteGeometry.Match) {
+    private func checkTurns() {
         guard let next = nextTurn, next.meters <= Self.turnCueMeters, !announcedTurns.contains(next.index) else { return }
         announcedTurns.insert(next.index)
         haptic(.success)
@@ -237,6 +212,16 @@ import UserNotifications
         }
     }
 
+    // MARK: The Watch
+
+    /// Whether cues sent straight to the Watch arrive, shown on the run screen.
+    enum WatchState { case unknown, asking, reached, sent, closed, missing }
+    private(set) var watch: WatchState = .unknown
+
+    private func send(_ note: RunCueNote) {
+        WatchLink.shared.send(note) { [weak self] in self?.watch = $0 }
+    }
+
     private func haptic(_ type: UINotificationFeedbackGenerator.FeedbackType) {
         UINotificationFeedbackGenerator().notificationOccurred(type)
     }
@@ -251,6 +236,8 @@ import UserNotifications
         content.userInfo = meters.map { ["cue": cue.rawValue, "meters": $0] } ?? ["cue": cue.rawValue]
         if sound { content.sound = .default }
         content.interruptionLevel = .active
+        // iOS gives the Watch a notification only while the phone is locked, so with the app open it's sent there directly.
+        if UIApplication.shared.applicationState == .active { return send(RunCueNote(cue: cue, meters: meters)) }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 }

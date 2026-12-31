@@ -33,7 +33,19 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         let data = userInfo[WatchPush.key] as? Data
+        Self.show(userInfo)
         Task { @MainActor in if let data { self.apply(data) } }
+    }
+
+    /// A run guide cue while this app is open. The answer tells the phone it arrived.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        Self.show(message)
+        replyHandler([:])
+    }
+
+    nonisolated private static func show(_ message: [String: Any]) {
+        guard let note = RunCueNote(message) else { return }
+        Task { @MainActor in RunCues.shared.show(note) }
     }
 
     private func apply(_ data: Data) {

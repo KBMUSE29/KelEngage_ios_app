@@ -7,6 +7,8 @@ nonisolated enum RunCue: String, Codable, CaseIterable {
     /// Off route: which way the route is.
     case offLeft, offRight, offAhead, offBehind, off
     case backOn, finish
+    /// The run guide started: shows that cues arrive.
+    case start
 
     /// The notification category the watch app draws.
     static let category = "runcue"
@@ -46,6 +48,7 @@ nonisolated enum RunCue: String, Codable, CaseIterable {
         case .off: "exclamationmark.triangle.fill"
         case .backOn: "checkmark"
         case .finish: "flag.checkered"
+        case .start: "figure.run"
         }
     }
 
@@ -64,10 +67,38 @@ nonisolated enum RunCue: String, Codable, CaseIterable {
         case .off: "⚠"
         case .backOn: "✓"
         case .finish: "🏁"
+        case .start: "🏃"
         }
     }
 
     var isOffRoute: Bool { [.offLeft, .offRight, .offAhead, .offBehind, .off].contains(self) }
+}
+
+/// A cue sent straight to the watch, for when the phone is unlocked with the app open: iOS gives the watch no notification then.
+nonisolated struct RunCueNote: Equatable {
+    let cue: RunCue
+    var meters: Int?
+    var at = Date.now
+
+    static let key = "cue"
+    /// A cue that comes later than this says nothing about where Kel is now.
+    static let lasts: TimeInterval = 15
+
+    init(cue: RunCue, meters: Int? = nil, at: Date = .now) { self.cue = cue; self.meters = meters; self.at = at }
+
+    /// The same keys as the notification's, and the time.
+    var message: [String: Any] {
+        var m: [String: Any] = [Self.key: cue.rawValue, "at": at.timeIntervalSince1970]
+        if let meters { m["meters"] = meters }
+        return m
+    }
+
+    init?(_ message: [String: Any]) {
+        guard let cue = (message[Self.key] as? String).flatMap(RunCue.init(rawValue:)), let at = message["at"] as? TimeInterval else { return nil }
+        self.init(cue: cue, meters: message["meters"] as? Int, at: Date(timeIntervalSince1970: at))
+    }
+
+    func isFresh(at now: Date = .now) -> Bool { abs(now.timeIntervalSince(at)) <= Self.lasts }
 }
 
 /// What the phone sends the watch directly (WatchConnectivity) after it refreshes the lists, so the watch face is

@@ -1,6 +1,12 @@
 New in build 28:
 - Watch: the clock moves the right way when the watch is set to have its crown on the left. Please check: tilt your wrist left and
   right, then toward and away from you. It should look like peering through a window into the works.
+- Running a route: it shows the distance you really ran, with time and pace. How far along the route you are is gone, and so is the
+  repeated off-route alert: you get one each time you leave the route. The dotted line is the plan, the solid one is where you ran.
+- Turns no longer get lost on a route that starts and ends on the same street.
+- Turns show on the watch with the app open on the iPhone. Open Engage on the watch once first and allow notifications. Then tap Start on
+  a route: the watch taps you and shows a green runner, and the iPhone says whether it arrived. While you run with the Workout app on
+  the watch, lock the iPhone: that's how turns reach the watch then. Please check both.
 
 New in build 27:
 - The new layout. Actions has its own button in the bottom bar, between Today and Mind: to-dos first (past due and soonest on top), then

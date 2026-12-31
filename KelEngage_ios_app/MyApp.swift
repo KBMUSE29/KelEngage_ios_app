@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// Kel Engage's own notifications also show while the app is open; the run guide's don't (it taps the wrist instead).
+    /// Kel Engage's own notifications also show while the app is open; the run guide's don't (it sends the Watch its cues itself).
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         notification.request.identifier.hasPrefix(NoticePlan.idPrefix) ? [.banner, .list, .sound] : []
     }

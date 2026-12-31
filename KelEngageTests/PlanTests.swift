@@ -254,6 +254,14 @@ struct SoulAndRouteTests {
 }
 
 struct RunCueTests {
+    @Test func aCueSentToTheWatchArrivesWholeAndGoesStale() {
+        let note = RunCueNote(cue: .offLeft, meters: 40, at: Date(timeIntervalSince1970: 1000))
+        #expect(RunCueNote(note.message) == note)
+        #expect(RunCueNote(RunCueNote(cue: .start, at: note.at).message)?.meters == nil)
+        #expect(RunCueNote(["push": Data()]) == nil && RunCueNote(["cue": "sideways", "at": 1000.0]) == nil)
+        #expect(note.isFresh(at: note.at + 5) && !note.isFresh(at: note.at + 60))
+    }
+
     @Test func turnsAndOffRouteBecomeSymbolsWithoutWords() {
         #expect(RunCue.turn(-70) == .left && RunCue.turn(80) == .right)
         #expect(RunCue.turn(-120) == .sharpLeft && RunCue.turn(150) == .uTurn)

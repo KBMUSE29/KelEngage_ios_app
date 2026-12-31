@@ -9,10 +9,10 @@ final class RunActivityController {
     private var last: RunActivityAttributes.ContentState?
     private var lastSent = Date.distantPast
 
-    func start(routeName: String, total: Double, state: RunActivityAttributes.ContentState) {
+    func start(routeName: String, state: RunActivityAttributes.ContentState) {
         guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         activity = try? Activity.request(
-            attributes: RunActivityAttributes(routeName: routeName, total: total),
+            attributes: RunActivityAttributes(routeName: routeName),
             content: .init(state: state, staleDate: nil))
         last = state
         lastSent = .now
@@ -22,7 +22,7 @@ final class RunActivityController {
         guard let activity, state != last else { return }
         let important = state.offRoute != last?.offRoute || state.nextTurn != last?.nextTurn || state.finished != last?.finished
             || (state.clockStart == nil) != (last?.clockStart == nil)
-        let moved = abs(state.left - (last?.left ?? 0)) >= 50
+        let moved = abs(state.distance - (last?.distance ?? 0)) >= 50
         guard important || (moved && Date.now.timeIntervalSince(lastSent) >= 15) else { return }
         last = state
         lastSent = .now

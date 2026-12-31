@@ -5,8 +5,8 @@ import Foundation
 /// The run guide on the Lock Screen and in the Dynamic Island (IPHONE_PLAN §3.6). Distances in meters.
 nonisolated struct RunActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var done: Double
-        var left: Double
+        /// Run so far, by GPS.
+        var distance: Double
         /// Running: the moment the clock would read 0 (so the system can count up). Paused: nil.
         var clockStart: Date?
         /// Paused: the time so far.
@@ -19,7 +19,6 @@ nonisolated struct RunActivityAttributes: ActivityAttributes {
     }
 
     let routeName: String
-    let total: Double
 }
 
 enum RunActivityFormat {

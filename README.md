@@ -41,7 +41,7 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   widget switch on, on the work page) into the App Group for the widget.
 - `Routes/RouteUpload.swift`, `Routes/RunLiveActivity.swift` — saved routes go to the Companion (`POST /api/routes`,
   queued while offline) for Kel Engage's Trends › Planned routes; the run guide's Live Activity (Lock Screen and
-  Dynamic Island: distance left, time, next turn, Off route).
+  Dynamic Island: distance run, time, next turn, Off route).
 - `../KelEngageWidgets/` — widget extension (`KelEngageWidgetsExtension`, iPhone only): the Soul widget (small, medium,
   Lock Screen) and the run Live Activity. `../PhoneShared/` compiles into both the app and this extension.
 - `../TestFlight/WhatToTest.en-US.txt` — the note TestFlight shows; paste it into App Store Connect with each Mac upload.
@@ -57,8 +57,9 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   - `RouteStore.swift` — saved routes as JSON in Application Support (`routes.json`); GPX import.
   - `RoutesView.swift` — list, detail (Start Run, Edit, Rename, Export GPX, Delete).
   - `RunGuide.swift`, `RunGuideView.swift` — run mode: background location (`UIBackgroundModes` location in
-    `Info.plist`), done/left/time/pace, off route (> 30 m for 10 s, again every 2 min) and turn cues (35 m before
-    turns over 45°) as a haptic in the app and a local notification when locked; summary at the end.
+    `Info.plist`), distance run/time/pace, off route (> 30 m for 10 s, once each time) and turn cues (35 m before
+    turns over 45°) as a haptic in the app, sent straight to the Watch while it's open (`WatchLink.send`, `RunCueNote`), and a local
+    notification when locked. `RouteFollower.swift` finds the place for the turns, also where a route uses a street twice; summary at the end.
 
 - `HealthStore.swift` — HealthKit authorization and queries (workouts, routes via `HKWorkoutRouteQueryDescriptor`, heart rate).
 - `Run.swift` — plain `Codable` run model: id (workout UUID), start, end, duration, distance (m), avg/max HR,

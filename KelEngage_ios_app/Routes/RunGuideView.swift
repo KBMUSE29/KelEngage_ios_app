@@ -2,7 +2,7 @@
 import SwiftUI
 import MapKit
 
-/// Run mode: the map follows Kel along the route, with distance done and left, time and pace.
+/// Run mode: the map follows Kel along the route, with the distance run, time and pace.
 struct RunGuideView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var guide: RunGuide
@@ -36,24 +36,16 @@ struct RunGuideView: View {
 
     private var runMap: some View {
         Map(position: $camera) {
-            let split = guide.split
-            // Kel's GPS trail sits under the route, so it shows only where he left it.
+            // The plan stays dotted; a solid line shows where Kel really ran.
+            MapPolyline(coordinates: guide.route.points.map(\.coordinate))
+                .stroke(.white, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            MapPolyline(coordinates: guide.route.points.map(\.coordinate))
+                .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [2, 9]))
             if guide.trace.count > 1 {
                 MapPolyline(coordinates: guide.trace.map(\.coordinate))
-                    .stroke(.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-            }
-            // The whole route stays on the map: dotted blue ahead, filling in solid blue as Kel covers it.
-            if split.left.count > 1 {
-                MapPolyline(coordinates: split.left.map(\.coordinate))
                     .stroke(.white, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: split.left.map(\.coordinate))
-                    .stroke(.blue, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round, dash: [2, 9]))
-            }
-            if split.done.count > 1 {
-                MapPolyline(coordinates: split.done.map(\.coordinate))
-                    .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: split.done.map(\.coordinate))
-                    .stroke(.blue, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: guide.trace.map(\.coordinate))
+                    .stroke(.orange, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
             if let s = guide.route.points.first {
                 Annotation("Start", coordinate: s.coordinate) { Circle().fill(.green).stroke(.white, lineWidth: 2).frame(width: 14, height: 14) }
@@ -90,16 +82,14 @@ struct RunGuideView: View {
     private var panel: some View {
         VStack(spacing: 12) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Grid(horizontalSpacing: 16, verticalSpacing: 8) {
-                    GridRow {
-                        Stat(label: "Done", value: RouteFormat.miles(guide.done))
-                        Stat(label: "Left", value: RouteFormat.miles(guide.left))
-                    }
-                    GridRow {
-                        Stat(label: "Time", value: RouteFormat.clock(guide.elapsed(at: context.date)))
-                        Stat(label: "Pace", value: RouteFormat.pace(seconds: guide.elapsed(at: context.date), meters: guide.gpsDistance))
-                    }
+                HStack(spacing: 16) {
+                    Stat(label: "Distance", value: RouteFormat.miles(guide.gpsDistance))
+                    Stat(label: "Time", value: RouteFormat.clock(guide.elapsed(at: context.date)))
+                    Stat(label: "Pace", value: RouteFormat.pace(seconds: guide.elapsed(at: context.date), meters: guide.gpsDistance))
                 }
+            }
+            if let watchNote {
+                Label(watchNote, systemImage: "applewatch").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             HStack(spacing: 12) {
                 switch guide.status {
@@ -129,6 +119,17 @@ struct RunGuideView: View {
         .background(.bar)
     }
 
+    private var watchNote: String? {
+        switch guide.watch {
+        case .unknown: nil
+        case .asking: "Checking your Watch…"
+        case .reached: "Turns show on your Watch"
+        case .sent: "Sent to your Watch. If nothing shows, open Engage there."
+        case .closed: "For turns on your Watch, open Engage there or lock this iPhone"
+        case .missing: "Engage on your Watch can't be reached"
+        }
+    }
+
     // MARK: Summary
 
     private var summary: some View {
@@ -152,7 +153,6 @@ struct RunGuideView: View {
                 LabeledContent("Ran (GPS)", value: RouteFormat.miles(guide.gpsDistance))
                 LabeledContent("Time", value: RouteFormat.clock(guide.elapsed()))
                 LabeledContent("Pace", value: RouteFormat.pace(seconds: guide.elapsed(), meters: guide.gpsDistance))
-                LabeledContent("Route covered", value: RouteFormat.miles(guide.done))
             } footer: {
                 Text("Your Apple Watch workout records the run in Health as usual; Kel Engage doesn't write to Health.")
             }
@@ -167,7 +167,7 @@ private struct Stat: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(label.uppercased()).font(.caption2.bold()).foregroundStyle(.secondary)
-            Text(value).font(.title2.monospacedDigit().bold())
+            Text(value).font(.title2.monospacedDigit().bold()).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity)
     }

@@ -17,13 +17,49 @@ final class RunCueController: WKUserNotificationHostingController<RunCueView> {
     }
 }
 
+/// Shows a cue the phone sent straight here: over the app while it's open, else as a notification of its own, as over the Workout app.
+@Observable final class RunCues {
+    static let shared = RunCues()
+    private(set) var shown: RunCueNote?
+    @ObservationIgnored private var clear: Task<Void, Never>?
+
+    /// Asked with the app open, since a cue can come while it isn't.
+    func askToNotify() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable _, _ in }
+    }
+
+    func show(_ note: RunCueNote, isOpen: Bool = WKApplication.shared().applicationState == .active, now: Date = .now) {
+        guard note.isFresh(at: now) else { return }
+        guard isOpen else { return notify(note) }
+        WKInterfaceDevice.current().play(note.cue.isOffRoute ? .failure : .notification)
+        shown = note
+        clear?.cancel()
+        clear = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { shown = nil }
+        }
+    }
+
+    func hide() { clear?.cancel(); shown = nil }
+
+    private func notify(_ note: RunCueNote) {
+        let content = UNMutableNotificationContent()
+        content.title = note.cue.glyph + (note.meters.map { " \($0) m" } ?? "")
+        content.body = RunCueView.spoken(note.cue)
+        content.categoryIdentifier = RunCue.category
+        content.userInfo = note.message
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "runcue", content: content, trigger: nil))
+    }
+}
+
 struct RunCueView: View {
     let cue: RunCue
     let meters: Int?
 
     private var color: Color {
         if cue.isOffRoute { return .red }
-        return cue == .backOn || cue == .finish ? .green : .white
+        return cue == .backOn || cue == .finish || cue == .start ? .green : .white
     }
 
     var body: some View {
@@ -54,6 +90,7 @@ struct RunCueView: View {
         case .off: "Off route"
         case .backOn: "Back on route"
         case .finish: "Route complete"
+        case .start: "Run guide on"
         }
     }
 }

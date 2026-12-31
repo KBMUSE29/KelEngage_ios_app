@@ -26,13 +26,34 @@ final class WatchLink: NSObject, WCSessionDelegate {
         // A complication on the watch face gets about 50 wake-ups a day, so only for lists that differ; otherwise the watch
         // reads them, with their newer time, when it next runs.
         if content != lastSent, session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 {
-            session.outstandingUserInfoTransfers.filter(\.isCurrentComplicationInfo).forEach { $0.cancel() }
+            session.outstandingUserInfoTransfers.filter { $0.isCurrentComplicationInfo && $0.userInfo[RunCueNote.key] == nil }.forEach { $0.cancel() }
             session.transferCurrentComplicationUserInfo(message)
         }
         do {
             try session.updateApplicationContext(message)
             lastSent = content
         } catch {}
+    }
+
+    /// A run guide cue, right away: straight to the watch app when it's open, else by waking it, as a watch face update may.
+    func send(_ note: RunCueNote, result: @escaping @MainActor (RunGuide.WatchState) -> Void) {
+        guard WCSession.isSupported() else { return result(.missing) }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return result(.missing) }
+        guard session.isReachable else { return result(wake(note)) }
+        session.sendMessage(note.message, replyHandler: { @Sendable _ in
+            Task { @MainActor in result(.reached) }
+        }, errorHandler: { @Sendable _ in
+            Task { @MainActor in result(self.wake(note)) }
+        })
+    }
+
+    private func wake(_ note: RunCueNote) -> RunGuide.WatchState {
+        let session = WCSession.default
+        // Without a complication on the face, iOS holds it until the watch app is next opened: too late for a turn.
+        guard session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 else { return .closed }
+        session.transferCurrentComplicationUserInfo(note.message)
+        return .sent
     }
 
     /// The lists without the time they were built, which is new each time even when nothing else is.
