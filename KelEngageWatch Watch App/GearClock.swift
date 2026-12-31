@@ -48,7 +48,7 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
 
     // MARK: What the screen sets and asks
 
-    struct Input: Equatable { var size = CGSize(width: 184, height: 224), bpm: Double?, shift = 0.0, energy = 0.5, overdue = false }
+    struct Input: Equatable { var size = CGSize(width: 184, height: 224), bpm: Double?, shift = 0.0, energy = 0.5, overdue = false, crownOnLeft = false }
     private struct Shared { var input = Input(), rests = true, drawn = 0, steady = 0, shown = 0.0, last = 0.0, frames = 0, time = 0.0, slowest = 0.0 }
     private let shared = OSAllocatedUnfairLock(initialState: Shared())
     var input: Input { get { shared.withLock { $0.input } } set { shared.withLock { $0.input = newValue } } }
@@ -123,7 +123,7 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
         SCNTransaction.begin(); SCNTransaction.disableActions = true
         defer { SCNTransaction.commit() }
 
-        look(dt)
+        look(dt, crownOnLeft: input.crownOnLeft)
         let eye = SIMD3(seen.x * Self.away, seen.y * Self.away, Self.away)
         camera.simdPosition = SIMD3<Float>(eye)
         camera.camera?.projectionTransform = EyeGuess.window(CGSize(width: 184, height: 184 * input.size.height / max(1, input.size.width)), eye: eye)
@@ -157,10 +157,10 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
     /// How far the eyes are from the glass. Nearer than real eyes (about 1,900 points), for a little more perspective.
     static let away = 800.0
 
-    private func look(_ dt: Double) {
+    private func look(_ dt: Double, crownOnLeft: Bool) {
         var to = SIMD2<Double>(0, 0)
         if let r = motion.deviceMotion?.attitude.rotationMatrix {
-            to = eyes.look(simd_double3x3(rows: [SIMD3(r.m11, r.m12, r.m13), SIMD3(r.m21, r.m22, r.m23), SIMD3(r.m31, r.m32, r.m33)]), after: dt)
+            to = EyeGuess.onScreen(eyes.look(simd_double3x3(rows: [SIMD3(r.m11, r.m12, r.m13), SIMD3(r.m21, r.m22, r.m23), SIMD3(r.m31, r.m32, r.m33)]), after: dt), crownOnLeft: crownOnLeft)
         } else if !calm, !motion.isDeviceMotionAvailable {
             to = Self.pose ?? SIMD2(0.42 * sin(clock * 0.8), 0.3 * sin(clock * 0.57))   // The simulator has no wrist: sway instead.
         }

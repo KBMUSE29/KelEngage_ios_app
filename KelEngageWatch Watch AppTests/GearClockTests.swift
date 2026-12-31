@@ -101,6 +101,13 @@ struct GearClockTests {
         #expect(simd_length(after) < 0.01)
     }
 
+    /// Worn with the crown on the left, the screen is turned half way round but the motion sensor isn't (Kel, 2026-12-31).
+    @Test func theViewFollowsTheScreenWhenTheCrownIsOnTheLeft() {
+        let seen = SIMD2(-0.3, 0.2)
+        #expect(EyeGuess.onScreen(seen, crownOnLeft: false) == seen)
+        #expect(EyeGuess.onScreen(seen, crownOnLeft: true) == SIMD2(0.3, -0.2))
+    }
+
     @Test func aBigTurnNeverLosesTheView() {
         var eyes = EyeGuess()
         _ = eyes.look(tilted(0, about: [1, 0, 0]), after: 0.03)

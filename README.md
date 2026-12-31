@@ -97,7 +97,7 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
 - **Pair** with the 6-digit code from the work page's **Devices › Pair a device** (`POST /api/pair/claim`); the device token lives
   only in the watch's keychain and can be revoked on the work page.
 - **Clock** (`ClockView.swift`, `GearClock.swift`): a dwarven clock in real 3D (SceneKit), the first page unless More › Open on the clock is
-  off. The movement is wider than the glass, and tilting the wrist (CoreMotion, `EyeGuess`) looks further in. The toothed ring turns once a
+  off. The movement is wider than the glass, and tilting the wrist (CoreMotion, `EyeGuess`) looks further in, whichever side the crown is on. The toothed ring turns once a
   minute, its lit tooth is the seconds, and it drives the corner pieces: a gyro opens Now (to-dos left; its star is red when something is
   overdue), a ball of lightning Projects (next actions), a dragon's egg Health (calories left, which it glows with; a runner while there's
   training to do), and a cog in purple fire a meal note. The heart, a red vessel in a silver frame, opens More, as does

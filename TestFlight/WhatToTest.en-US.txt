@@ -1,3 +1,7 @@
+New in build 28:
+- Watch: the clock moves the right way when the watch is set to have its crown on the left. Please check: tilt your wrist left and
+  right, then toward and away from you. It should look like peering through a window into the works.
+
 New in build 27:
 - The new layout. Actions has its own button in the bottom bar, between Today and Mind: to-dos first (past due and soonest on top), then
   Next Action, projects and who you're waiting on, all on one page. Show All opens the whole list there, with the filters.

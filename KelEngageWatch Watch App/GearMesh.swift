@@ -363,6 +363,12 @@ nonisolated struct EyeGuess {
         return SIMD2(seen.x, seen.y) / max(0.2, seen.z)
     }
 
+    /// `look` answers in the sensor's directions, which stay with the case: right is toward the crown. With the crown set to the left
+    /// the screen is upside down to them, so both directions turn around.
+    static func onScreen(_ seen: SIMD2<Double>, crownOnLeft: Bool) -> SIMD2<Double> {
+        crownOnLeft ? -seen : seen
+    }
+
     /// A camera at `eye` looking through a window of `size` at z 0: what's on the glass stays put and what's behind it shifts.
     static func window(_ size: CGSize, eye: SIMD3<Double>, near: Double = 100, far: Double = 1500) -> SCNMatrix4 {
         let k = near / eye.z, l = (-size.width / 2 - eye.x) * k, r = (size.width / 2 - eye.x) * k, b = (-size.height / 2 - eye.y) * k, t = (size.height / 2 - eye.y) * k

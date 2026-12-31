@@ -1,5 +1,6 @@
 import SceneKit
 import SwiftUI
+import WatchKit
 
 /// What the clock's corner wheels say, one for each page of the app: from the snapshot without what was checked off here but
 /// isn't on the phone yet, and from what this watch still has to send.
@@ -94,7 +95,7 @@ struct ClockView: View {
         }
     }
 
-    private func input(_ size: CGSize) -> GearClock.Input { GearClock.Input(size: size, bpm: bpm, shift: shift, energy: readings.hasData ? readings.energy : 0.5, overdue: readings.overdue > 0) }
+    private func input(_ size: CGSize) -> GearClock.Input { GearClock.Input(size: size, bpm: bpm, shift: shift, energy: readings.hasData ? readings.energy : 0.5, overdue: readings.overdue > 0, crownOnLeft: WKInterfaceDevice.current().crownOrientation == .left) }
 
     /// A picture of the movement, straight on, with hands that tell the time.
     private func still(_ size: CGSize, _ scale: Double) -> some View {
