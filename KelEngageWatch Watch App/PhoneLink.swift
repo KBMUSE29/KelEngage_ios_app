@@ -14,6 +14,14 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
+    /// A finished workout, for the iPhone to log. The system holds one copy until the phone is near, even if this app is closed; with the
+    /// phone near, another goes straight there and wakes its app. The iPhone logs it once. (Only the second works in the simulator.)
+    func send(_ finish: IntervalFinish) {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.transferUserInfo(finish.message)
+        if WCSession.default.isReachable { WCSession.default.sendMessage(finish.message, replyHandler: nil, errorHandler: nil) }
+    }
+
     /// For a background wake: give the session a few seconds to hand over what it holds.
     func settle() async {
         for _ in 0..<25 where WCSession.default.hasContentPending {
@@ -50,6 +58,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     private func apply(_ data: Data) {
         guard let push = try? JSONDecoder().decode(WatchPush.self, from: data) else { return }
+        if let workouts = push.workouts { SavedIntervals.shared.replace(workouts) }
         store?.applyFromPhone(push)
     }
 }

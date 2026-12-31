@@ -109,6 +109,10 @@ nonisolated final class GearClock: NSObject, SCNSceneRendererDelegate, @unchecke
     }
 
     func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        #if DEBUG
+        // `-clockSlow`: a first frame as slow as a Series 5's, to check that every button works meanwhile.
+        if ProcessInfo.processInfo.arguments.contains("-clockSlow"), shared.withLock({ $0.drawn }) == 0 { Thread.sleep(forTimeInterval: 10) }
+        #endif
         let input = shared.withLock { s in
             // The first frames prepare the graphics; they say nothing about how it runs.
             if s.last > 0, s.drawn > 30 { s.slowest = max(s.slowest, time - s.last); s.frames += 1; s.time += time - s.last }

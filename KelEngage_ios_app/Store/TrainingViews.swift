@@ -20,7 +20,7 @@ private struct TrainingPage: View {
     @State private var goalsOpen = false
 
     private enum Sheet: Identifiable {
-        case ai(adjust: Bool), item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm)
+        case ai(adjust: Bool), item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm), intervals(IntervalWorkout, new: Bool)
         var id: String {
             switch self {
             case .ai: "ai"
@@ -28,6 +28,7 @@ private struct TrainingPage: View {
             case .add(let day): "add" + day
             case .goal(let g, _): "goal" + g.id
             case .schedule: "schedule"
+            case .intervals(let w, _): "intervals" + w.id
             }
         }
     }
@@ -48,6 +49,13 @@ private struct TrainingPage: View {
             } else {
                 ForEach(week.days.filter { !$0.past }) { daySection($0) }
                 if canEdit { Section {} footer: { Text("Touch and hold a workout, then drag it to another day.") } }
+            }
+            Section {
+                IntervalWorkoutRows { sheet = .intervals($0, new: $1) }
+            } header: {
+                Text("Interval Workouts")
+            } footer: {
+                Text("Start them on your Watch: Health, then Intervals. A finished one is logged here by itself and counts as the day's workout.")
             }
             let past = week.days.filter(\.past)
             Section("Change the Plan") {
@@ -103,6 +111,7 @@ private struct TrainingPage: View {
                 PlanItemSheet(draft: .init(id: UUID().uuidString.lowercased(), day: day, activity: "", minutes: "", sets: "", reps: "", note: ""), was: nil)
             case .goal(let goal, let new): GoalSheet(goal: goal, was: new ? nil : goal)
             case .schedule(let form): ScheduleSheet(form: form)
+            case .intervals(let workout, let new): IntervalWorkoutSheet(workout: workout, isNew: new)
             }
         }
     }

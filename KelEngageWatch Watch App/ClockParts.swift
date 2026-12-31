@@ -25,6 +25,8 @@ nonisolated struct Cog {
 nonisolated enum Movement {
     static let size = CGSize(width: 184, height: 224)
     static let middle = CGPoint(x: 92, y: 112)
+    /// How much larger it's drawn to fill a screen.
+    static func scale(in size: CGSize) -> Double { min(size.width / Self.size.width, size.height / Self.size.height) }
 
     /// Turns once a minute: 60 teeth, so one passes each second. It drives the four corner wheels.
     static let ring = Cog(center: middle, radius: 74.2, teeth: 60)

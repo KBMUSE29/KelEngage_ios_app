@@ -35,8 +35,8 @@ struct ClockReadings: Equatable {
 }
 
 /// The dwarven clock: a 3D movement behind sword hands (GearClock), with a piece in each corner for a page. An app screen, not a
-/// watch face (Apple allows no custom ones). Pressing a corner opens the page it's about, or a meal note; the heart and
-/// the balance wheel open More. A picture with the same hands stands in until the first frame, and while the wrist is down.
+/// watch face (Apple allows no custom ones). This is only the glass: the numbers and the buttons. Pressing a corner opens the page
+/// it's about, or a meal note; the heart and the balance wheel open More. The movement is `ClockWorks`, behind all the pages.
 struct ClockView: View {
     let readings: ClockReadings
     /// Added to the time, for pictures at a set hour.
@@ -48,69 +48,16 @@ struct ClockView: View {
     let noteMeal: () -> Void
     let open: (WatchPage) -> Void
     @Environment(\.isLuminanceReduced) private var luminanceReduced
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var clock = GearClock.kept
-    @State private var isDrawn = GearClock.kept?.isDrawn ?? false
-    @State private var isShowing = false
     private var wristDown: Bool { luminanceReduced || dim }
-    private var rests: Bool { wristDown || !isShowing || scenePhase == .background }
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width / Movement.size.width, geo.size.height / Movement.size.height)
-            ZStack {
-                if let clock {
-                    SceneView(scene: clock.scene, pointOfView: clock.camera, options: rests ? [] : [.rendersContinuously], preferredFramesPerSecond: rests ? 1 : 30, antialiasingMode: .multisampling2X, delegate: clock)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .allowsHitTesting(false)
-                }
-                if wristDown || !isDrawn { still(geo.size, scale).transition(.opacity) }
-                if !GearClock.isPosing { marks.frame(width: Movement.size.width, height: Movement.size.height).scaleEffect(scale) }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .onChange(of: input(geo.size), initial: true) { _, now in clock?.input = now }
-            .onChange(of: clock == nil) { clock?.input = input(geo.size) }
+            marks.frame(width: Movement.size.width, height: Movement.size.height).scaleEffect(Movement.scale(in: geo.size))
+                .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background(.black)
         .ignoresSafeArea()
         // The system time would cover a corner. Hiding the toolbar alone leaves it there (watchOS 27.2), and this is the only call that works.
         ._statusBarHidden()
-        .onAppear { isShowing = true }
-        .onDisappear { isShowing = false; clock?.rests = true }
-        .onChange(of: rests) { _, now in clock?.rests = now }
-        .task(id: isShowing) {
-            guard isShowing else { return }
-            #if DEBUG
-            GearPictures.export()
-            #endif
-            let from = Date.now, made = await GearClock.load(calm: reduceMotion)
-            clock = made
-            made.rests = rests
-            while !made.isDrawn {
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            }
-            if !isDrawn { GearClock.opened = Date.now.timeIntervalSince(from) }
-            withAnimation(.easeOut(duration: 0.5)) { isDrawn = true }
-        }
-    }
-
-    private func input(_ size: CGSize) -> GearClock.Input { GearClock.Input(size: size, bpm: bpm, shift: shift, energy: readings.hasData ? readings.energy : 0.5, overdue: readings.overdue > 0, crownOnLeft: WKInterfaceDevice.current().crownOrientation == .left) }
-
-    /// A picture of the movement, straight on, with hands that tell the time.
-    private func still(_ size: CGSize, _ scale: Double) -> some View {
-        ZStack {
-            Color.black
-            Image("Gears/poster").resizable().frame(width: size.width, height: size.width * 224 / 184).opacity(wristDown ? 0.5 : 1)
-            TimelineView(.everyMinute) { line in
-                let hands = Movement.hands(line.date + shift)
-                ZStack {
-                    Image("Gears/hour").resizable().frame(width: 100, height: 100).rotationEffect(.radians(hands.hour))
-                    Image("Gears/minute").resizable().frame(width: 140, height: 140).rotationEffect(.radians(hands.minute))
-                }
-                .scaleEffect(scale).opacity(wristDown ? 0.8 : 1)
-            }
-        }
     }
 
     /// The numbers and the buttons, on the glass.
@@ -156,6 +103,92 @@ struct ClockView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .position(x: at.x, y: at.y - 3)
+    }
+}
+
+/// The clock's movement, behind every page and seen only on the clock's. A picture with the same hands stands in until the first
+/// frame, and while the wrist is down. It stays there for good because the first frame takes a Series 5 about 10 seconds: a 3D view
+/// that leaves the screen before that holds up the whole app until the frame is done (a page turned took 10 seconds).
+struct ClockWorks: View {
+    let readings: ClockReadings
+    var shift: TimeInterval = 0
+    var dim = false
+    var bpm: Double?
+    /// The clock is the page on screen. Nothing is built before it first is.
+    let isShowing: Bool
+    @Environment(\.isLuminanceReduced) private var luminanceReduced
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var clock = GearClock.kept
+    @State private var isDrawn = GearClock.kept?.isDrawn ?? false
+    private var wristDown: Bool { luminanceReduced || dim }
+    private var rests: Bool { wristDown || !isShowing || scenePhase == .background }
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = Movement.scale(in: geo.size)
+            ZStack {
+                if let clock {
+                    // Not told to rest before its first frame: that would wait for it too.
+                    MovementView(clock: clock, rests: isDrawn && rests).equatable()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+                if wristDown || !isDrawn { still(geo.size, scale).transition(.opacity) }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .onChange(of: input(geo.size), initial: true) { _, now in clock?.input = now }
+            .onChange(of: clock == nil) { clock?.input = input(geo.size) }
+        }
+        .background(.black)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .opacity(isShowing ? 1 : 0)
+        .onChange(of: rests) { _, now in clock?.rests = now }
+        .task(id: isShowing || clock != nil) {
+            guard isShowing || clock != nil else { return }
+            #if DEBUG
+            GearPictures.export()
+            #endif
+            let from = Date.now, made = await GearClock.load(calm: reduceMotion)
+            clock = made
+            made.rests = rests
+            while !made.isDrawn {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            if !isDrawn { GearClock.opened = GearClock.opened ?? Date.now.timeIntervalSince(from) }
+            withAnimation(.easeOut(duration: 0.5)) { isDrawn = true }
+        }
+    }
+
+    private func input(_ size: CGSize) -> GearClock.Input { GearClock.Input(size: size, bpm: bpm, shift: shift, energy: readings.hasData ? readings.energy : 0.5, overdue: readings.overdue > 0, crownOnLeft: WKInterfaceDevice.current().crownOrientation == .left) }
+
+    /// A picture of the movement, straight on, with hands that tell the time.
+    private func still(_ size: CGSize, _ scale: Double) -> some View {
+        ZStack {
+            Color.black
+            Image("Gears/poster").resizable().frame(width: size.width, height: size.width * 224 / 184).opacity(wristDown ? 0.5 : 1)
+            TimelineView(.everyMinute) { line in
+                let hands = Movement.hands(line.date + shift)
+                ZStack {
+                    Image("Gears/hour").resizable().frame(width: 100, height: 100).rotationEffect(.radians(hands.hour))
+                    Image("Gears/minute").resizable().frame(width: 140, height: 140).rotationEffect(.radians(hands.minute))
+                }
+                .scaleEffect(scale).opacity(wristDown ? 0.8 : 1)
+            }
+        }
+    }
+}
+
+/// Updated only when it starts or stops, so nothing else on the screen reaches the 3D view.
+private struct MovementView: View, Equatable {
+    let clock: GearClock
+    let rests: Bool
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.clock === b.clock && a.rests == b.rests }
+
+    var body: some View {
+        SceneView(scene: clock.scene, pointOfView: clock.camera, options: rests ? [] : [.rendersContinuously], preferredFramesPerSecond: rests ? 1 : 30, antialiasingMode: .multisampling2X, delegate: clock)
     }
 }
 

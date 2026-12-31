@@ -2,6 +2,7 @@
 import BackgroundTasks
 import EventKit
 import Foundation
+import UIKit
 
 /// Brings everything up to date in the right order: the lists, what Kel Engage asked this phone to add, the calendar
 /// copy, the reminders and the notifications. Runs when the app opens, when Calendar or Reminders change, after a
@@ -27,6 +28,8 @@ final class AppSync {
         guard observer == nil else { return }
         AppServices.storeCopy.onChange = { [weak self] in self?.listsChanged() }
         WatchLink.shared.onReady = { [weak self] in self?.sendToWatch() }
+        WatchLink.shared.onFinish = { [weak self] in self?.logIntervals() }
+        IntervalBook.shared.onChange = { [weak self] in self?.listsChanged() }
         observer = Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: .EKEventStoreChanged).map({ $0.name }) { self?.changed() }
         }
@@ -40,6 +43,22 @@ final class AppSync {
             guard !Task.isCancelled else { return }
             self?.sendToWatch()
         }
+    }
+
+    /// In the background too: iOS gives half a minute.
+    private func logIntervals() {
+        var task = UIBackgroundTaskIdentifier.invalid
+        func end() { UIApplication.shared.endBackgroundTask(task); task = .invalid }
+        task = UIApplication.shared.beginBackgroundTask { end() }
+        Task {
+            await AppServices.storeCopy.refresh()
+            await saveIntervals()
+            end()
+        }
+    }
+
+    private func saveIntervals() async {
+        await IntervalBook.shared.log { try await AppServices.storeCopy.save($0) }
     }
 
     private func sendToWatch() {
@@ -62,6 +81,7 @@ final class AppSync {
         if refreshingLists {
             await today.refresh()
             await AppServices.storeCopy.refresh()
+            await saveIntervals()
             await AppServices.dailyCalories.sync(health: AppServices.healthStore, copy: AppServices.storeCopy)
             sendToWatch()
         }

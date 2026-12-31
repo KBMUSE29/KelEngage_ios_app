@@ -128,6 +128,49 @@ import Testing
         #expect(try plan(.dailyActivity([.init(date: "2026-12-26", kcal: 700)]), docs).ops.count == 1)
     }
 
+    /// Kel, 2026-12-31: a workout finished on the Watch is logged by itself, once, and is the day's workout.
+    @Test func aFinishedIntervalWorkoutIsLoggedOnce() throws {
+        let workout = IntervalWorkout(name: "Garage circuit", work: 45, rest: 15, rounds: 4, exercises: ["Squats", "Push-ups", "Made up move"])
+        let finish = IntervalFinish(workout: workout, date: "2026-12-26")
+        let week = JSONValue.object(["weekStart": Self.s("2026-12-20"), "generatedAt": Self.s("2026-12-20T12:00:00Z"), "notes": Self.s(""), "feedback": .array([]),
+                                     "items": .array([.object(["id": Self.s("a"), "day": Self.s("2026-12-26"), "activity": Self.s("Circuit training, moderate"), "durationMin": .number(30)])])])
+        var docs = Self.docs()
+        docs["plan/current"] = Self.doc("plan/current", ["schemaVersion": .number(1), "updatedAt": Self.s("2026-12-20T12:00:00Z"), "weeks": .array([week])]).1
+        let p = try plan(.intervals(finish), docs), entries = p.ops.compactMap { $0.object?["data"]?.object }
+        #expect(p.problem == nil && entries.map { $0["activity"] } == [Self.s("Squats"), Self.s("Push-ups"), Self.s("Made up move")])
+        // Squats twice: 45 + 15 + 45 seconds. MET 5 at 99 kg.
+        #expect(entries.first?["durationMin"] == .number(1.8) && entries.first?["caloriesBurned"] == .number(16) && entries.first?["note"] == Self.s("Garage circuit: 2 rounds"))
+        #expect(entries.allSatisfy { if case .number(let kcal)? = $0["caloriesBurned"] { kcal > 0 } else { false } })
+        let after = WaitingSave(id: "w", schema: 2, ops: p.ops).applied(to: docs)
+        #expect(try plan(.intervals(finish), after).ops.isEmpty, "the same finish again")
+        #expect(try plan(.intervals(IntervalFinish(workout: workout, date: "2026-12-26")), after).ops.count == 3, "done a second time")
+        func planned(_ docs: [String: StoreDoc]) throws -> Bool? {
+            try Rules.shared.derive("snapshot", state: StoreCopy.state(from: docs), revision: .random(in: -99_999 ... -10_000), today: "2026-12-26", as: Snapshot.self).health?.plan?.first?.done
+        }
+        #expect(try planned(docs) != true)
+        #expect(try planned(after) == true)
+        var counted = workout
+        counted.countedByWatch = true
+        let zero = try plan(.intervals(IntervalFinish(workout: counted, date: "2026-12-26")), docs).ops.compactMap { $0.object?["data"]?.object?["caloriesBurned"] }
+        #expect(zero == [.number(0), .number(0), .number(0)])
+    }
+
+    @Test func aFinishedWorkoutWaitsUntilItIsLogged() async {
+        let name = "test-" + UUID().uuidString, finish = IntervalFinish(workout: IntervalWorkout(name: "Made up", exercises: ["Squats"]), date: "2026-12-26")
+        defer { Files.remove(name + "-finished.json"); Files.remove(name + "-workouts.json") }
+        let book = IntervalBook(prefix: name)
+        book.receive(finish)
+        book.receive(finish)
+        await book.log { _ in throw StoreCopy.SaveError.notLoaded }
+        #expect(book.unlogged == [finish] && book.problem != nil)
+        let reopened = IntervalBook(prefix: name)
+        var saved: [StoreCopy.Save] = []
+        await reopened.log { saved.append($0) }
+        #expect(saved == [.intervals(finish)] && reopened.unlogged.isEmpty && IntervalBook(prefix: name).unlogged.isEmpty)
+        book.save(finish.workout)
+        #expect(IntervalBook(prefix: name).workouts == [finish.workout])
+    }
+
     /// Kel, 2026-12-27: what's told to Siri goes to Engage with its day, and nothing said is lost.
     @Test func whatSiriHearsBecomesATodo() throws {
         let t = SiriTodo(title: "Call the plumber", note: "Ask about the valve", urls: [URL(string: "https://example.com/a")!], due: DateComponents(year: 2026, month: 12, day: 29, hour: 15), recurrence: Calendar.RecurrenceRule(calendar: .current, frequency: .weekly, interval: 2), place: ("Home", false))

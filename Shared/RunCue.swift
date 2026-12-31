@@ -107,6 +107,8 @@ nonisolated struct WatchPush: Codable {
     let host: String
     let snapshot: Snapshot
     let inbox: [InboxItem]
+    /// Kel's saved interval workouts; nil from an iPhone app before build 28.
+    var workouts: [IntervalWorkout]? = nil
 
     static let key = "push"
 }

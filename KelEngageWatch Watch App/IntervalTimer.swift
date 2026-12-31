@@ -1,35 +1,21 @@
 import SwiftUI
 import WatchKit
 
-// Interval timer (Kel, 2026-12-27): exercise for a set time, take a break for a set time, for a set number of rounds.
-// On the watch only: nothing is saved to Engage or to Health.
+// Interval timer (Kel, 2026-12-27): exercise for a set time, take a break for a set time, for a set number of rounds. A workout saved on
+// the iPhone also names the exercise of each round, and is logged by the iPhone once it's done to the end (Kel, 2026-12-31). Times set
+// on the watch are only a timer. Nothing is saved to Health.
 
-/// What to do, and where in it a given second falls. The last round has no break after it.
-struct IntervalPlan: Equatable {
-    enum Phase: Equatable { case work, rest }
-    struct Step: Equatable { let phase: Phase, round: Int, start: Int, end: Int }
+/// The workouts saved on the iPhone, as it last sent them.
+@Observable final class SavedIntervals {
+    static let shared = SavedIntervals()
+    private static let file = "interval-workouts.json"
+    private(set) var list: [IntervalWorkout] = Files.read(file) ?? []
 
-    var work: Int, rest: Int, rounds: Int
-
-    /// The longest the watch lets an app keep running with the wrist down.
-    static let longest = 3600
-    static let seconds = Array(stride(from: 5, to: 60, by: 5)) + Array(stride(from: 60, to: 300, by: 15)) + Array(stride(from: 300, through: 1200, by: 60))
-    static let roundChoices = Array(1...50)
-
-    var total: Int { work * rounds + rest * (rounds - 1) }
-    var fits: Bool { total <= Self.longest }
-
-    /// Nil once it's over.
-    func step(at elapsed: TimeInterval) -> Step? {
-        guard elapsed < TimeInterval(total) else { return nil }
-        let second = max(0, elapsed), cycle = work + rest
-        let index = Int(second) / cycle, start = index * cycle
-        return second < TimeInterval(start + work)
-            ? Step(phase: .work, round: index + 1, start: start, end: start + work)
-            : Step(phase: .rest, round: index + 1, start: start + work, end: start + cycle)
+    func replace(_ new: [IntervalWorkout]) {
+        guard new != list else { return }
+        list = new
+        Files.write(new, to: Self.file)
     }
-
-    static func clock(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
 }
 
 /// The running timer. It goes by the clock, not by counting ticks, so a late wake-up never throws it off.
@@ -37,6 +23,8 @@ struct IntervalPlan: Equatable {
     static let shared = IntervalRunner()
 
     private(set) var plan: IntervalPlan?
+    /// The saved workout it runs, if any.
+    private(set) var workout: IntervalWorkout?
     private(set) var step: IntervalPlan.Step?
     private(set) var isPaused = false
     /// The watch refused to keep the app running, so it only taps while the screen is on.
@@ -47,18 +35,24 @@ struct IntervalPlan: Equatable {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var session: WKExtendedRuntimeSession?
     @ObservationIgnored private let tap: (WKHapticType) -> Void
+    @ObservationIgnored private let log: (IntervalFinish) -> Void
 
-    init(tap: @escaping (WKHapticType) -> Void = { WKInterfaceDevice.current().play($0) }) { self.tap = tap }
+    init(tap: @escaping (WKHapticType) -> Void = { WKInterfaceDevice.current().play($0) }, log: @escaping (IntervalFinish) -> Void = { PhoneLink.shared.send($0) }) {
+        self.tap = tap
+        self.log = log
+    }
 
     var isShown: Bool { plan != nil }
     var isDone: Bool { plan != nil && step == nil }
     func elapsed(at now: Date = .now) -> TimeInterval { isPaused ? pausedAt : now.timeIntervalSince(startedAt) }
     func date(of second: Int) -> Date { startedAt.addingTimeInterval(TimeInterval(second)) }
 
-    func start(_ plan: IntervalPlan, now: Date = .now) {
+    /// Counts down first, so there's time to get in place.
+    func start(_ plan: IntervalPlan, workout: IntervalWorkout? = nil, now: Date = .now) {
         close()
         self.plan = plan
-        startedAt = now
+        self.workout = workout
+        startedAt = now.addingTimeInterval(TimeInterval(IntervalPlan.lead))
         update(now: now)
         run()
     }
@@ -81,6 +75,7 @@ struct IntervalPlan: Equatable {
         loop?.cancel()
         endSession()
         plan = nil
+        workout = nil
         step = nil
         isPaused = false
         needsScreen = false
@@ -93,9 +88,12 @@ struct IntervalPlan: Equatable {
         guard next != step else { return }
         step = next
         switch next?.phase {
+        case .ready: tap(.click)
         case .work: tap(.start)
         case .rest: tap(.stop)
-        case nil: tap(.success)
+        case nil:
+            tap(.success)
+            if let workout { log(IntervalFinish(workout: workout, date: ISO8601.localDay(now))) }
         }
     }
 
@@ -133,8 +131,32 @@ struct IntervalPlan: Equatable {
     }
 }
 
-/// Three wheels and Start. The last choices are kept.
+/// The saved workouts, each a tap from starting, and the wheels; only the wheels when there are none.
 struct IntervalSetupView: View {
+    var body: some View {
+        let saved = SavedIntervals.shared.list
+        if saved.isEmpty {
+            IntervalWheels()
+        } else {
+            List {
+                ForEach(saved) { workout in
+                    Button { IntervalRunner.shared.start(workout.plan, workout: workout) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(workout.name, systemImage: "play.fill").lineLimit(2)
+                            Text("\(workout.rounds) × \(IntervalPlan.clock(workout.work)) · \(IntervalPlan.clock(workout.plan.total))").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(!workout.plan.fits)
+                }
+                NavigationLink { IntervalWheels() } label: { Label("Set times", systemImage: "timer") }
+            }
+            .navigationTitle("Intervals")
+        }
+    }
+}
+
+/// Three wheels and Start. The last choices are kept.
+struct IntervalWheels: View {
     @AppStorage("intervalWork") private var work = 30
     @AppStorage("intervalRest") private var rest = 15
     @AppStorage("intervalRounds") private var rounds = 8
@@ -176,8 +198,8 @@ struct IntervalRunView: View {
     var body: some View {
         VStack(spacing: 4) {
             if let plan = runner.plan, let step = runner.step {
-                let color: Color = step.phase == .work ? .green : .orange
-                Text(step.phase == .work ? "Exercise" : "Break").font(.title3.bold()).foregroundStyle(color)
+                let color: Color = switch step.phase { case .ready: .yellow; case .work: .green; case .rest: .orange }
+                Text(title(step)).font(.title3.bold()).foregroundStyle(color).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
                 Group {
                     if runner.isPaused {
                         Text(IntervalPlan.clock(Int((TimeInterval(step.end) - runner.elapsed()).rounded(.up))))
@@ -188,7 +210,7 @@ struct IntervalRunView: View {
                 .font(.system(size: 56, weight: .bold, design: .rounded).monospacedDigit())
                 .minimumScaleFactor(0.6).lineLimit(1)
                 .multilineTextAlignment(.center)
-                Text("Round \(step.round) of \(plan.rounds)").foregroundStyle(.secondary)
+                Text(under(step, plan)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
                 if runner.needsScreen {
                     Text("Keep the screen on to feel the taps").font(.caption2).foregroundStyle(.orange)
                 }
@@ -203,15 +225,30 @@ struct IntervalRunView: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
                 Text("Done").font(.title3.bold())
                 Text("\(plan.rounds) \(plan.rounds == 1 ? "round" : "rounds") · \(IntervalPlan.clock(plan.total))").foregroundStyle(.secondary)
+                if runner.workout != nil { Text("Your iPhone logs it").font(.footnote).foregroundStyle(.secondary) }
                 HStack {
                     Button { runner.close() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
-                    Button { runner.start(plan) } label: { Image(systemName: "arrow.clockwise") }
+                    Button { runner.start(plan, workout: runner.workout) } label: { Image(systemName: "arrow.clockwise") }
                         .tint(.green)
                         .accessibilityLabel("Again")
                 }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func title(_ step: IntervalPlan.Step) -> String {
+        switch step.phase {
+        case .ready: "Get ready"
+        case .work: runner.workout?.exercise(round: step.round) ?? "Exercise"
+        case .rest: "Break"
+        }
+    }
+
+    /// The round, or before one what it will be.
+    private func under(_ step: IntervalPlan.Step, _ plan: IntervalPlan) -> String {
+        if step.phase != .work, let next = runner.workout?.exercise(round: step.phase == .ready ? 1 : step.round + 1) { return "Next: \(next)" }
+        return "Round \(step.round) of \(plan.rounds)"
     }
 }

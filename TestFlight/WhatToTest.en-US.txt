@@ -1,4 +1,9 @@
 New in build 28:
+- Watch: the clock's buttons work while it loads. Please check: open Engage fresh and tap a corner straight away.
+- Watch: a new Intervals complication opens the timer directly. Add it to your watch face (touch and hold the face, Edit).
+- Intervals start with a 5-second countdown.
+- Interval workouts: save yours on the iPhone in Body, Training, Interval Workouts, with the exercise for each round. It then shows on the
+  watch under Health, Intervals. Finish one, and check that the iPhone logs each exercise with its calories and marks the day's workout done.
 - Watch: the clock moves the right way when the watch is set to have its crown on the left. Please check: tilt your wrist left and
   right, then toward and away from you. It should look like peering through a window into the works.
 - Running a route: it shows the distance you really ran, with time and pace. How far along the route you are is gone, and so is the

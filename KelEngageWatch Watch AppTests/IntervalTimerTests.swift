@@ -26,10 +26,50 @@ struct IntervalTimerTests {
         #expect(IntervalPlan.clock(75) == "1:15" && IntervalPlan.clock(5) == "0:05")
     }
 
+    /// Kel, 2026-12-31: five seconds to get in place after Start.
+    @Test func startCountsDownFirst() {
+        #expect(plan.step(at: -5) == .init(phase: .ready, round: 1, start: -5, end: 0))
+        #expect(plan.step(at: -0.1)?.phase == .ready && plan.step(at: 0)?.phase == .work)
+        var taps: [WKHapticType] = []
+        let runner = IntervalRunner(tap: { taps.append($0) }, log: { _ in }), t = Date.now
+        runner.start(plan, now: t)
+        #expect(runner.step?.phase == .ready && taps == [.click])
+        // A pause holds the countdown too.
+        runner.pause(now: t.addingTimeInterval(2))
+        runner.resume(now: t.addingTimeInterval(60))
+        runner.update(now: t.addingTimeInterval(62.9))
+        #expect(runner.step?.phase == .ready)
+        runner.update(now: t.addingTimeInterval(63.1))
+        #expect(runner.step?.phase == .work && taps == [.click, .start])
+        runner.close()
+    }
+
+    @Test func aSavedWorkoutIsLoggedOnceAndOnlyWhenDone() {
+        let workout = IntervalWorkout(name: "Made up", work: 30, rest: 10, rounds: 3, exercises: ["Squats", "Push-ups"])
+        #expect([1, 2, 3].map { workout.exercise(round: $0) } == ["Squats", "Push-ups", "Squats"])
+        #expect(workout.shares.map(\.name) == ["Squats", "Push-ups"] && workout.shares.map(\.seconds) == [70, 40] && workout.shares.map(\.rounds) == [2, 1])
+        var logged: [IntervalFinish] = []
+        let runner = IntervalRunner(tap: { _ in }, log: { logged.append($0) }), t = Date.now
+        runner.start(workout.plan, workout: workout, now: t)
+        runner.update(now: t.addingTimeInterval(60))
+        runner.close()
+        #expect(logged.isEmpty, "ended early")
+        runner.start(workout.plan, workout: workout, now: t)
+        runner.update(now: t.addingTimeInterval(116))
+        runner.update(now: t.addingTimeInterval(120))
+        #expect(logged.count == 1 && logged[0].workout == workout && IntervalFinish(logged[0].message) == logged[0])
+        runner.start(plan, now: t)
+        runner.update(now: t.addingTimeInterval(500))
+        #expect(logged.count == 1, "times set on the watch are only a timer")
+        runner.close()
+    }
+
     @Test func tapsOncePerStepAndAPauseStopsTheClock() {
         var taps: [WKHapticType] = []
-        let runner = IntervalRunner { taps.append($0) }, t = Date.now
-        runner.start(plan, now: t)
+        let runner = IntervalRunner(tap: { taps.append($0) }, log: { _ in }), t = Date.now
+        // The countdown is over at t.
+        runner.start(plan, now: t.addingTimeInterval(-5))
+        taps = []
         runner.update(now: t.addingTimeInterval(5))
         #expect(taps == [.start])
         runner.update(now: t.addingTimeInterval(31))

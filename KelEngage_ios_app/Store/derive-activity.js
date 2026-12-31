@@ -32,3 +32,23 @@
     return { ops: ops, note: '' };
   };
 })();
+/* An interval workout the Watch finished (Kel, 2026-12-31): one entry per exercise, as + Exercise saves it, with the calories
+ * from the MET table and the latest weigh-in, or 0 when Kel set the workout as counted by the Watch. Any exercise logged that day also
+ * marks the day's planned workout done. The entries' ids come from the finish, so the same one arriving twice is logged once. */
+(function () {
+  BODY.interval_log = function (S, today, a, NA, KH) {
+    var XR = KH.exerciseRows, d = a.data; pastDay(d.date, today);
+    var w = weighIn(S, KH, d.date), have = {}, ops = [];
+    (S.entries || []).forEach(function (e) { if (e) have[e.id] = true; });
+    d.exercises.forEach(function (x, i) {
+      var id = a.id + '-' + i; if (have[id]) return;
+      var kg = w ? w.kg : undefined, act = KH.activities.findActivity(x.name), row = act ? XR.rowFromActivity(act, kg) : XR.updateRow(XR.emptyRow(kg), { activity: x.name }, kg);
+      // The minutes are measured, so no sets: their number of reps isn't known.
+      row = Object.assign(XR.updateRow(row, { minutes: String(Math.round(x.seconds / 6) / 10), sets: '', reps: '' }, kg), { watch: !!d.watch });
+      var draft = XR.rowToDraft(row, d.date);
+      if (!draft.note) draft.note = d.name + ': ' + x.rounds + (x.rounds === 1 ? ' round' : ' rounds');
+      ops = ops.concat(newEntry(S, Object.assign({}, a, { new_id: id }), NA, KH, draft, 'manual'));
+    });
+    return { ops: ops, note: ops.length ? d.name + ' logged' : '' };
+  };
+})();

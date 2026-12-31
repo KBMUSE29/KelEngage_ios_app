@@ -71,8 +71,9 @@ struct ClockTests {
     }
 
     @Test func onlyTheComplicationsLinkOpensTheClock() {
-        #expect(ClockLink.opens(URL(string: "kelengage-watch://clock")!))
-        #expect(!ClockLink.opens(URL(string: "kelengage-watch://more")!))
-        #expect(!ClockLink.opens(URL(string: "https://clock")!))
+        #expect(FaceLink(URL(string: "kelengage-watch://clock")!) == .clock)
+        #expect(FaceLink(URL(string: "kelengage-watch://intervals")!) == .intervals)
+        #expect(FaceLink(URL(string: "kelengage-watch://more")!) == nil)
+        #expect(FaceLink(URL(string: "https://clock")!) == nil)
     }
 }

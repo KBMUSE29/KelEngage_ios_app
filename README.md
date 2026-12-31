@@ -106,9 +106,15 @@ change requests to the inbox (`POST /api/inbox` with a `cid`, so retries land on
   ball every few beats (`Lightning.swift`). `Gears/poster` stands in until the first frames and while the wrist is down: retake it with
   `-clockDemo -gearPoster -gearTilt 0,0` after changing the scene, and the other pictures with `-gearExport` (`GearPictures.swift`).
   `HeartRate.swift` reads the latest heart rate (read only, never saved or sent) for the red pulse; after 30 minutes without one it stops.
+  The movement (`ClockWorks`) stays behind all the pages for good: a Series 5 takes about 10 seconds for the first frame, and a 3D view
+  leaving the screen before that freezes the app until it's done. Check the buttons with `-clockDemo -clockSlow` after changing it.
   An app page, since Apple allows no custom watch faces. `_statusBarHidden()` is undocumented: check it on each new watchOS.
 - **Dwarven Clock complication** (`KelEngageComplications/ClockComplication.swift`, `ClockEmblem.swift`): a still emblem that always opens the
-  app on the clock (`ClockLink` in `ContentView.swift`). No hands on it, since they'd show the wrong time.
+  app on the clock (`FaceLink` in `ContentView.swift`). No hands on it, since they'd show the wrong time. **Intervals**, in the same file,
+  opens straight on the interval timer without loading the clock.
+- **Intervals** (`IntervalTimer.swift`, `Shared/Intervals.swift`): a 5-second countdown, then exercise and break for each round. Workouts saved
+  on the iPhone (Training › Interval Workouts, `Store/IntervalWorkouts.swift`) come with the lists. One done to the end goes to the iPhone by
+  `transferUserInfo`, which logs one entry per exercise (`interval_log` in `derive-activity.js`), once, however often it arrives.
 - **Now** (week focus, top 3 to-dos with check-off and Undo, + To-do, waiting count), **Projects** (each group's next
   action), **Health** (calories vs target, today's training Done, weight by Digital Crown, meal note, recent meals —
   these wait on the phone's Today for Confirm), **More** (what's on the way with Cancel, Refresh, Unpair; `-server staging` at launch uses staging in a debug build).

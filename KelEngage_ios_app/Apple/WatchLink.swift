@@ -10,6 +10,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private var lastSent: Data?
     /// The watch can be sent to now: the link is up, or the watch app was just installed or its face changed.
     var onReady: (() -> Void)?
+    var onFinish: (() -> Void)?
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -21,7 +22,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let session = WCSession.default
         guard WCSession.isSupported(), session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
               let snapshot, let host else { return }
-        guard let data = try? JSONEncoder().encode(WatchPush(host: host, snapshot: snapshot, inbox: inbox)), data.count < 60_000 else { return }
+        guard let data = try? JSONEncoder().encode(WatchPush(host: host, snapshot: snapshot, inbox: inbox, workouts: IntervalBook.shared.workouts)), data.count < 60_000 else { return }
         let message = [WatchPush.key: data], content = Self.content(snapshot, inbox)
         // A complication on the watch face gets about 50 wake-ups a day, so only for lists that differ; otherwise the watch
         // reads them, with their newer time, when it next runs.
@@ -68,6 +69,16 @@ final class WatchLink: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         guard state == .activated else { return }
         Task { @MainActor in self.onReady?() }
+    }
+    /// A finished interval workout from the watch, held by the system or straight away; iOS wakes this app for both.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) { Self.receive(userInfo) }
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { Self.receive(message) }
+    nonisolated private static func receive(_ message: [String: Any]) {
+        guard let finish = IntervalFinish(message) else { return }
+        Task { @MainActor in
+            IntervalBook.shared.receive(finish)
+            shared.onFinish?()
+        }
     }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in

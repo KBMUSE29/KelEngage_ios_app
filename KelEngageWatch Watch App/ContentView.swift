@@ -2,10 +2,13 @@ import SwiftUI
 
 enum WatchPage: Hashable { case clock, now, projects, health, more }
 
-/// What the Dwarven Clock complication opens (its `ClockComplication.url`; keep the two in step).
-enum ClockLink {
-    static let url = URL(string: "kelengage-watch://clock")!
-    static func opens(_ url: URL) -> Bool { url == Self.url }
+/// What the Dwarven Clock and Intervals complications open (their `url`s; keep them in step).
+enum FaceLink: String {
+    case clock, intervals
+    init?(_ url: URL) {
+        guard url.scheme == "kelengage-watch", let host = url.host(), url.path().isEmpty, let link = Self(rawValue: host) else { return nil }
+        self = link
+    }
 }
 
 /// Pair on first run (or after a 401); then five vertical pages: the clock, Now, Projects, Health, More.
@@ -16,31 +19,37 @@ struct ContentView: View {
     @State private var notingMeal = false
     /// Raised to start the pages afresh, which closes any screen or sheet opened from them.
     @State private var visit = 0
-    /// Taps on the Dwarven Clock complication since the app started.
-    @State private var clockTaps = 0
+    /// Taps on a complication that opens a screen since the app started, and the last one's.
+    @State private var linkTaps = 0
+    @State private var link = FaceLink.clock
+    @State private var showsIntervals = false
 
     var body: some View {
         Group {
             if GearClock.isPosing {
-                clock
+                works(isShowing: true)
             } else if store.isPaired || isDemo {
                 // One stack around all the pages: with one in each, jumping to a page that has a toolbar button crashes.
-                NavigationStack {
-                    TabView(selection: $page) {
-                        clock
-                            .task(id: scenePhase == .background) { if scenePhase == .background { HeartRate.shared.stop() } else if needsHeart { await HeartRate.shared.start() } }
-                            .onDisappear { HeartRate.shared.stop() }
-                            .tag(WatchPage.clock)
-                        NowView().tag(WatchPage.now)
-                        ProjectsView().tag(WatchPage.projects)
-                        HealthView().tag(WatchPage.health)
-                        MoreView().tag(WatchPage.more)
+                ZStack {
+                    works(isShowing: page == .clock)
+                    NavigationStack {
+                        TabView(selection: $page) {
+                            clock
+                                .task(id: scenePhase == .background) { if scenePhase == .background { HeartRate.shared.stop() } else if needsHeart { await HeartRate.shared.start() } }
+                                .onDisappear { HeartRate.shared.stop() }
+                                .tag(WatchPage.clock)
+                            NowView().tag(WatchPage.now)
+                            ProjectsView().tag(WatchPage.projects)
+                            HealthView().tag(WatchPage.health)
+                            MoreView().tag(WatchPage.more)
+                        }
+                        .tabViewStyle(.verticalPage)
+                        .environment(\.showClock) { withAnimation { page = .clock } }
+                        .sheet(isPresented: $notingMeal) { MealNoteView() }
+                        .navigationDestination(isPresented: $showsIntervals) { IntervalSetupView() }
                     }
-                    .tabViewStyle(.verticalPage)
-                    .environment(\.showClock) { withAnimation { page = .clock } }
-                    .sheet(isPresented: $notingMeal) { MealNoteView() }
+                    .id(visit)
                 }
-                .id(visit)
             } else {
                 PairView()
             }
@@ -58,13 +67,33 @@ struct ContentView: View {
                     .onTapGesture { RunCues.shared.hide() }
             }
         }
-        .onOpenURL { if ClockLink.opens($0) { clockTaps += 1 } }
+        .onOpenURL { if let to = FaceLink($0) { link = to; linkTaps += 1 } }
+        #if DEBUG
+        // The simulator can't open a complication's link: `-faceLink intervals` does, 3 seconds in.
+        .task {
+            guard let to = UserDefaults.standard.string(forKey: "faceLink").flatMap(FaceLink.init(rawValue:)) else { return }
+            try? await Task.sleep(for: .seconds(3))
+            link = to; linkTaps += 1
+        }
+        #endif
         // A tap that starts the app arrives before the pages, which would then overwrite the page: a task runs once they're up.
-        .task(id: clockTaps) {
-            guard clockTaps > 0 else { return }
+        .task(id: linkTaps) {
+            guard linkTaps > 0 else { return }
             notingMeal = false
-            // Already on the clock, there's nothing above it to close, and a fresh start would interrupt the heart rate.
-            if page != .clock { page = .clock; visit += 1 }
+            switch link {
+            case .clock:
+                showsIntervals = false
+                // Already on the clock, there's nothing above it to close, and a fresh start would interrupt the heart rate.
+                if page != .clock { page = .clock; visit += 1 }
+            case .intervals:
+                guard !showsIntervals else { return }
+                // Health is Intervals' page, so Back goes there, and the clock's graphics don't load on the way.
+                page = .health
+                visit += 1
+                // Pages made afresh ignore a screen that's already open, so it opens a moment later.
+                try? await Task.sleep(for: .milliseconds(100))
+                showsIntervals = true
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await store.refresh() } } else { store.sendBeforeLeaving() }
@@ -82,6 +111,15 @@ struct ContentView: View {
         }
         #endif
         return ClockView(readings: readings, bpm: heartBPM, noteMeal: { notingMeal = true }, open: open)
+    }
+
+    private func works(isShowing: Bool) -> some View {
+        #if DEBUG
+        if ClockDemo.isOn {
+            return ClockWorks(readings: ClockDemo.example, shift: ClockDemo.shift, dim: ClockDemo.isDim, bpm: ClockDemo.bpm ?? heartBPM, isShowing: isShowing)
+        }
+        #endif
+        return ClockWorks(readings: readings, bpm: heartBPM, isShowing: isShowing)
     }
 
     private var heartBPM: Double? { HeartRate.shared.bpm(at: .now) }

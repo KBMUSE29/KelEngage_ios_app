@@ -13,5 +13,6 @@ struct KelEngageComplicationsBundle: WidgetBundle {
     var body: some Widget {
         KelEngageComplications()
         ClockComplication()
+        IntervalsComplication()
     }
 }
