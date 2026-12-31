@@ -3,18 +3,11 @@ import SwiftUI
 /// A to-do's or step's sheet (H-20261224-4): its notes, checklist and link, with every https address the web's rules find
 /// opening in the browser from its place in the sentence. Saved text never changes here.
 struct TaskSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var model: DerivedModel<TaskDetail?>
-    @State private var asking: AskSubject?
-    @State private var sheet: Sheet?
-    private let id: String
     /// Runs after this sheet closes, so its note and Undo show on the screen underneath.
     private let remove: (() -> Void)?
 
-    private enum Sheet: String, Identifiable { case edit, wait; var id: String { rawValue } }
-
     init(id: String, remove: (() -> Void)? = nil) {
-        self.id = id
         self.remove = remove
         _model = State(initialValue: DerivedModel<TaskDetail?>("task", arg: id))
     }
@@ -23,7 +16,7 @@ struct TaskSheet: View {
         NavigationStack {
             StoreGate(model: model) { task in
                 if let task {
-                    content(task)
+                    TaskPage(task: task, remove: remove)
                 } else {
                     ContentUnavailableView("This Task Is Gone", systemImage: "checklist",
                                            description: Text("It was deleted or moved since you opened it."))
@@ -32,41 +25,14 @@ struct TaskSheet: View {
             .storeSaving()   // its own, so a note or a problem shows over this sheet, not behind it
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
-            .sheet(item: $sheet) { which in
-                switch which {
-                case .edit: TaskEditSheet(id: id)
-                case .wait: WaitSheet(id: id, title: (model.lists ?? nil)?.title ?? "")
-                }
-            }
+            .modifier(DoneButton())
         }
     }
 
-    private func content(_ task: TaskDetail) -> some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(task.title).font(.headline).textSelection(.enabled)
-                    if let project = task.project, !project.isEmpty {
-                        Text(project).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                if let link = task.link, let url = Self.url(link) {
-                    Link(destination: url) { Label("Open \(link.text)", systemImage: "safari").lineLimit(1).truncationMode(.middle) }
-                }
-                Button("Ask Claude", systemImage: "sparkles") { asking = .task(task.id, task.title) }
-                if task.status != "done" { EditButtonRow { sheet = .edit } }
-            }
-            if !task.notes.isEmpty {
-                Section("Notes") {
-                    LinkedText(parts: task.notes).textSelection(.enabled)
-                }
-            }
-            ChecklistSection(task: task)
-            if task.status != "done" {
-                TaskActions(task: task, wait: { sheet = .wait }, remove: remove.map { remove in { dismiss(); remove() } })
-            }
+    private struct DoneButton: ViewModifier {
+        @Environment(\.dismiss) private var dismiss
+        func body(content: Content) -> some View {
+            content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
@@ -77,54 +43,97 @@ struct TaskSheet: View {
     }
 }
 
-private struct EditButtonRow: View {
+/// What Kel does most is first: check it off, tick the checklist, read the notes (Kel's layout, 2026-12-30).
+private struct TaskPage: View {
     @Environment(\.storeSave) private var save
-    let action: () -> Void
-    var body: some View { if save != nil { Button("Edit", systemImage: "pencil", action: action) } }
-}
-
-private struct ChecklistSection: View {
-    @Environment(\.storeSave) private var save
+    @Environment(\.dismiss) private var dismiss
     let task: TaskDetail
+    let remove: (() -> Void)?
+    @State private var asking: AskSubject?
+    @State private var sheet: Sheet?
+    @State private var editsChecklist = false
+
+    private enum Sheet: String, Identifiable { case edit, wait; var id: String { rawValue } }
+    private var isDone: Bool { task.status == "done" }
 
     var body: some View {
-        let canEdit = save != nil && task.status != "done"
-        if canEdit || !task.checklist.isEmpty {
-            Section("Checklist") {
-                ForEach(task.checklist) { item in
-                    CheckStepRow(task: task.id, item: item)
+        List {
+            Section { titleRow }
+            checklist
+            if !task.notes.isEmpty || linkURL != nil {
+                Section("Notes") {
+                    if !task.notes.isEmpty { LinkedText(parts: task.notes).textSelection(.enabled) }
+                    if let link = task.link, let url = linkURL {
+                        Link(destination: url) { Label("Open \(link.text)", systemImage: "safari").lineLimit(1).truncationMode(.middle) }
+                    }
                 }
-                if canEdit {
-                    AddCheckItem(id: task.id)
-                    if !task.checklist.isEmpty { NavigationLink("Edit Checklist") { ChecklistEditor(id: task.id) } }
+            }
+            Section {
+                if task.status == "waiting" { Label("Waiting on someone", systemImage: "hourglass").foregroundStyle(.orange) }
+                HStack {
+                    if let save, !isDone, task.status != "waiting" {
+                        let pinned = task.pinned == true
+                        TileButton(title: pinned ? "Take Off Next" : "Next Action", systemImage: pinned ? "star.slash" : "star") { save.run(.next(task.id, !pinned)) }
+                            .accessibilityLabel(pinned ? "Take Off Next Action" : "Make It Next Action")
+                        TileButton(title: "Waiting", systemImage: "hourglass") { sheet = .wait }
+                            .accessibilityLabel("Waiting on Someone")
+                    }
+                    TileButton(title: "Ask Claude", systemImage: "sparkles") { asking = .task(task.id, task.title) }
                 }
+                .padding(.vertical, 4)
+                .disabled(save?.isBusy == true)
+            }
+            if save != nil, !isDone, let remove {
+                Section {
+                    Button("Remove", systemImage: "archivebox", role: .destructive) { dismiss(); remove() }.foregroundStyle(.red)
+                } footer: { Text("Takes it off your lists; nothing is deleted.") }
+            }
+        }
+        .listSectionSpacing(.compact)
+        .toolbar {
+            if save != nil, !isDone { ToolbarItem(placement: .topBarLeading) { Button("Edit") { sheet = .edit } } }
+        }
+        .navigationDestination(isPresented: $editsChecklist) { ChecklistEditor(id: task.id) }
+        .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .edit: TaskEditSheet(id: task.id)
+            case .wait: WaitSheet(id: task.id, title: task.title)
             }
         }
     }
-}
 
-/// Next Action, Waiting, its place in the list, and Remove.
-private struct TaskActions: View {
-    @Environment(\.storeSave) private var save
-    let task: TaskDetail
-    let wait: () -> Void
-    let remove: (() -> Void)?
+    private var linkURL: URL? { task.link.flatMap(TaskSheet.url) }
 
-    var body: some View {
-        if let save {
-            Section {
-                if task.status == "waiting" {
-                    Label("Waiting on someone", systemImage: "hourglass").foregroundStyle(.orange)
-                } else {
-                    let pinned = task.pinned == true
-                    Button(pinned ? "Take Off Next Action" : "Make It Next Action", systemImage: pinned ? "star.slash" : "star") { save.run(.next(task.id, !pinned)) }
-                    Button("Waiting on Someone", systemImage: "hourglass", action: wait)
-                    Button("Move to Top", systemImage: "arrow.up.to.line") { save.run(.taskMove(task.id, toTop: true)) }
-                    Button("Move to Bottom", systemImage: "arrow.down.to.line") { save.run(.taskMove(task.id, toTop: false)) }
+    private var titleRow: some View {
+        HStack(spacing: 6) {
+            if isDone, let save {
+                Button { save.run(.uncheck(task.id)) } label: {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green).frame(width: 44, height: 44).contentShape(.rect)
                 }
-                if let remove { Button("Remove", systemImage: "archivebox", role: .destructive, action: remove).foregroundStyle(.red) }
-            } footer: { Text("Remove takes it off your lists; nothing is deleted.") }
-            .disabled(save.isBusy)
+                .buttonStyle(.borderless).disabled(save.isBusy)
+                .accessibilityLabel("Done: \(task.title)").accessibilityHint("Puts it back on your list")
+                .padding(.leading, -11).padding(.vertical, -6)
+            } else {
+                CheckOffCircle(id: task.id, title: task.title)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title).font(.headline).strikethrough(isDone).foregroundStyle(isDone ? .secondary : .primary).textSelection(.enabled)
+                if let project = task.project, !project.isEmpty { Text(project).font(.subheadline).foregroundStyle(.secondary) }
+                ActionMeta(item: .init(id: task.id, title: task.title, due: task.due, minutes: task.minutes, places: task.places ?? [], repeat: task.repeat, project: nil, hidden_until: nil))
+            }
+        }
+    }
+
+    @ViewBuilder private var checklist: some View {
+        let canEdit = save != nil && !isDone
+        if canEdit || !task.checklist.isEmpty {
+            Section {
+                ForEach(task.checklist) { CheckStepRow(task: task.id, item: $0) }
+                if canEdit { AddCheckItem(id: task.id) }
+            } header: {
+                SectionHeader("Checklist", button: canEdit && !task.checklist.isEmpty ? "Edit" : nil) { editsChecklist = true }
+            }
         }
     }
 }

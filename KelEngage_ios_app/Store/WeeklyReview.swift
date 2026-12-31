@@ -53,42 +53,6 @@ private struct WeeklyReviewPage: View {
     var body: some View {
         List {
             Section {
-                if review.now.workouts_planned > 0 {
-                    row("Workouts", "figure.run", "\(review.now.workouts_done) of \(review.now.workouts_planned)", was: review.before.workouts_planned > 0 ? "\(review.before.workouts_done) of \(review.before.workouts_planned)" : nil)
-                }
-                row("Exercise", "timer", "\(review.now.exercise_minutes) min", was: "\(review.before.exercise_minutes) min")
-                if review.now.distance > 0 || review.before.distance > 0 {
-                    row("Distance", "point.topleft.down.to.point.bottomright.curvepath", "\(Num.one(review.now.distance)) \(review.distance_unit)", was: "\(Num.one(review.before.distance)) \(review.distance_unit)")
-                }
-                if let calories = review.now.calories {
-                    row("Calories a Day", "fork.knife", Num.whole(calories) + (review.now.target.map { " of \(Num.whole($0))" } ?? ""), was: review.before.calories.map(Num.whole))
-                }
-                row("Days With Meals Logged", "list.bullet", "\(review.now.logged_days) of 7", was: "\(review.before.logged_days)")
-                if let change = review.now.weight_change { row("Weight", "scalemass", signed(change), was: review.before.weight_change.map(signed)) }
-                if review.has_soul {
-                    row("Practice", "leaf", days(review.now.practice), was: "\(review.before.practice)")
-                    row("Journal", "square.and.pencil", days(review.now.journal), was: "\(review.before.journal)")
-                }
-                row("Mind Games", "brain.head.profile", days(review.now.mind), was: "\(review.before.mind)")
-            } header: {
-                Text("\(DayText.short(review.from) ?? review.from) to \(DayText.short(review.to) ?? review.to)")
-            } footer: {
-                Text("\(review.ends_today ? "Today still counts. " : "")The smaller number is the week before.")
-            }
-            Section {
-                if !review.recap.isEmpty { Text(review.recap) }
-                if review.groups.isEmpty { Text("Nothing was checked off.").foregroundStyle(.secondary) }
-                ForEach(review.groups) { group in
-                    DisclosureGroup {
-                        ForEach(Array(group.items.enumerated()), id: \.offset) { Text($0.element).font(.callout) }
-                    } label: {
-                        LabeledContent(group.name, value: "\(group.items.count)")
-                    }
-                }
-            } header: {
-                Text(review.count == 1 ? "1 Thing Done" : "\(review.count) Things Done")
-            }
-            Section {
                 if !review.focus.isEmpty { Label(review.focus, systemImage: "scope") }
                 ForEach(review.tasks) { task in
                     Label {
@@ -106,9 +70,36 @@ private struct WeeklyReviewPage: View {
                 }
             } header: {
                 HStack {
-                    Text("Week of \(DayText.short(review.week) ?? review.week)")
+                    Text(review.week <= ISO8601.localDay() ? "This Week" : "Week of \(DayText.short(review.week) ?? review.week)")
                     if !review.tasks.isEmpty { Spacer(); Text("\(review.tasks.filter(\.done).count) of \(review.tasks.count) done") }
                 }
+            }
+            Section {
+                if review.now.workouts_planned > 0 {
+                    row("Workouts", "figure.run", "\(review.now.workouts_done) of \(review.now.workouts_planned)", was: review.before.workouts_planned > 0 ? "\(review.before.workouts_done) of \(review.before.workouts_planned)" : nil)
+                }
+                row("Exercise", "timer", "\(review.now.exercise_minutes) min", was: "\(review.before.exercise_minutes) min")
+                if review.now.distance > 0 || review.before.distance > 0 {
+                    row("Distance", "point.topleft.down.to.point.bottomright.curvepath", "\(Num.one(review.now.distance)) \(review.distance_unit)", was: "\(Num.one(review.before.distance)) \(review.distance_unit)")
+                }
+                if let calories = review.now.calories {
+                    row("Calories a Day", "fork.knife", Num.whole(calories) + (review.now.target.map { " of \(Num.whole($0))" } ?? ""), was: review.before.calories.map(Num.whole))
+                }
+                row("Days With Meals Logged", "list.bullet", "\(review.now.logged_days) of 7", was: "\(review.before.logged_days)")
+                if let change = review.now.weight_change { row("Weight", "scalemass", signed(change), was: review.before.weight_change.map(signed)) }
+                DisclosureGroup("Practice, Journal and Mind Games") {
+                    if review.has_soul {
+                        row("Practice", "leaf", days(review.now.practice), was: "\(review.before.practice)")
+                        row("Journal", "square.and.pencil", days(review.now.journal), was: "\(review.before.journal)")
+                    }
+                    row("Mind Games", "brain.head.profile", days(review.now.mind), was: "\(review.before.mind)")
+                }
+                if !review.recap.isEmpty { Text(review.recap) }
+                NavigationLink("Everything Done") { HistoryView() }
+            } header: {
+                Text("Last Week · \(review.count == 1 ? "1 Thing" : "\(review.count) Things") Done")
+            } footer: {
+                Text("\(DayText.short(review.from) ?? review.from) to \(DayText.short(review.to) ?? review.to). \(review.ends_today ? "Today still counts. " : "")The smaller number is the week before.")
             }
         }
         .sheet(isPresented: $isPlanning) { PlanWeekSheet(review: review) }
@@ -160,8 +151,8 @@ struct PlanWeekSheet: View {
                 if let problem { Text(problem).foregroundStyle(.red) }
                 Section("Focus") { TextField("The week in one line", text: $form.focus, axis: .vertical) }
                 if let choices {
-                    pick("Projects", choices.projects, $form.projects, max: choices.max.projects, footer: "These sit at the top of Snapshot this week.")
-                    pick("Tasks", choices.tasks, $form.tasks, max: choices.max.tasks, numbered: true, footer: "Most important first. The first five also become your Next Action list.")
+                    pick("Projects", choices.projects, $form.projects, max: choices.max.projects, footer: "Marked This Week in Actions.")
+                    pick("Tasks", choices.tasks, $form.tasks, max: choices.max.tasks, numbered: true, footer: "Most important first. The first five also become your Next Action list, which Today shows.")
                     lessons(max: choices.max.lessons)
                 }
             }

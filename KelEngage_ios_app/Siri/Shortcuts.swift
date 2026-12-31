@@ -100,7 +100,7 @@ struct WhatsNextIntent: AppIntent {
 
 struct LogMealIntent: AppIntent {
     static let title: LocalizedStringResource = "Log a Meal"
-    static let description = IntentDescription("Opens Log Meal in Kel Engage.")
+    static let description = IntentDescription("Opens Log Food in Kel Engage.")
     static let openAppWhenRun = true
     func perform() async throws -> some IntentResult { AppRouter.shared.place = .meal; return .result() }
 }

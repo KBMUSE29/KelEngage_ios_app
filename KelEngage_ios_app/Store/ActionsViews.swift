@@ -29,174 +29,203 @@ final class DerivedModel<T: Decodable> {
     }
 }
 
-/// Snapshot (IPHONE_PLAN §10, order 1), read only: Next Action, the to-dos, and each group's next actions or projects,
-/// as the web app's Snapshot shows them. After the switch (S-4) a swipe checks off; before it, changes are made in the web app.
-struct SnapshotView: View {
-    @Environment(StoreCopy.self) private var copy
-    @State private var model = DerivedModel<ActionsLists>("actions")
-    @AppStorage("snapshotView") private var view = SnapshotMode.projects
-    @State private var picking = false
+/// The Actions tab (Kel's layout, 2026-12-30): one page with the to-dos first, then Next Action, the projects and who Kel is
+/// waiting on. It took the place of Snapshot, To-dos and Waiting.
+struct ActionsTab: View {
+    var body: some View { NavigationStack { ActionsView() } }
+}
 
-    enum SnapshotMode: String, CaseIterable { case projects = "Projects", tasks = "Tasks" }
+struct ActionsView: View {
+    @State private var model = DerivedModel<ActionsLists>("actions")
 
     var body: some View {
-        StoreGate(model: model) { lists in
-            List {
-                if lists.read_only { ReadOnlyBanner() }
-                if !lists.focus.isEmpty {
-                    Section { Label(lists.focus, systemImage: "scope").font(.callout) } header: { Text("This week's focus") }
+        StoreGate(model: model) { ActionsPage(lists: $0) }.navigationTitle("Actions").appPage()
+    }
+}
+
+private struct ActionsPage: View {
+    @Environment(StoreCopy.self) private var copy
+    @Environment(\.storeSave) private var save
+    let lists: ActionsLists
+    @State private var projects = DerivedModel<ProjectsLists>("projects")
+    @State private var waiting = DerivedModel<WaitingLists>("waiting")
+    @State private var search = ""
+    /// Show All opens the whole to-do list in place.
+    @State private var showsAll = false
+    @State private var showLater = false
+    @State private var filter = TodoFilter.all
+    @AppStorage("actionsDueFirst") private var dueFirst = true
+    @State private var sheet: Sheet?
+    @State private var link: Link?
+
+    private enum Sheet: String, Identifiable { case add, next, reorder, project; var id: String { rawValue } }
+    private enum Link: Hashable { case projects, history }
+    static let few = 5
+
+    private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Every word, in any order, as Engage web searches.
+    private func matches(_ text: String?...) -> Bool {
+        let all = text.compactMap { $0 }.joined(separator: " ")
+        return search.split(separator: " ").allSatisfy { all.localizedStandardContains($0) }
+    }
+
+    var body: some View {
+        let open = projects.lists?.active ?? [], people = (waiting.lists.map { $0.soon + $0.later } ?? []).sorted { $0.overdue && !$1.overdue }
+        List {
+            if lists.read_only { ReadOnlyBanner() }
+            if isSearching {
+                let found = open.filter { matches($0.name, $0.line) }, waits = people.filter { matches($0.person, $0.task, $0.project) }
+                let todos = ordered.filter { matches($0.title) }
+                if found.isEmpty && waits.isEmpty && todos.isEmpty { Text("Nothing matches “\(search)”.").foregroundStyle(.secondary) }
+                if !todos.isEmpty { Section("To-dos") { LeavingForEach(items: todos) { ActionRow(item: $0) } } }
+                if !found.isEmpty { Section("Projects") { ForEach(found) { projectRow($0, open) } } }
+                if !waits.isEmpty { Section("Waiting") { ForEach(waits) { WaitingRow(row: $0, soon: false) } } }
+            } else {
+                if showsAll, !lists.all_todos.isEmpty {
+                    Section { TodoFilterRow(todos: lists.all_todos, filter: $filter).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 }
-                Section {
-                    NavigationLink { WeeklyReviewView() } label: { Label("Weekly Review", systemImage: "calendar.badge.checkmark") }
-                    NavigationLink { HistoryView() } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                todoSection
+                nextSection
+                projectSection(open)
+                if !people.isEmpty {
+                    Section("Waiting · \(people.count)") {
+                        let soon = Set(waiting.lists?.soon.map(\.id) ?? [])
+                        ForEach(people) { WaitingRow(row: $0, soon: soon.contains($0.id)) }
+                    }
                 }
-                if lists.waiting > 0 {
-                    Section {
-                        NavigationLink { WaitingView() } label: {
-                            LabeledContent("Waiting") {
-                                Text("\(lists.waiting)") + (lists.follow_ups > 0 ? Text(" · \(lists.follow_ups) overdue").foregroundStyle(.orange) : Text(""))
-                            }
+            }
+            StoreFooter()
+        }
+        .listSectionSpacing(.compact)
+        .searchable(text: $search, prompt: "Search actions")
+        .onChange(of: copy.revision, initial: true) { projects.update(copy: copy); waiting.update(copy: copy) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Toggle("Soonest Due First", isOn: $dueFirst)
+                    if save != nil {
+                        if lists.all_todos.count > 1 { Button("Reorder", systemImage: "arrow.up.arrow.down") { sheet = .reorder } }
+                        Button("New Project", systemImage: "folder.badge.plus") { sheet = .project }
+                    }
+                    Button("History", systemImage: "clock.arrow.circlepath") { link = .history }
+                }
+                .menuOrder(.fixed)
+            }
+        }
+        .navigationDestination(item: $link) { place in
+            switch place {
+            case .projects: ProjectsView()
+            case .history: HistoryView()
+            }
+        }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .add: AddTaskSheet()
+            case .next: NextActionPicker()
+            case .project: ProjectFormSheet()
+            case .reorder: ReorderSheet(title: "Reorder To-Dos", rows: lists.all_todos.map { .init(id: $0.id, title: $0.title) }) { .todosOrder($0, was: $1) }
+            }
+        }
+    }
+
+    private var ordered: [ActionsLists.Item] {
+        guard dueFirst else { return lists.all_todos }
+        let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return lists.due_first.compactMap { byID[$0] }
+    }
+
+    // MARK: Its lists
+
+    @ViewBuilder private var todoSection: some View {
+        let shown = showsAll ? ordered.filter(filter.keeps) : Array(ordered.prefix(Self.few))
+        Section {
+            if shown.isEmpty { Text(showsAll && filter != .all ? "No to-dos match." : "No to-dos.").foregroundStyle(.secondary) }
+            LeavingForEach(items: shown) { ActionRow(item: $0) }
+            if let save { Button("Add To-Do", systemImage: "plus") { sheet = .add }; pastDue(save) }
+            if showsAll, !lists.later.isEmpty {
+                DisclosureGroup("\(lists.later.count) repeating to-do\(lists.later.count == 1 ? "" : "s") hidden until due", isExpanded: $showLater) {
+                    ForEach(lists.later) { item in
+                        LabeledContent {
+                            Text(item.hidden_until.flatMap(DayText.short) ?? "")
+                        } label: {
+                            Text(item.title)
+                            if let every = item.repeat { Text(every) }
                         }
                     }
                 }
-                NextActionSection(items: lists.next_five) { picking = true }
-                Section {
-                    Picker("Show", selection: $view) { ForEach(SnapshotMode.allCases, id: \.self) { Text($0.rawValue) } }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                }
-                if view == .tasks { tasks(lists) } else { projects(lists) }
-                DoneTodaySection(items: lists.done ?? [])
-                StoreFooter()
-            }
-        }
-        .navigationTitle("Snapshot")
-        .appPage()
-        .sheet(isPresented: $picking) { NextActionPicker() }
-    }
-
-    @ViewBuilder
-    private func tasks(_ lists: ActionsLists) -> some View {
-        Section {
-            if lists.todos.top.isEmpty { Text("No to-dos.").foregroundStyle(.secondary) }
-            LeavingForEach(items: lists.todos.top) { ActionRow(item: $0) }
-            if lists.todos.total > 0 || !lists.later.isEmpty {
-                NavigationLink { TodosView() } label: { Text("All \(lists.todos.total)" + (lists.later.isEmpty ? "" : " · \(lists.later.count) later")) }
             }
         } header: {
-            TodosHeader(lists: lists)
+            SectionHeader("To-dos · \(lists.todos.total)", button: canOpen ? (showsAll ? "Show Fewer" : "Show All") : nil) {
+                withAnimation { showsAll.toggle(); filter = .all }
+            }
+        } footer: {
+            if showsAll, !lists.todos_time.isEmpty { Text(DayText.sentence(lists.todos_time)) }
         }
-        ForEach(lists.groups) { group in
+    }
+
+    private var canOpen: Bool { showsAll || lists.all_todos.count > Self.few || !lists.later.isEmpty }
+
+    /// Everything past due moved to today, only when something is.
+    @ViewBuilder private func pastDue(_ save: StoreSaveAction) -> some View {
+        let today = ISO8601.localDay()
+        let late = Dictionary(lists.all_todos.compactMap { t in t.due.flatMap { $0 < today ? (t.id, $0) : nil } }, uniquingKeysWith: { a, _ in a })
+        if !late.isEmpty {
+            Button("Move \(late.count) Past Due to Today", systemImage: "calendar.badge.exclamationmark") { save.run(.overdueToday, undo: .overdueUndo(late, movedTo: today)) }
+                .disabled(save.isBusy)
+        }
+    }
+
+    /// The steps Kel picked; swipe left takes one off.
+    @ViewBuilder private var nextSection: some View {
+        if !lists.next_five.isEmpty || save != nil {
             Section {
-                if group.items.isEmpty { Text("No next actions in \(group.name).").foregroundStyle(.secondary) }
-                LeavingForEach(items: group.items) { ActionRow(item: $0, showsProject: true) }
+                if lists.next_five.isEmpty { Text("Pick up to seven things to do next.").foregroundStyle(.secondary) }
+                LeavingForEach(items: lists.next_five) { item in
+                    ActionRow(item: item, showsProject: true)
+                        .swipeActions(edge: .trailing) {
+                            if let save { Button("Take Off", systemImage: "minus.circle") { save.run(.next(item.id, false), undo: .next(item.id, true)) }.tint(.gray) }
+                        }
+                }
             } header: {
-                Text(group.name) + Text(group.total > group.items.count ? "  ·  all \(group.total)" : "")
+                SectionHeader("Next Action", button: save == nil ? nil : "Choose") { sheet = .next }
             }
         }
     }
 
-    @ViewBuilder
-    private func projects(_ lists: ActionsLists) -> some View {
+    private func projectSection(_ open: [ProjectsLists.Project]) -> some View {
         Section {
-            NavigationLink { TodosView() } label: {
-                LabeledContent("To-dos", value: "\(lists.todos.total)")
-            }
-            NavigationLink { ProjectsView() } label: { Text("All Projects") }
-        } footer: {
-            if lists.past_due + lists.due_today > 0 { TodosHeader(lists: lists, short: true) }
+            if open.isEmpty { Text("No active projects.").foregroundStyle(.secondary) }
+            ForEach(open.prefix(Self.few)) { projectRow($0, open) }
+        } header: {
+            SectionHeader("Projects · \(open.count)", button: "Show All") { link = .projects }
         }
-        ForEach(lists.projects) { group in
-            Section(group.name) {
-                ForEach(group.projects) { project in
-                    NavigationLink { ProjectView(id: project.id, name: project.name) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(project.name).font(.headline)
-                            if project.week { Text("THIS WEEK").font(.caption2.weight(.semibold)).foregroundStyle(.tint) }
-                            Spacer()
-                            if project.open > project.steps.count { Text("\(project.open) open").font(.caption).foregroundStyle(.secondary) }
-                        }
-                        if project.steps.isEmpty {
-                            Text(project.waiting ? "Waiting on someone" : "No open steps").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        ForEach(project.steps) { step in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("•").foregroundStyle(.secondary).accessibilityHidden(true)   // not a circle: it can't be checked off here
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(step.title).font(.subheadline)
-                                    ActionMeta(item: step)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                    }
-                }
-            }
+    }
+
+    private func projectRow(_ project: ProjectsLists.Project, _ open: [ProjectsLists.Project]) -> some View {
+        NavigationLink { ProjectView(id: project.id, name: project.name) } label: {
+            ProjectLine(project: project, number: "\((open.firstIndex(of: project) ?? 0) + 1)", showsProgress: true, isThisWeek: lists.projects.contains { $0.projects.contains { $0.id == project.id && $0.week } })
         }
     }
 }
 
-/// All open to-dos, in Kel's order or soonest due first, with the repeating ones that come back later.
-struct TodosView: View {
-    @Environment(StoreCopy.self) private var copy
-    @State private var model = DerivedModel<ActionsLists>("actions")
-    @State private var search = ""
-    @State private var showLater = false
-    @AppStorage("todosDueFirst") private var dueFirst = false
-    @State private var filter = TodoFilter.all
-    @State private var reordering = false
+/// A section's title with a small button beside it.
+struct SectionHeader: View {
+    let title: String
+    var button: String?
+    let action: () -> Void
 
-    var body: some View {
-        StoreGate(model: model) { lists in
-            let list = ordered(lists).filter { filter.keeps($0) && (search.isEmpty || $0.title.localizedStandardContains(search)) }
-            List {
-                if lists.read_only { ReadOnlyBanner() }
-                Section {
-                    if !lists.all_todos.isEmpty { TodoFilterRow(todos: lists.all_todos, filter: $filter) }
-                    if lists.all_todos.contains(where: { $0.due != nil }) { Toggle("Soonest due first", isOn: $dueFirst) }
-                    TodoOrderButtons(todos: lists.all_todos) { reordering = true }
-                } footer: {
-                    if !lists.todos_time.isEmpty { Text(lists.todos_time) }
-                }
-                Section {
-                    if list.isEmpty { Text(search.isEmpty && filter == .all ? "No to-dos." : "No to-dos match.").foregroundStyle(.secondary) }
-                    LeavingForEach(items: list) { ActionRow(item: $0) }
-                } header: {
-                    TodosHeader(lists: lists)
-                }
-                DoneTodaySection(items: lists.done ?? [])
-                if !lists.later.isEmpty {
-                    Section {
-                        DisclosureGroup("\(lists.later.count) repeating to-do\(lists.later.count == 1 ? "" : "s") hidden until due", isExpanded: $showLater) {
-                            ForEach(lists.later) { item in
-                                LabeledContent {
-                                    Text(item.hidden_until.flatMap(DayText.short) ?? "")
-                                } label: {
-                                    Text(item.title)
-                                    if let every = item.repeat { Text(every) }
-                                }
-                            }
-                        }
-                    }
-                }
-                StoreFooter()
-            }
-            .searchable(text: $search, prompt: "Search to-dos")
-        }
-        .navigationTitle("To-dos")
-        .appPage()
-        .sheet(isPresented: $reordering) {
-            ReorderSheet(title: "Reorder To-Dos", rows: (model.lists?.all_todos ?? []).map { .init(id: $0.id, title: $0.title) }) { .todosOrder($0, was: $1) }
-        }
+    init(_ title: String, button: String?, action: @escaping () -> Void) {
+        self.title = title
+        self.button = button
+        self.action = action
     }
 
-    private func ordered(_ lists: ActionsLists) -> [ActionsLists.Item] {
-        guard dueFirst else { return lists.all_todos }
-        let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return lists.due_first.compactMap { byID[$0] }
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if let button { Button(button, action: action).font(.subheadline).textCase(nil) }
+        }
     }
 }
 
@@ -226,52 +255,6 @@ private struct TodoFilterRow: View {
     }
 
     private func count(_ f: TodoFilter) -> Int { todos.count(where: f.keeps) }
-}
-
-/// Reorder, and everything past due moved to today.
-private struct TodoOrderButtons: View {
-    @Environment(\.storeSave) private var save
-    let todos: [ActionsLists.Item]
-    let reorder: () -> Void
-
-    var body: some View {
-        if let save {
-            let today = ISO8601.localDay()
-            let late = Dictionary(todos.compactMap { t in t.due.flatMap { $0 < today ? (t.id, $0) : nil } }, uniquingKeysWith: { a, _ in a })
-            if !late.isEmpty {
-                Button("Move \(late.count) Past Due to Today", systemImage: "calendar.badge.exclamationmark") { save.run(.overdueToday, undo: .overdueUndo(late, movedTo: today)) }
-                    .disabled(save.isBusy)
-            }
-            if todos.count > 1 { Button("Reorder", systemImage: "arrow.up.arrow.down", action: reorder) }
-        }
-    }
-}
-
-/// Next Action with a way to choose what's in it; swipe left takes one off.
-private struct NextActionSection: View {
-    @Environment(\.storeSave) private var save
-    let items: [ActionsLists.Item]
-    let choose: () -> Void
-
-    var body: some View {
-        if !items.isEmpty || save != nil {
-            Section {
-                if items.isEmpty { Text("Pick up to seven things to do next.").foregroundStyle(.secondary) }
-                LeavingForEach(items: items) { item in
-                    ActionRow(item: item, showsProject: true)
-                        .swipeActions(edge: .trailing) {
-                            if let save { Button("Take Off", systemImage: "minus.circle") { save.run(.next(item.id, false), undo: .next(item.id, true)) }.tint(.gray) }
-                        }
-                }
-            } header: {
-                HStack {
-                    Text("Next Action")
-                    Spacer()
-                    if save != nil { Button("Choose", action: choose).font(.subheadline).textCase(nil) }
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Pieces
@@ -316,24 +299,6 @@ struct StoreGate<T: Decodable, Content: View>: View {
         .task { await copy.refresh() }
         .onChange(of: copy.revision, initial: true) { model.update(copy: copy) }
         .storeSaving()
-    }
-}
-
-struct TodosHeader: View {
-    let lists: ActionsLists
-    var short = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !short { Text("To-dos" + (lists.done_today > 0 ? " · \(lists.done_today) done today" : "")) }
-            if lists.past_due + lists.due_today > 0 {
-                HStack(spacing: 8) {
-                    if lists.past_due > 0 { Text("\(lists.past_due) PAST DUE").foregroundStyle(.red) }
-                    if lists.due_today > 0 { Text("\(lists.due_today) DUE TODAY") }
-                }
-                .font(.caption.weight(.semibold))
-            }
-        }
     }
 }
 

@@ -154,7 +154,7 @@ final class FeedbackOverlay {
             if let over = page.presentedViewController, !over.isBeingDismissed, over.presentingViewController === page || page.parent == nil { visit(over) }
         }
         if let root = appWindows(scene).last?.rootViewController { visit(root) }
-        let panel = ["Today": "actions", "Mind": "mind", "Body": "health", "Soul": "soul"][tab ?? ""]
+        let panel = ["Today": "actions", "Actions": "actions", "Mind": "mind", "Body": "health", "Soul": "soul"][tab ?? ""]
         let parts = [tab, title == tab ? nil : title].compactMap { $0 }
         return (String(parts.joined(separator: " › ").prefix(60)), panel)
     }

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The app's tabs: Today at a glance, then Mind, Body and Soul. Feedback and Settings are at the top of every page.
+/// The app's tabs: Today at a glance, then Actions, Mind, Body and Soul. Settings is at the top of every page.
 enum AppTab: String {
-    case today, mind, body, soul
+    case today, actions, mind, body, soul
 }
 
 struct ContentView: View {
@@ -17,6 +17,9 @@ struct ContentView: View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "sun.max", value: AppTab.today) {
                 TodayView { tab = $0 }.storeSaving().quickAdd()
+            }
+            Tab("Actions", systemImage: "checklist", value: AppTab.actions) {
+                ActionsTab().quickAdd()
             }
             Tab("Mind", systemImage: "brain.head.profile", value: AppTab.mind) {
                 MindTab().quickAdd()
@@ -70,47 +73,74 @@ struct ContentView: View {
     }
 }
 
-struct RunsView: View {
-    @Environment(HealthStore.self) private var healthStore
-    @Environment(UploadStore.self) private var uploadStore
-    /// Pushed inside another stack (Body › Exercise) instead of being a tab of its own.
-    var embedded = false
+/// Body › Exercise › Running: the runs with their stats, and the saved routes to run.
+struct RunningView: View {
+    enum Part: String, CaseIterable { case runs = "Runs", routes = "Routes" }
+    @State private var part: Part
+
+    init(section: Part) { _part = State(initialValue: section) }
 
     var body: some View {
-        InStack(embedded) {
-            content
-                .navigationTitle("Runs")
-                .refreshable {
-                    try? await healthStore.loadRuns()
-                }
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        if uploadStore.isSyncing {
-                            ProgressView()
-                        } else {
-                            Button("Sync New", systemImage: "arrow.up.circle") {
-                                Task { await uploadStore.syncNew(healthStore.runs, healthStore: healthStore) }
-                            }
-                            .disabled(healthStore.runs.isEmpty)
-                        }
-                    }
-                }
-                .appPage()
+        Group {
+            switch part {
+            case .runs: RunsList(part: $part)
+            case .routes: RoutesList(part: $part)
+            }
+        }
+        .navigationTitle("Running")
+        .navigationBarTitleDisplayMode(.inline)
+        .appPage()
+    }
+}
+
+/// Runs or Routes, at the top of either list.
+struct RunningPicker: View {
+    @Binding var part: RunningView.Part
+    var body: some View {
+        Section {
+            Picker("Show", selection: $part) { ForEach(RunningView.Part.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
         }
     }
+}
 
-    @ViewBuilder
-    private var content: some View {
-        switch healthStore.state {
-        case .idle, .loading:
-            ProgressView("Loading runs…")
-        case .failed(let message):
-            ContentUnavailableView("Couldn't Load Runs", systemImage: "exclamationmark.triangle", description: Text(message))
-        case .loaded where healthStore.runs.isEmpty:
-            ContentUnavailableView("No Runs", systemImage: "figure.run", description: Text("Running workouts recorded on your Apple Watch will appear here."))
-        case .loaded:
-            List(healthStore.runs) { run in
-                NavigationLink { RunDetailView(run: run) } label: { RunRow(run: run) }
+private struct RunsList: View {
+    @Environment(HealthStore.self) private var healthStore
+    @Environment(UploadStore.self) private var uploadStore
+    @Environment(StoreCopy.self) private var copy
+    @Binding var part: RunningView.Part
+    @State private var stats = DerivedModel<RunStats?>("runStats")
+
+    var body: some View {
+        List {
+            RunningPicker(part: $part)
+            if uploadStore.usesDeviceToken { RunStatsSection(stats: stats.lists ?? nil) }
+            Section("Runs") {
+                switch healthStore.state {
+                case .idle, .loading: ProgressView("Loading runs…")
+                case .failed(let message): Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                case .loaded where healthStore.runs.isEmpty:
+                    Text("Running workouts recorded on your Apple Watch will appear here.").foregroundStyle(.secondary)
+                case .loaded:
+                    ForEach(healthStore.runs) { run in NavigationLink { RunDetailView(run: run) } label: { RunRow(run: run) } }
+                }
+            }
+        }
+        .listSectionSpacing(.compact)
+        .refreshable { try? await healthStore.loadRuns() }
+        .onChange(of: copy.revision, initial: true) { stats.update(copy: copy) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if uploadStore.isSyncing {
+                    ProgressView()
+                } else {
+                    Button("Sync New", systemImage: "arrow.up.circle") {
+                        Task { await uploadStore.syncNew(healthStore.runs, healthStore: healthStore) }
+                    }
+                    .disabled(healthStore.runs.isEmpty)
+                }
             }
         }
     }
@@ -144,19 +174,6 @@ struct RunRow: View {
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
         }
-    }
-}
-
-/// A NavigationStack, unless the screen is pushed inside one already.
-struct InStack<Content: View>: View {
-    let embedded: Bool
-    @ViewBuilder let content: () -> Content
-    init(_ embedded: Bool, @ViewBuilder content: @escaping () -> Content) {
-        self.embedded = embedded
-        self.content = content
-    }
-    var body: some View {
-        if embedded { content() } else { NavigationStack { content() } }
     }
 }
 

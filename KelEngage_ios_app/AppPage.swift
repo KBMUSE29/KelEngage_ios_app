@@ -6,27 +6,27 @@ enum AppSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// Feedback and Settings at the top right of every page (Kel, 2026-12-28). Not inside sheets: those have their own
-/// buttons there, and the orange markup button reaches them.
+/// Settings at the top right of every page (Kel, 2026-12-30). Not inside sheets: those have their own buttons there.
 private struct AppPage: ViewModifier {
-    @Environment(UploadStore.self) private var uploadStore: UploadStore?
+    @Environment(\.isInSheet) private var isInSheet
 
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if uploadStore?.usesDeviceToken == true {
-                    Button("Feedback", systemImage: "exclamationmark.bubble") {
-                        FeedbackOverlay.shared.rememberPlace()
-                        AppRouter.shared.sheet = .feedback
-                    }
+            if !isInSheet {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Settings", systemImage: "gearshape") { AppRouter.shared.sheet = .settings }
                 }
-                Button("Settings", systemImage: "gearshape") { AppRouter.shared.sheet = .settings }
             }
         }
     }
 }
 
-/// The + at the bottom right of every page, as in Engage web: a to-do, a meal or another log from anywhere.
+extension EnvironmentValues {
+    /// A page shown inside a sheet, like Recipes in Log Food.
+    @Entry var isInSheet = false
+}
+
+/// The + at the bottom right of every page, as in Engage web: a to-do, a meal or another log from anywhere, and Feedback.
 private struct QuickAdd: ViewModifier {
     @State private var sheet: LogSheet?
 
@@ -54,6 +54,12 @@ private struct QuickAddButton: View {
                     Button("Weight", systemImage: "scalemass") { sheet = .weight }
                     if storeSave != nil {
                         Button("Exercise", systemImage: "figure.strengthtraining.traditional") { sheet = .exercise }
+                    }
+                    if uploadStore.usesDeviceToken {
+                        Button("Feedback", systemImage: "exclamationmark.bubble") {
+                            FeedbackOverlay.shared.rememberPlace()
+                            AppRouter.shared.sheet = .feedback
+                        }
                     }
                 } label: {
                     Image(systemName: "plus")

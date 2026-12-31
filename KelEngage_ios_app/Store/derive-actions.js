@@ -272,6 +272,7 @@ var KEPhone = {
         id: p.id, name: p.name || '', status: p.status || 'active', priority: p.priority || 0, closed: p.closed_at ? NA.localDate(p.closed_at) : null,
         line: text, tone: tone, minutes: t && p.status === 'active' && t.minutes > 0 ? t.minutes : null,
         left: p.status === 'active' ? st.open + st.waiting : 0, done: st.done, total: st.total,
+        minutes_left: p.status === 'active' ? NA.timeLeft(S, p.id).minutes || null : null,
         pct: p.status === 'active' && st.total ? NA.projectPct(S, p.id) : null, quiet: NA.quietWeeks(S, p, today) || 0
       };
     }
@@ -288,7 +289,7 @@ var KEPhone = {
     return {
       id: p.id, name: p.name || '', group: g ? g.name || '' : null, priority: p.priority || 0, status: p.status || 'active',
       done: st.done, total: st.total, last_done: last || null, last_ago: last ? NA.daysBetween(last, today) : null,
-      time_left: NA.timeLeftLabel(S, p.id) || '', time_done: NA.timeDoneLabel(S, p.id) || '',
+      minutes_left: NA.timeLeft(S, p.id).minutes || null, time_left: NA.timeLeftLabel(S, p.id) || '', time_done: NA.timeDoneLabel(S, p.id) || '',
       plan: NA.planOf(S, p.id).map(function (t, i) {
         return {
           id: t.id, n: i + 1, title: NA.plainText(t.title || ''), status: t.status || 'queued',
@@ -313,6 +314,7 @@ var KEPhone = {
     });
     return {
       id: t.id, title: t.title || '', status: t.status || 'queued', project: p ? p.name || '' : null, notes: notes, link: view.link, pinned: NA.isPinned(S, t.id),
+      due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null, minutes: t.minutes > 0 ? t.minutes : null, places: NA.placesOf(t), repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null,
       checklist: NA.checklistOf(t).map(function (c) { return { id: c.id, words: NA.plainText(c.text || ''), done: !!c.done, parts: view.steps[c.id].map(part), text: c.text || '' }; })
     };
   },

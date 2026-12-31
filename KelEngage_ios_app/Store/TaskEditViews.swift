@@ -31,11 +31,17 @@ struct DayField: View {
     let title: String
     @Binding var day: String
     let quick: [TaskFormData.Day]
+    /// The calendar hides behind a Pick… chip until it's needed.
+    var isCompact = false
+    @State private var isPicking = false
 
     var body: some View {
-        ChipRow(options: [("", "None")] + quick.map { ($0.day, $0.label) }, isOn: { $0 == day }, tap: { day = $0 })
-        DatePicker(day.isEmpty ? "Pick a day" : title, selection: Binding(get: { DayText.date(day) ?? .now }, set: { day = ISO8601.localDay($0) }), displayedComponents: .date)
-            .foregroundStyle(day.isEmpty ? .secondary : .primary)
+        let showsCalendar = !isCompact || isPicking || (!day.isEmpty && !quick.contains { $0.day == day })
+        ChipRow(options: [("", "None")] + quick.map { ($0.day, $0.label) } + (isCompact ? [("pick", "Pick…")] : []),
+                isOn: { $0 == "pick" ? showsCalendar : $0 == day && !(isCompact && showsCalendar) },
+                tap: { if $0 == "pick" { isPicking = true; if day.isEmpty { day = ISO8601.localDay() } } else { isPicking = false; day = $0 } })
+        if showsCalendar { DatePicker(day.isEmpty ? "Pick a day" : title, selection: Binding(get: { DayText.date(day) ?? .now }, set: { day = ISO8601.localDay($0) }), displayedComponents: .date)
+            .foregroundStyle(day.isEmpty ? .secondary : .primary) }
     }
 
     /// Follow-up days for something handed to someone else.
@@ -59,6 +65,8 @@ struct TaskFields: View {
     let options: TaskFormData
     /// A briefing's to-do may take its day into a project, as on the web.
     var keepsDue = false
+    /// Add To-Do shows the day and the project itself, above More.
+    var isMore = false
 
     var body: some View {
         Section("How Long?") {
@@ -70,14 +78,11 @@ struct TaskFields: View {
                 if form.places.contains(place) { form.places.removeAll { $0 == place } } else { form.places.append(place) }
             }
         }
-        if form.project_id.isEmpty || keepsDue {
+        if !isMore, form.project_id.isEmpty || keepsDue {
             Section("Due") { DayField(title: "Due", day: $form.due, quick: options.quick_dues) }
         }
         Section {
-            Picker("Project", selection: $form.project_id) {
-                Text("None (one-off)").tag("")
-                ForEach(options.projects) { Text($0.name).tag($0.id) }
-            }
+            if !isMore { ProjectPicker(form: $form, options: options) }
             if form.project_id.isEmpty {
                 Picker("Repeat", selection: $form.repeat_unit) {
                     Text("No").tag("")
@@ -90,11 +95,23 @@ struct TaskFields: View {
                 }
             }
         } footer: {
-            if !form.project_id.isEmpty { Text((form.project_id == options.form.project_id ? "" : "It goes to the end of that plan. ") + "Project steps don't repeat\(keepsDue ? "" : " or have a due day").") }
+            if !isMore, !form.project_id.isEmpty { Text((form.project_id == options.form.project_id ? "" : "It goes to the end of that plan. ") + "Project steps don't repeat\(keepsDue ? "" : " or have a due day").") }
         }
         Section("Notes") {
             TextField("Notes", text: $form.notes, axis: .vertical).lineLimit(2...10)
             TextField("Link (https://…)", text: $form.link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+    }
+}
+
+private struct ProjectPicker: View {
+    @Binding var form: TaskForm
+    let options: TaskFormData
+
+    var body: some View {
+        Picker("Project", selection: $form.project_id) {
+            Text("None (one-off)").tag("")
+            ForEach(options.projects) { Text($0.name).tag($0.id) }
         }
     }
 }
@@ -137,7 +154,7 @@ struct TaskEditSheet: View {
     }
 }
 
-/// Add a to-do, a project's step, or a briefing item, with all its details.
+/// Add a to-do, a project's step, or a briefing item: the words, the day and the project, with the rest behind More.
 struct AddTaskSheet: View {
     enum Source: Equatable { case todo, step(project: String), briefing(ref: String) }
     @Environment(StoreCopy.self) private var copy
@@ -148,6 +165,7 @@ struct AddTaskSheet: View {
     @State private var first = false
     @State private var next = false
     @State private var isWaiting = false
+    @State private var showsMore = false
     @State private var waiting = WaitingOn()
     @State private var problem: String?
     /// One id for this sheet, so a second try can't add it twice.
@@ -163,18 +181,43 @@ struct AddTaskSheet: View {
                 Section {
                     TextField(source == .todo || briefing != nil ? "To-do" : "Step", text: $form.title, axis: .vertical).focused($isFocused)
                     if let problem { Text(problem).foregroundStyle(.red) }
-                    Toggle(form.project_id.isEmpty ? "Top of the list" : "Make it the next step", isOn: $first)
-                    if options?.next_full == false { Toggle("Next Action", isOn: $next).disabled(isWaiting) }
                 } footer: {
                     if options?.already == true { Text("This is already on your list.").foregroundStyle(.orange) }
                     else if let said = options?.said, !said.isEmpty { Text("The briefing said: \(said)") }
                 }
                 if let options {
-                    TaskFields(form: $form, options: options, keepsDue: briefing != nil)
-                    if briefing == nil {
+                    if form.project_id.isEmpty || briefing != nil {
+                        Section("Due") { DayField(title: "Due", day: $form.due, quick: options.quick_dues, isCompact: true) }
+                    }
+                    Section {
+                        ProjectPicker(form: $form, options: options)
+                        if options.next_full == false { Toggle("Next Action", isOn: $next).disabled(isWaiting) }
+                    } footer: {
+                        if !form.project_id.isEmpty { Text("Project steps don't repeat\(briefing != nil ? "" : " or have a due day").") }
+                    }
+                    if showsMore {
+                        Section { Toggle(form.project_id.isEmpty ? "Top of the list" : "Make it the next step", isOn: $first) }
+                        TaskFields(form: $form, options: options, keepsDue: briefing != nil, isMore: true)
+                        if briefing == nil {
+                            Section {
+                                Toggle("Waiting on someone", isOn: $isWaiting)
+                                if isWaiting { WaitingFields(waiting: $waiting) }
+                            }
+                        }
+                    } else {
                         Section {
-                            Toggle("Waiting on someone", isOn: $isWaiting)
-                            if isWaiting { WaitingFields(waiting: $waiting) }
+                            Button { withAnimation { showsMore = true } } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("More").foregroundStyle(.primary)
+                                        Text("Time, place, repeat, notes, link, top of the list, waiting").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.down").foregroundStyle(.secondary).accessibilityHidden(true)
+                                }
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -196,6 +239,7 @@ struct AddTaskSheet: View {
                 }
                 form = options?.form ?? form
                 isFocused = briefing == nil
+                showsMore = !form.notes.isEmpty || !form.link.isEmpty   // a briefing's details are there to check
             }
             .onChange(of: isWaiting) { if isWaiting { next = false } }
         }
@@ -266,7 +310,7 @@ struct ReorderSheet: View {
     }
 }
 
-/// Snapshot › Next Action › Choose: up to seven, in Kel's order.
+/// Actions › Next Action › Choose: up to seven, in Kel's order.
 struct NextActionPicker: View {
     @Environment(StoreCopy.self) private var copy
     @Environment(\.dismiss) private var dismiss

@@ -3,58 +3,56 @@ import SwiftUI
 import MapKit
 import UniformTypeIdentifiers
 
-/// The Routes tab: saved routes, a new one, and GPX import.
-struct RoutesView: View {
+/// Running › Routes: the saved routes, each with Start, a new one, and GPX import.
+struct RoutesList: View {
     @Environment(RouteStore.self) private var store
+    @Binding var part: RunningView.Part
     @State private var planning = false
     @State private var importing = false
-    /// Pushed inside another stack (Body › Exercise) instead of being a tab of its own.
-    var embedded = false
+    @State private var running: SavedRoute?
 
     var body: some View {
-        InStack(embedded) {
-            Group {
+        List {
+            RunningPicker(part: $part)
+            Section {
                 if store.routes.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    } description: {
-                        Text("Draw a running route on the map with your finger, or import a GPX file from Strava, Garmin or AllTrails.")
-                    } actions: {
-                        Button("New Route") { planning = true }.buttonStyle(.borderedProminent)
-                    }
-                } else {
-                    List(store.routes) { route in
+                    Text("Draw a running route on the map with your finger, or import a GPX file from Strava, Garmin or AllTrails.").foregroundStyle(.secondary)
+                }
+                ForEach(store.routes) { route in
+                    HStack {
                         // Not a value link: Body opens this page by an item destination, where a value link did nothing.
                         NavigationLink { RouteDetailView(id: route.id) } label: { RouteRow(route: route) }
+                            .navigationLinkIndicatorVisibility(.hidden)
+                        Spacer(minLength: 8)
+                        Button("Start") { running = route }.buttonStyle(.borderedProminent).accessibilityLabel("Start \(route.name)")
                     }
                 }
+            } footer: {
+                if !store.routes.isEmpty { Text("Tap a route for its map, or Start to run it now.") }
             }
-            .navigationTitle("Routes")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New Route", systemImage: "plus") { planning = true }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Import GPX", systemImage: "square.and.arrow.down") { importing = true }
-                }
+            Section {
+                Button("New Route", systemImage: "plus") { planning = true }
+                Button("Import a GPX File", systemImage: "square.and.arrow.down") { importing = true }
             }
-            .appPage()
-            .fullScreenCover(isPresented: $planning) { RoutePlannerView() }
-            .fileImporter(isPresented: $importing, allowedContentTypes: GPXFile.types) { result in
-                guard case .success(let url) = result else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url) else {
-                    store.lastError = "Couldn't read that file."
-                    return
-                }
-                store.importGPX(data, fallbackName: url.deletingPathExtension().lastPathComponent)
+        }
+        .listSectionSpacing(.compact)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("New Route", systemImage: "plus") { planning = true } } }
+        .fullScreenCover(isPresented: $planning) { RoutePlannerView() }
+        .fullScreenCover(item: $running) { RunGuideView(route: $0) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: GPXFile.types) { result in
+            guard case .success(let url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                store.lastError = "Couldn't read that file."
+                return
             }
-            .alert("Routes", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(store.lastError ?? "")
-            }
+            store.importGPX(data, fallbackName: url.deletingPathExtension().lastPathComponent)
+        }
+        .alert("Routes", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.lastError ?? "")
         }
     }
 }

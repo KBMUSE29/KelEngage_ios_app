@@ -57,9 +57,6 @@ private struct GroceriesPage: View {
                     }
                 }
             }
-            #if os(iOS)
-            KrogerSection(kroger: kroger, count: left.count)
-            #endif
             Section {
                 if left.isEmpty { Text(got.isEmpty ? "Nothing on the list. Add things here, or from your Meal Plan." : "You've got everything.").foregroundStyle(.secondary) }
                 ForEach(left) { row($0) }
@@ -70,6 +67,9 @@ private struct GroceriesPage: View {
                     if save != nil { Button("Clear These") { clearing = true } }
                 } header: { Text("Got") }
             }
+            #if os(iOS)
+            KrogerSection(kroger: kroger, count: left.count)
+            #endif
         }
         .toolbar {
             if !left.isEmpty { ToolbarItem(placement: .primaryAction) { ShareLink(item: left.map { [$0.amount, $0.name].filter { !$0.isEmpty }.joined(separator: " ") }.joined(separator: "\n")) } }

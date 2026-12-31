@@ -8,7 +8,7 @@ enum BodySection: String, CaseIterable, Identifiable {
 }
 
 /// The Body tab: Meals, Exercise and Weight, each with its log and its own trends (Engage web's Logger and Trends,
-/// split by what they're about). Training, Routes and Runs live under Exercise.
+/// split by what they're about). Training and Running live under Exercise.
 struct BodyTab: View {
     @AppStorage("bodySection") private var section = BodySection.meals
     @AppStorage("trendsRange") private var range = 30
@@ -49,6 +49,7 @@ private struct BodyPage: View {
     @Environment(TodayStore.self) private var store
     @Environment(\.storeSave) private var save
     @Environment(\.logChange) private var logChange
+    @Environment(HealthStore.self) private var health
     let section: BodySection
     let move: (Int) -> Void
     @Binding var sheet: LogSheet?
@@ -64,7 +65,9 @@ private struct BodyPage: View {
     @State private var link: BodyLink?
     @State private var settingTargets = false
 
-    enum BodyLink: Hashable { case recent, recipes, mealPlan, groceries, plan, runs, routes }
+    enum BodyLink: Hashable { case recipes, mealPlan, groceries, plan, runs, routes, lastRun }
+    /// Carbs and fat as bars too, not only as a line.
+    @AppStorage("showsAllMacros") private var showsAllMacros = false
 
     init(section: BodySection, day: String, range: Int, move: @escaping (Int) -> Void, sheet: Binding<LogSheet?>, range_: Binding<Int>) {
         self.section = section
@@ -95,20 +98,20 @@ private struct BodyPage: View {
             .sheet(item: $editingExercise) { ExerciseEditSheet(exercise: $0, day: log.day, distanceUnit: log.distance_unit ?? "mi") }
             .navigationDestination(item: $link) { place in
                 switch place {
-                case .recent: RecentMealsView(meals: today.lists?.recent ?? store.snapshot?.health?.recent ?? []) { logChange?($0) }.appPage()
                 case .recipes: RecipesView()
                 case .mealPlan: MealPlanView()
                 case .groceries: GroceriesView()
                 case .plan: TrainingView()
-                case .runs: RunsView(embedded: true)
-                case .routes: RoutesView(embedded: true)
+                case .runs: RunningView(section: .runs)
+                case .routes: RunningView(section: .routes)
+                case .lastRun: if let run = health.runs.first { RunDetailView(run: run) }
                 }
             }
         }
         .onChange(of: copy.revision, initial: true) {
             trends.update(copy: copy)
-            if section != .weight { streaks.update(copy: copy) }
-            if section == .exercise { runs.update(copy: copy) }
+            streaks.update(copy: copy)   // whichever part is showing: switching parts changes nothing here
+            runs.update(copy: copy)
             today.update(copy: copy)
         }
     }
@@ -144,34 +147,13 @@ private struct BodyPage: View {
         Section {
             dayRow(log)
             if let bars = log.progress {
-                ForEach(bars) { MacroBar(bar: $0) }
-                if let s = log.shares {
-                    Text("Protein \(s.protein)% · Carbs \(s.carbs)% · Fat \(s.fat)%").font(.caption).foregroundStyle(.secondary)
-                }
+                macros(bars, log.shares)
             } else if !log.has_targets {
                 Text("Set your daily targets to see the day against them.").font(.callout).foregroundStyle(.secondary)
             }
-            targetsButton(log.has_targets)
+            if log.is_today { Button("Log Food", systemImage: "fork.knife") { sheet = .meal } }
+            if !log.has_targets { targetsButton(false) }
         }
-        if log.is_today {
-            Section {
-                HStack {
-                    TileButton(title: "Meal", systemImage: "fork.knife") { sheet = .meal }
-                    TileButton(title: "Scan", systemImage: "barcode.viewfinder") { sheet = .scan }
-                    if !(today.lists?.recent ?? store.snapshot?.health?.recent ?? []).isEmpty {
-                        TileButton(title: "Recent", systemImage: "clock.arrow.circlepath") { link = .recent }
-                    }
-                }
-                .padding(.vertical, 4)
-                HStack {
-                    TileButton(title: "Recipes", systemImage: "book") { link = .recipes }
-                    TileButton(title: "Meal Plan", systemImage: "calendar") { link = .mealPlan }
-                    TileButton(title: "Groceries", systemImage: "cart") { link = .groceries }
-                }
-                .padding(.vertical, 4)
-            }
-        }
-        StreakSection(streaks: streaks.lists)
         if log.food.isEmpty {
             Section { Text(log.is_today ? "No food logged today yet." : "No food logged this day.").foregroundStyle(.secondary) }
         }
@@ -201,6 +183,15 @@ private struct BodyPage: View {
                 }
             }
         }
+        DoneLoggingSection(streaks: streaks.lists)
+        Section("Plan and Cook") {
+            HStack {
+                TileButton(title: "Meal Plan", systemImage: "calendar") { link = .mealPlan }
+                TileButton(title: "Groceries", systemImage: "cart") { link = .groceries }
+                TileButton(title: "Recipes", systemImage: "book") { link = .recipes }
+            }
+            .padding(.vertical, 4)
+        }
         if let t = trends.lists {
             Section {
                 rangePicker
@@ -212,23 +203,47 @@ private struct BodyPage: View {
                 Text(save == nil ? "" : "Tap a meal to change it; swipe left to delete.")
             }
         }
+        if log.has_targets, save != nil { Section { targetsButton(true) } }
+    }
+
+    /// Calories and protein as bars; carbs and fat as one line, which opens theirs.
+    @ViewBuilder private func macros(_ bars: [DayLog.Bar], _ shares: DayLog.Shares?) -> some View {
+        let minor = ["Carbs", "Fat"], rest = bars.filter { minor.contains($0.name) }
+        ForEach(bars.filter { !minor.contains($0.name) }) { MacroBar(bar: $0) }
+        if !rest.isEmpty {
+            Button { withAnimation { showsAllMacros.toggle() } } label: {
+                HStack {
+                    Text(rest.map { "\($0.name) \(Num.whole($0.consumed)) / \(Num.whole($0.target)) \($0.unit)" }.joined(separator: " · ")).monospacedDigit().foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).rotationEffect(.degrees(showsAllMacros ? 90 : 0)).accessibilityHidden(true)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsAllMacros ? "Open" : "Closed")
+            if showsAllMacros {
+                ForEach(rest) { MacroBar(bar: $0) }
+                if let s = shares { Text("Protein \(s.protein)% · Carbs \(s.carbs)% · Fat \(s.fat)%").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
     }
 
     // MARK: Exercise
 
     @ViewBuilder private func exercise(_ log: DayLog) -> some View {
-        let plan = log.is_today ? (today.lists?.plan ?? store.plan()) : []
-        if !plan.isEmpty {
-            Section("Today's Training") {
-                ForEach(plan) { item in
-                    let done = item.done == true || store.isPlanDone(item.id)
-                    CheckRow(title: item.activity, detail: item.detail, isDone: done) {
-                        guard !done else { return }
-                        logChange?(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
-                    }
-                    .disabled(done)
+        let plan = today.lists?.plan ?? store.plan()
+        Section {
+            if plan.isEmpty { Text("Nothing planned for today.").foregroundStyle(.secondary) }
+            ForEach(plan) { item in
+                let done = item.done == true || store.isPlanDone(item.id)
+                CheckRow(title: item.activity, detail: item.detail, isDone: done) {
+                    if !done { logChange?(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay())) } else if today.lists != nil { save?.run(.planUndone(item.id)) }
                 }
+                .disabled(done && (save == nil || today.lists == nil || save?.isBusy == true))
+                .accessibilityHint(done ? "Marks it not done" : "")
             }
+        } header: {
+            SectionHeader("Today's Training", button: "Week") { link = .plan }
         }
         Section {
             dayRow(log)
@@ -248,22 +263,33 @@ private struct BodyPage: View {
                 Text("\(Num.whole(log.exercise_minutes)) min · \(Num.whole(log.exercise_calories)) cal").monospacedDigit()
             }
         }
-        Section {
-            HStack {
-                TileButton(title: "Plan", systemImage: "calendar.badge.checkmark", tint: .orange) { link = .plan }
-                TileButton(title: "Runs", systemImage: "figure.run", tint: .orange) { link = .runs }
-                TileButton(title: "Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath", tint: .orange) { link = .routes }
+        Section("Running") {
+            Button("Run a Route", systemImage: "figure.run") { link = .routes }
+            valueRow("This week", (runs.lists ?? nil)?.week ?? "") { link = .runs }
+            if let run = health.runs.first {
+                valueRow("Last run · \(run.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))", RunFormat.miles(run.distanceMiles)) { link = .lastRun }
             }
-            .padding(.vertical, 4)
         }
-        StreakSection(streaks: streaks.lists, showsTraining: true)
-        RunStatsSection(stats: runs.lists ?? nil)
-        if let t = trends.lists {
-            Section("Trends") {
+        Section("Trends") {
+            if let t = streaks.lists?.training {
+                LabeledContent("Training streak", value: "\(t.current == 1 ? "1 day" : "\(t.current) days")" + (t.best > t.current ? " · best \(t.best)" : ""))
+            }
+            if let t = trends.lists {
                 rangePicker
                 BurnedChart(t: t)
             }
         }
+    }
+
+    private func valueRow(_ title: String, _ value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                LabeledContent(title, value: value)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Weight
@@ -393,7 +419,7 @@ struct BurnedChart: View {
             Text("No exercise logged in these \(t.range) days.").foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Calories burned · \(days.count) active days").font(.subheadline)
+                Text("Calories burned · \(days.count) active \(days.count == 1 ? "day" : "days")").font(.subheadline)
                 Chart(days) { p in
                     BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Burned", p.burned)).foregroundStyle(.orange)
                 }

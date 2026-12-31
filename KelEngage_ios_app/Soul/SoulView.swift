@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Soul tab (D-8): the same read-only card as the widget, plus the Working on list. Talk It Through is a
-/// voice conversation in the Claude app (Kel, 2026-12-27).
+/// The Soul tab (D-8): the week's lesson with today's practice, the journal, Working On, and everything to look back at in
+/// Library (Kel's layout, 2026-12-30). Talk is a voice conversation in the Claude app (Kel, 2026-12-27).
 struct SoulView: View {
     @Environment(UploadStore.self) private var uploadStore
     @Environment(StoreCopy.self) private var copy
@@ -26,10 +26,7 @@ struct SoulView: View {
                         Text("From \(card.today). Open Kel Engage in Claude to bring today's in.").font(.footnote).foregroundStyle(.secondary)
                     }
                     lessonSection(card)
-                    Section("This Week") {
-                        LabeledContent("Practice", value: "\(card.week.practice) of 7 days")
-                        LabeledContent("Journal", value: "\(card.week.journal) \(card.week.journal == 1 ? "day" : "days")")
-                    }
+                    journal(prompt: card.prompt, days: card.week.journal)
                     if let soul, soul.allowed {
                         workingOn(soul)
                     } else if !card.working_on.isEmpty {
@@ -38,6 +35,7 @@ struct SoulView: View {
                         }
                     }
                 } else if let soul, soul.allowed {
+                    journal(prompt: nil, days: nil)
                     workingOn(soul)
                 } else {
                     ContentUnavailableView {
@@ -45,34 +43,16 @@ struct SoulView: View {
                     } description: {
                         Text(state.problem ?? "Nothing has arrived yet. Pull down to check again.")
                     }
+                    journal(prompt: nil, days: nil)
                 }
-                if let soul, soul.allowed, !soul.sessions.isEmpty || !soul.journal.isEmpty {
-                    Section("Looking Back") {
-                        if !soul.sessions.isEmpty {
-                            NavigationLink { SoulSessionsView(sessions: soul.sessions) } label: {
-                                LabeledContent("Past Talks", value: "\(soul.sessions.count)")
-                            }
-                        }
-                        if !soul.journal.isEmpty {
-                            NavigationLink { JournalDaysView(days: soul.journal) } label: {
-                                LabeledContent("Journal Days", value: "\(soul.journal.count)")
-                            }
-                        }
-                    }
-                }
-                Section {
-                    Button("Write in Your Journal", systemImage: "square.and.pencil", action: write)
-                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { talk() }
-                    Button("Ask My Journal", systemImage: "text.magnifyingglass") { openURL(AskPrompt.soulAsk) }
-                } footer: {
-                    Text("Talk It Through opens Claude with a first message filled in. Send it, then tap the voice button there to talk out loud. If the chat is empty, press and hold in it and tap Paste.")
-                }
+                if let soul, soul.allowed { library(soul) }
                 Section {} footer: {
                     if let at = state.fetchedAt {
-                        Text("Checked \(at, format: .relative(presentation: .named)). Ask My Journal \(canWriteHere ? "opens" : "and writing open") in Claude.\(canWriteHere ? "" : " To write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
+                        Text("Checked \(at, format: .relative(presentation: .named)).\(canWriteHere ? "" : " Writing opens in Claude; to write here instead, sign in under Settings › Google Drive.") With Soul allowed, the shared store copy on this iPhone holds your Soul lists, session summaries and journal first lines, protected until the phone is first unlocked.")
                     }
                 }
             }
+            .listSectionSpacing(.compact)
             .navigationTitle("Soul")
             .appPage()
             .refreshable { await refresh() }
@@ -86,43 +66,69 @@ struct SoulView: View {
     private func talk() { Task { await AskPrompt.openTalk(copy) } }
     private func write() { if canWriteHere { isWriting = true } else { openURL(SoulWidgetState.webApp) } }
 
-    /// The whole page from the shared store: always today's, with the lesson in full.
+    /// The day's page from the shared store: always today's, with the lesson in full.
     @ViewBuilder private func fromStore(_ soul: SoulData, _ lessons: SoulLessons) -> some View {
         if let week = lessons.now {
             Section("This Week's Lesson") {
-                LessonWeekRows(week: week, showsPractice: false)
+                LessonWeekRows(week: week, showsPractice: false, showsPrompt: false)
                 if let practice = soul.practice {
-                    CheckRow(title: practice.text, detail: practice.done ? "Done today" : "Today's practice", isDone: practice.done) { save?.run(.practice(!practice.done)) }
+                    CheckRow(title: practice.text, detail: "Today's practice · \(lessons.practice_days) of 7 days", isDone: practice.done) { save?.run(.practice(!practice.done)) }
                         .disabled(save == nil)
                 }
-            }
-            if week.sunday == true, !week.lookback.isEmpty {
-                Section("Sunday Look-Back") {
-                    Text(week.lookback)
-                    Button("Write About It", systemImage: "square.and.pencil", action: write)
-                    Button("Talk It Through", systemImage: "bubble.left.and.bubble.right") { talk() }
+                if week.sunday == true, !week.lookback.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sunday Look-Back").font(.caption).foregroundStyle(.secondary)
+                        Text(week.lookback)
+                    }
                 }
             }
         }
-        if let plan = lessons.plan, save != nil {
-            Section { Button("Plan \(plan.name)'s Lessons", systemImage: "calendar.badge.plus") { planning = plan } } footer: {
-                Text("Four lessons from your Audible Lessons doc, one a week, each with a small daily practice.")
-            }
-        }
-        Section("This Week") {
-            LabeledContent("Practice", value: "\(lessons.practice_days) of 7 days")
-            LabeledContent("Journal", value: "\(lessons.journal_days) \(lessons.journal_days == 1 ? "day" : "days")")
-        }
+        // In a month's last week, or while this month has none. It's always in Lessons.
+        if let plan = lessons.plan, save != nil { PlanLessonsSection(plan: plan) { planning = plan } }
+        journal(prompt: lessons.now?.prompt, days: lessons.journal_days)
         if !lessons.picked.isEmpty {
             Section("Picked for This Week") {
                 ForEach(lessons.picked, id: \.self) { LessonText(trigger: $0.trigger, move: $0.move, source: $0.source) }
             }
         }
-        Section {
-            if !lessons.months.isEmpty { NavigationLink("All Lessons") { LessonMonthsView(months: lessons.months) } }
-            NavigationLink("Songs") { SoulSongsView() }
-        }
         workingOn(soul)
+    }
+
+    /// Something to think about, and the three ways to do it.
+    private func journal(prompt: String?, days: Int?) -> some View {
+        Section {
+            if let prompt, !prompt.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("To Think About").font(.caption).foregroundStyle(.secondary)
+                    Text(prompt)
+                }
+            }
+            HStack {
+                TileButton(title: "Write", systemImage: "square.and.pencil", action: write).accessibilityLabel("Write in Your Journal")
+                TileButton(title: "Talk", systemImage: "bubble.left.and.bubble.right") { talk() }.accessibilityLabel("Talk It Through")
+                TileButton(title: "Ask", systemImage: "text.magnifyingglass") { openURL(AskPrompt.soulAsk) }.accessibilityLabel("Ask My Journal")
+            }
+            .padding(.vertical, 4)
+        } header: {
+            HStack {
+                Text("Journal")
+                if let days { Spacer(); Text("\(days) \(days == 1 ? "day" : "days") this week") }
+            }
+        } footer: {
+            Text("Talk and Ask open Claude with a first message filled in. For Talk, send it, then tap the voice button there. If the chat is empty, press and hold in it and tap Paste.")
+        }
+    }
+
+    private func library(_ soul: SoulData) -> some View {
+        Section("Library") {
+            if let lessons = lessonsModel.lists, !lessons.months.isEmpty || lessons.plan != nil {
+                NavigationLink { LessonMonthsView(months: lessons.months, plan: lessons.plan) } label: { Label("Lessons", systemImage: "book") }
+            }
+            NavigationLink { LookingBackView(sessions: soul.sessions, journal: soul.journal) } label: {
+                LabeledContent { Text("\(soul.sessions.count + soul.journal.count)") } label: { Label("Journal Days and Talks", systemImage: "clock.arrow.circlepath") }
+            }
+            NavigationLink { SoulSongsView() } label: { Label("Songs", systemImage: "music.note") }
+        }
     }
 
     @ViewBuilder
@@ -136,7 +142,7 @@ struct SoulView: View {
                 let done = soul?.practice?.done ?? (lesson.done && card.today == ISO8601.localDay())
                 if let save, soul?.practice != nil {
                     // Kel's own tick, as on the web's Soul page.
-                    CheckRow(title: lesson.practice, detail: done ? "Done today" : "Tap when you've done it today", isDone: done) {
+                    CheckRow(title: lesson.practice, detail: "Today's practice · \(card.week.practice) of 7 days", isDone: done) {
                         save.run(.practice(!done))
                     }
                 } else {
@@ -148,9 +154,6 @@ struct SoulView: View {
                     .accessibilityValue(done ? "Done today" : "Not done yet")
                 }
             }
-        }
-        if let prompt = card.prompt {
-            Section("Today's Prompt") { Text(prompt).italic() }
         }
     }
 
@@ -176,15 +179,13 @@ struct SoulView: View {
                     Button("Add", action: addFocus).disabled(newFocus.trimmingCharacters(in: .whitespaces).isEmpty || save.isBusy)
                 }
             }
+            if !soul.finished.isEmpty {
+                DisclosureGroup("Done Lately (\(soul.finished.count))") { ForEach(soul.finished) { Text($0.text).foregroundStyle(.secondary) } }
+            }
         } header: {
             Text("Working On")
         } footer: {
             if save != nil, !soul.focus.isEmpty { Text("Swipe right when it's done, or left to drop it.") }
-        }
-        if !soul.finished.isEmpty {
-            Section("Done Lately") {
-                ForEach(soul.finished) { Text($0.text).foregroundStyle(.secondary) }
-            }
         }
     }
 
@@ -220,44 +221,65 @@ struct SoulData: Decodable {
     let journal: [JournalDay]
 }
 
-/// Past Talk it through sessions: the day, the check-in mood and the summary the coach wrote with Kel.
-struct SoulSessionsView: View {
+/// Past talks and the journal's days as one list, newest first. A talk has its mood and the summary the coach wrote with Kel;
+/// a day has its first line and its Google Doc (the text stays in Drive, not on this iPhone).
+struct LookingBackView: View {
+    enum Filter: String, CaseIterable { case all = "All", journal = "Journal", talks = "Talks" }
+    enum Entry: Identifiable {
+        case talk(SoulData.Session), day(SoulData.JournalDay)
+        var id: String { switch self { case .talk(let s): "talk-" + s.id; case .day(let d): "day-" + d.id } }
+        var date: String { switch self { case .talk(let s): s.date; case .day(let d): d.date } }
+    }
+
     let sessions: [SoulData.Session]
+    let journal: [SoulData.JournalDay]
+    @State private var filter = Filter.all
+
+    static func merged(_ sessions: [SoulData.Session], _ journal: [SoulData.JournalDay], _ filter: Filter) -> [Entry] {
+        let talks = filter == .journal ? [] : sessions.map(Entry.talk), days = filter == .talks ? [] : journal.map(Entry.day)
+        return (days + talks).enumerated().sorted { ($1.element.date, $0.offset) < ($0.element.date, $1.offset) }.map(\.element)
+    }
+
     var body: some View {
-        List(sessions) { s in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(DayText.short(s.date) ?? s.date).font(.headline)
-                    Spacer()
-                    if let mood = s.mood { Text("\(s.mood_label) · \(mood) of 5").font(.caption).foregroundStyle(.secondary) }
-                }
-                Text(s.summary).font(.callout)
+        let all = Self.merged(sessions, journal, filter), start = Days.adding(-6, to: ISO8601.localDay())
+        List {
+            Section {
+                Picker("Show", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) } }
+                    .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
-            .accessibilityElement(children: .combine)
+            if all.isEmpty { Text("Nothing here yet.").foregroundStyle(.secondary) }
+            section("Last 7 Days", all.filter { $0.date >= start })
+            section("Earlier", all.filter { $0.date < start })
         }
-        .navigationTitle("Past Talks")
+        .listSectionSpacing(.compact)
+        .navigationTitle("Looking Back").navigationBarTitleDisplayMode(.inline)
         .appPage()
     }
-}
 
-/// The journal's days: each day's first line, with its Google Doc (the text stays in Drive, not on this iPhone).
-struct JournalDaysView: View {
-    let days: [SoulData.JournalDay]
-    var body: some View {
-        List(days) { d in
+    @ViewBuilder private func section(_ title: String, _ entries: [Entry]) -> some View {
+        if !entries.isEmpty { Section(title) { ForEach(entries) { row($0) } } }
+    }
+
+    @ViewBuilder private func row(_ entry: Entry) -> some View {
+        switch entry {
+        case .talk(let s):
+            words(s.date, "bubble.left.and.bubble.right", s.mood.map { "\(s.mood_label) · \($0) of 5" }, s.summary).accessibilityElement(children: .combine)
+        case .day(let d):
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(DayText.short(d.date) ?? d.date).font(.headline)
-                    Spacer()
-                    if d.entries > 1 { Text("\(d.entries) entries").font(.caption).foregroundStyle(.secondary) }
-                }
-                if !d.first_line.isEmpty { Text(d.first_line).font(.callout).foregroundStyle(.secondary) }
-                if let link = d.link.flatMap(URL.init(string:)), link.scheme == "https" {
-                    Link("Open the Day's Doc", destination: link).font(.callout)
-                }
+                words(d.date, "square.and.pencil", d.entries > 1 ? "\(d.entries) entries" : nil, d.first_line)
+                if let link = d.link.flatMap(URL.init(string:)), link.scheme == "https" { Link("Open the Day's Doc", destination: link).font(.callout) }
             }
         }
-        .navigationTitle("Journal Days")
-        .appPage()
+    }
+
+    private func words(_ date: String, _ image: String, _ note: String?, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(DayText.short(date) ?? date, systemImage: image).font(.headline)
+                Spacer()
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+            if !text.isEmpty { Text(text).font(.callout).foregroundStyle(.secondary) }
+        }
     }
 }

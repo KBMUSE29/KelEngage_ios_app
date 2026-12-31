@@ -149,11 +149,17 @@ struct ProjectsLists: Decodable, Equatable {
         let total: Int
         let pct: Double?
         let quiet: Int
+        /// Minutes the open steps add up to.
+        var minutes_left: Double? = nil
     }
     struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let projects: [Project] }
     let schema: Int
     let read_only: Bool
     let groups: [Group]
+
+    /// Every group's active projects, in Kel's order.
+    var active: [Project] { groups.flatMap(\.projects).filter { !["parked", "done", "archived"].contains($0.status) } }
+    var activeCount: Int { active.count }
 }
 
 /// What `KEPhone.project` returns: one project's header and plan.
@@ -178,6 +184,7 @@ struct ProjectPage: Decodable, Equatable {
     let total: Int
     let last_done: String?
     let last_ago: Int?
+    var minutes_left: Double? = nil
     let time_left: String
     let time_done: String
     let plan: [Step]
@@ -226,4 +233,5 @@ struct TaskDetail: Decodable, Equatable {
     let link: Part?
     let checklist: [CheckItem]
     var pinned: Bool? = nil
+    var due: String? = nil, minutes: Double? = nil, places: [String]? = nil, `repeat`: String? = nil
 }

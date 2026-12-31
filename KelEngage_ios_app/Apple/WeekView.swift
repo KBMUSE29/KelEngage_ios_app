@@ -11,7 +11,7 @@ struct WeekView: View {
     @State private var days: [Day] = []
     @State private var hasAccess = AppleCalendarStore.hasCalendarAccess
 
-    struct Item: Identifiable { let id: String, title: String, time: String, detail: String? }
+    struct Item: Identifiable { let id: String, title: String, time: String, detail: String?; var end: Date? = nil }
     struct Day: Identifiable { let id: String, events: [Item], due: [Snapshot.TodoItem] }
 
     var body: some View {
@@ -69,7 +69,7 @@ struct WeekView: View {
             guard let s = e.startDate, let f = e.endDate else { continue }
             for id in ids where Days.date(id).map({ d in s < Calendar.current.date(byAdding: .day, value: 1, to: d)! && f > d }) == true {
                 let time = e.isAllDay ? "All day" : s.formatted(date: .omitted, time: .shortened)
-                events[id, default: []].append(Item(id: "\(e.calendarItemIdentifier)-\(id)", title: e.title ?? "Event", time: time, detail: e.location))
+                events[id, default: []].append(Item(id: "\(e.calendarItemIdentifier)-\(id)", title: e.title ?? "Event", time: time, detail: e.location, end: f))
             }
         }
         return events

@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Scan a barcode, check the food and set the servings, then Log (F-006). Only the digits leave the phone.
 struct ScanFoodView: View {
+    /// Opened from Log Food: Describe It Instead goes back there.
+    var describe: (() -> Void)? = nil
     let log: (Change) -> Void
 
     enum Step: Equatable {
@@ -65,7 +67,7 @@ struct ScanFoodView: View {
             } description: {
                 Text("Barcode \(digits) isn't listed, or has no calories listed.")
             } actions: {
-                Button("Describe It Instead") { isWritingNote = true }.buttonStyle(.borderedProminent)
+                Button("Describe It Instead") { if let describe { dismiss(); describe() } else { isWritingNote = true } }.buttonStyle(.borderedProminent)
                 Button("Scan Again", action: scanAgain)
             }
         case .failed(let digits, let message):

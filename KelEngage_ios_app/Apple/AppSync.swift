@@ -8,8 +8,6 @@ import Foundation
 /// change in Settings, and now and then in the background.
 final class AppSync {
     static let taskID = "com.lucidape.kelengage.refresh"
-    /// The Kel Engage web app; what a tapped notification opens.
-    static let webApp = URL(string: "https://claude.ai/artifact/DViwNjvjEJbyGd46UHe64y")!
 
     private let upload: UploadStore, today: TodayStore, calendar: AppleCalendarStore, notifications: NotificationScheduler
     private var isRunning = false, runAgain = false

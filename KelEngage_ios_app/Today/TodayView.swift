@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Today at a glance, like Engage web's Snapshot: what's next, what's coming, today's training, calories left and
-/// Soul's focus, with the logs a tap away. Everything else lives in Mind, Body and Soul.
+/// What to do now (Kel's layout, 2026-12-30): the day's briefing, calories left, and one list of what's due, the next steps
+/// picked, today's training and the Soul practice. Everything else lives in Actions, Mind, Body and Soul.
 struct TodayView: View {
-    /// Opens another tab (Body for calories and training, Soul for the focus).
+    /// Opens another tab (Actions, Body for calories, Soul for the practice).
     let open: (AppTab) -> Void
     @State private var sheet: LogSheet?
 
@@ -27,12 +27,16 @@ private struct TodayPage: View {
 
     @State private var shortcut: Shortcut?
 
-    enum Shortcut: Hashable { case briefing, snapshot, projects, waiting, week, review, todos }
+    enum Shortcut: Hashable { case briefing, week, review }
     /// Today's lists from the shared store; nil until this iPhone may read it (then the snapshot is used).
     @State private var live = DerivedModel<StoreToday>("today")
     @State private var actions = DerivedModel<ActionsLists>("actions")
     @State private var lists = DerivedModel<Snapshot>("snapshot")
     @State private var review = DerivedModel<WeekReview>("weekReview")
+    @State private var briefing = DerivedModel<BriefingData>("briefing")
+    @State private var projects = DerivedModel<ProjectsLists>("projects")
+    @State private var waiting = DerivedModel<WaitingLists>("waiting")
+    @State private var soul = DerivedModel<SoulData>("soul")
     @State private var soulCard = SoulWidgetState.load().card
     @State private var events: [String: [WeekView.Item]] = [:]
     @AppStorage("bodySection") private var bodySection = BodySection.meals
@@ -57,10 +61,6 @@ private struct TodayPage: View {
             .navigationDestination(item: $shortcut) { place in
                 switch place {
                 case .briefing: BriefingView()
-                case .todos: TodosView()
-                case .snapshot: SnapshotView()
-                case .projects: ProjectsView()
-                case .waiting: WaitingView()
                 case .review: WeeklyReviewView()
                 case .week:
                     #if os(iOS)
@@ -84,7 +84,7 @@ private struct TodayPage: View {
         case .scan: sheet = .scan
         case .review: sheet = nil; shortcut = .review
         case .week: sheet = nil; shortcut = .week
-        case .todos: sheet = nil; shortcut = .todos
+        case .todos: sheet = nil; open(.actions)
         }
     }
     #endif
@@ -94,6 +94,7 @@ private struct TodayPage: View {
             if let problem = store.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
+            if let news { briefingRow(news) } else { comingUp }
             Section {
                 Button { bodySection = .meals; open(.body) } label: {
                     CaloriesCard(calories: store.calories(live: today?.calories))
@@ -101,44 +102,17 @@ private struct TodayPage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Body")
-                HStack {
-                    TileButton(title: "Meal", systemImage: "fork.knife") { sheet = .meal }
-                    TileButton(title: "Scan", systemImage: "barcode.viewfinder") { sheet = .scan }
-                    TileButton(title: "Weight", systemImage: "scalemass") { sheet = .weight }
-                    if storeSave != nil {
-                        TileButton(title: "Exercise", systemImage: "figure.strengthtraining.traditional") { sheet = .exercise }
-                    }
-                }
-                .padding(.vertical, 4)
-                if uploadStore.usesDeviceToken {
-                    HStack {
-                        TileButton(title: "Briefing", systemImage: "newspaper", tint: .indigo) { shortcut = .briefing }
-                        TileButton(title: "Snapshot", systemImage: "list.bullet.rectangle", tint: .indigo) { shortcut = .snapshot }
-                        TileButton(title: "Projects", systemImage: "folder", tint: .indigo) { shortcut = .projects }
-                        TileButton(title: "Waiting", systemImage: "hourglass", tint: .indigo) { shortcut = .waiting }
-                    }
-                    .padding(.vertical, 4)
-                }
+                Button("Log Food", systemImage: "fork.knife") { sheet = .meal }
             }
-            if let review = review.lists, review.plan_day, !review.planned {
+            if reviewIsDue { Section { reviewRow } }
+            doToday
+            followUp
+            if uploadStore.usesDeviceToken {
                 Section {
-                    Button { shortcut = .review } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Weekly Review").font(.headline)
-                                Text("\(review.count == 1 ? "1 thing" : "\(review.count) things") done. Look back, then plan the week.").font(.callout).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "calendar.badge.checkmark").foregroundStyle(.indigo) }
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
+                    actionsRow
+                    if !reviewIsDue { reviewRow }
                 }
             }
-            nextUp
-            DoneTodaySection(items: (uploadStore.usesDeviceToken && !copy.notAllowed ? actions.lists?.done : nil) ?? [])
-            comingUp
-            trainingSection
-            soulSection
             WaitingSavesSection()
             FromWatchSection(sheet: $sheet)
             MealDraftsSection(sheet: $sheet)
@@ -160,23 +134,34 @@ private struct TodayPage: View {
             actions.update(copy: copy)
             lists.update(copy: copy)
             review.update(copy: copy)
+            briefing.update(copy: copy)
+            projects.update(copy: copy)
+            waiting.update(copy: copy)
+            soul.update(copy: copy)
         }
     }
 
-    // MARK: Next up and coming up
+    // MARK: Do Today
 
     private var dayToday: String { ISO8601.localDay() }
     private var tomorrow: String { Days.adding(1, to: dayToday) }
 
+    /// The store's lists are here and this iPhone may read them.
+    private var readsStore: Bool { uploadStore.usesDeviceToken && !copy.notAllowed }
+
     /// To-dos: the store's (or the snapshot's) open to-dos, soonest due first.
     private var todos: [Snapshot.TodoItem] { today?.todos ?? store.snapshot?.todos ?? [] }
 
-    @ViewBuilder private var nextUp: some View {
-        let lists = uploadStore.usesDeviceToken && !copy.notAllowed ? actions.lists : nil
-        // Due today or past due first, then undated ones to fill three; dated later ones are in Coming Up.
+    /// Everything to do today in one list: what's due, the next steps picked, training and the Soul practice.
+    private var doToday: some View {
+        let lists = readsStore ? actions.lists : nil
         let due = todos.filter { ($0.due ?? "9") <= dayToday }
-        let shownTodos = Array(due.prefix(5)) + Array(todos.filter { $0.due == nil }.prefix(max(0, 3 - due.count)))
-        Section {
+        let next = (lists?.next_five ?? []).filter { item in !due.contains { $0.id == item.id } }
+        // Without the shared store there are no picked steps, so undated to-dos fill the list to three.
+        let undated = lists == nil ? Array(todos.filter { $0.due == nil }.prefix(max(0, 3 - due.count))) : []
+        let shown = Array(due.prefix(Self.most)) + undated
+        let plan = today?.plan ?? store.plan()
+        return Section {
             if let focus = lists?.focus, !focus.isEmpty {
                 Button { shortcut = .review } label: {
                     Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -184,28 +169,108 @@ private struct TodayPage: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens your Weekly Review")
             }
-            LeavingForEach(items: shownTodos) { todo in todoRow(todo) }
-            // A to-do picked for Next Action may already be shown above.
-            if let next = lists?.next_five.filter({ item in !shownTodos.contains { $0.id == item.id } }).prefix(3), !next.isEmpty {
-                LeavingForEach(items: Array(next)) { item in
+            if let lists, storeSave != nil {
+                // The circle checks it off; the words open its details.
+                let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                LeavingForEach(items: shown.compactMap { byID[$0.id] }) { ActionRow(item: $0) }
+                moreDue(due.count)
+                LeavingForEach(items: Array(next.prefix(Self.most))) { ActionRow(item: $0, showsProject: true) }
+            } else {
+                LeavingForEach(items: shown) { todo in todoRow(todo) }
+                moreDue(due.count)
+                LeavingForEach(items: Array(next.prefix(Self.most))) { item in
                     CheckRow(title: item.title, detail: item.project, isDone: store.isCheckedOff(item.id), leavesAs: item.id) {
                         guard !store.isCheckedOff(item.id) else { return }
                         record(.checkOff(taskID: item.id, title: item.title))
                     }
                 }
             }
-            if shownTodos.isEmpty && (lists?.next_five.isEmpty ?? true) {
-                Text("Nothing due. Enjoy the day.").foregroundStyle(.secondary)
-            }
+            ForEach(plan) { trainingRow($0) }
+            practiceRow
+            if shown.isEmpty && next.isEmpty && plan.isEmpty { Text("Nothing due. Enjoy the day.").foregroundStyle(.secondary) }
             Button("Add To-Do", systemImage: "plus") { sheet = .todo }
+            DoneTodayRows(items: lists?.done ?? [])
         } header: {
             HStack {
-                Text("Next Up")
+                Text("Do Today")
                 Spacer()
                 if uploadStore.usesDeviceToken {
-                    Button("All") { shortcut = .snapshot }.font(.subheadline).textCase(nil)
+                    Button("All Actions") { open(.actions) }.font(.subheadline).textCase(nil)
                 }
             }
+        }
+    }
+
+    private static let most = 5
+    @ViewBuilder private func moreDue(_ count: Int) -> some View {
+        if count > Self.most { Button("\(count - Self.most) More Due") { open(.actions) } }
+    }
+
+    private func trainingRow(_ item: Snapshot.Health.PlanItem) -> some View {
+        let done = item.done == true || store.isPlanDone(item.id)
+        return CheckRow(title: item.activity, detail: ["Training", item.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " · "), isDone: done) {
+            if !done {
+                record(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
+            } else if today != nil {
+                storeSave?.run(.planUndone(item.id))
+            }
+        }
+        .disabled(done && (storeSave == nil || today == nil || storeSave?.isBusy == true))
+        .accessibilityHint(done ? "Marks it not done" : "")
+    }
+
+    /// Soul's small practice for the day: ticked here when this iPhone may save it, else it opens Soul.
+    @ViewBuilder private var practiceRow: some View {
+        if readsStore, let soul = soul.lists, soul.allowed {
+            if let practice = soul.practice {
+                CheckRow(title: practice.text, detail: "Soul practice", isDone: practice.done) { storeSave?.run(.practice(!practice.done)) }
+                    .disabled(storeSave == nil || storeSave?.isBusy == true)
+            }
+        } else if let lesson = soulCard?.lesson, soulCard?.today == dayToday {
+            CheckRow(title: lesson.practice, detail: "Soul practice", isDone: lesson.done) { open(.soul) }.accessibilityHint("Opens Soul")
+        }
+    }
+
+    /// Only follow-ups that are overdue; all of them are in Actions.
+    @ViewBuilder private var followUp: some View {
+        let late = readsStore ? ((waiting.lists?.soon ?? []) + (waiting.lists?.later ?? [])).filter(\.overdue) : []
+        if !late.isEmpty {
+            Section("Follow Up") { ForEach(late) { WaitingRow(row: $0, soon: true) } }
+        }
+    }
+
+    // MARK: Actions and the Weekly Review
+
+    private var actionsRow: some View {
+        let active = projects.lists?.activeCount ?? 0, waits = actions.lists?.waiting ?? 0
+        let counts = [Self.count(actions.lists?.todos.total ?? 0, "to-do"), Self.count(active, "project"), waits > 0 ? "\(waits) waiting" : nil].compactMap { $0 }
+        return LinkRow(title: "Actions", detail: actions.lists == nil ? nil : counts.joined(separator: " · "), systemImage: "checklist") { open(.actions) }
+    }
+
+    private static func count(_ n: Int, _ thing: String) -> String { "\(n) \(thing)\(n == 1 ? "" : "s")" }
+
+    /// Sundays and Mondays, until the week is planned.
+    private var reviewIsDue: Bool { readsStore && review.lists.map { $0.plan_day && !$0.planned } == true }
+    private var reviewRow: some View {
+        let count = review.lists?.count ?? 0
+        return LinkRow(title: "Weekly Review", detail: reviewIsDue ? "\(count == 1 ? "1 thing" : "\(count) things") done. Look back, then plan the week." : nil,
+                       systemImage: "calendar.badge.checkmark") { shortcut = .review }
+    }
+
+    // MARK: Briefing and coming up
+
+    /// Today's newest briefing; without one Coming Up shows instead.
+    private var news: BriefingData? {
+        guard readsStore, let b = briefing.lists, b.id != nil, let at = b.created.flatMap(BriefingView.time), ISO8601.localDay(at) == dayToday else { return nil }
+        return b
+    }
+
+    private func briefingRow(_ b: BriefingData) -> some View {
+        let event = (events[dayToday] ?? []).first { ($0.end ?? .distantFuture) > .now }
+        let attention = b.sections.first { $0.key == "attention" }?.items.first?.text
+        let detail = [event.map { $0.time == "All day" ? $0.title : "\($0.title) at \($0.time)" }, attention].compactMap { $0 }.joined(separator: " · ")
+        return Section {
+            LinkRow(title: b.title.isEmpty ? "Briefing" : b.title, detail: detail.isEmpty ? b.summary : detail, systemImage: "newspaper") { shortcut = .briefing }
         }
     }
 
@@ -225,10 +290,11 @@ private struct TodayPage: View {
         let todayEvents = events[dayToday] ?? [], tomorrowEvents = events[tomorrow] ?? []
         let week = Days.adding(7, to: dayToday)
         let dueLater = dueSoon.filter { $0.due > dayToday && $0.due <= week }
-        if !todayEvents.isEmpty || !tomorrowEvents.isEmpty || !dueLater.isEmpty {
+        let earlier = readsStore && briefing.lists?.id != nil
+        if earlier || !todayEvents.isEmpty || !tomorrowEvents.isEmpty || !dueLater.isEmpty {
             Section("Coming Up") {
-                ForEach(todayEvents) { e in eventRow(e, day: "Today") }
-                ForEach(tomorrowEvents) { e in eventRow(e, day: "Tomorrow") }
+                ForEach(todayEvents) { EventRow(event: $0, day: "Today") }
+                ForEach(tomorrowEvents) { EventRow(event: $0, day: "Tomorrow") }
                 ForEach(dueLater.prefix(4)) { item in
                     LabeledContent {
                         Text(item.due == tomorrow ? "Tomorrow" : DayText.short(item.due) ?? item.due).foregroundStyle(.secondary)
@@ -236,16 +302,9 @@ private struct TodayPage: View {
                         Label(item.title, systemImage: "checklist")
                     }
                 }
-                Button("The Week Ahead") { shortcut = .week }
+                Button("The Week Ahead", systemImage: "calendar") { shortcut = .week }
+                if earlier { Button("Last Briefing", systemImage: "newspaper") { shortcut = .briefing } }
             }
-        }
-    }
-
-    private func eventRow(_ e: WeekView.Item, day: String) -> some View {
-        LabeledContent {
-            Text("\(day) · \(e.time)").monospacedDigit().foregroundStyle(.secondary)
-        } label: {
-            Label(e.title, systemImage: "calendar")
         }
     }
 
@@ -253,60 +312,6 @@ private struct TodayPage: View {
     private var dueSoon: [Snapshot.DueItem] {
         let snap = (uploadStore.usesDeviceToken && !copy.notAllowed ? lists.lists : nil) ?? store.snapshot
         return (snap?.due_soon ?? []).filter { !store.isCheckedOff($0.id) }
-    }
-
-    // MARK: Training and Soul
-
-    @ViewBuilder
-    private var trainingSection: some View {
-        let plan = today?.plan ?? store.plan()
-        if !plan.isEmpty {
-            Section {
-                ForEach(plan) { item in
-                    let done = item.done == true || store.isPlanDone(item.id)
-                    CheckRow(title: item.activity, detail: item.detail, isDone: done) {
-                        if !done {
-                            record(.planDone(itemID: item.id, title: item.activity, date: ISO8601.localDay()))
-                        } else if today != nil {
-                            storeSave?.run(.planUndone(item.id))
-                        }
-                    }
-                    .disabled(done && (storeSave == nil || today == nil || storeSave?.isBusy == true))
-                    .accessibilityHint(done ? "Marks it not done" : "")
-                }
-            } header: {
-                HStack {
-                    Text("Today's Training")
-                    Spacer()
-                    Button("Body") { bodySection = .exercise; open(.body) }.font(.subheadline).textCase(nil)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var soulSection: some View {
-        if let card = soulCard, card.lesson != nil || !card.working_on.isEmpty {
-            Section {
-                Button { open(.soul) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let lesson = card.lesson {
-                            Text(lesson.title).font(.headline)
-                            Label(lesson.practice, systemImage: lesson.done && card.today == dayToday ? "checkmark.circle.fill" : "circle")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        if let focus = card.working_on.first {
-                            Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens Soul")
-            } header: {
-                Text("Soul")
-            }
-        }
     }
 
     private var onTheWaySection: some View {
@@ -395,6 +400,33 @@ struct CaloriesCard: View {
     private static func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0))) }
 }
 
+/// A row that opens another page or tab, with what's there in a line below.
+struct LinkRow: View {
+    let title: String
+    var detail: String? = nil
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).foregroundStyle(.primary)
+                        if let detail, !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+                    }
+                } icon: { Image(systemName: systemImage).foregroundStyle(.indigo) }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct CheckRow: View {
     let title: String
     let detail: String?
@@ -411,8 +443,8 @@ struct CheckRow: View {
             if let leavesAs, !isDone { checkedOff?(leavesAs) }
             action()
         } label: {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+            HStack(spacing: 17) {   // lines up with ActionRow, which shares its lists
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle").font(.title3).frame(width: 22)
                     .foregroundStyle(isDone ? Color.green : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).strikethrough(isDone).foregroundStyle(isDone ? .secondary : .primary)
@@ -437,9 +469,6 @@ struct FreshnessFooter: View {
 
     var body: some View {
         Section {
-            #if os(iOS)
-            Link(destination: AppSync.webApp) { Label("Open Kel Engage", systemImage: "arrow.up.right.square") }
-            #endif
         } footer: {
             if let at = storeUpdated {
                 Text("Updated \(at, format: .relative(presentation: .named)) from Kel Engage's shared store. Pull down to refresh.")

@@ -93,7 +93,7 @@ struct BodyListTapTests {
         let route = SavedRoute(name: "Loop made up", mode: .freehand, points: [GeoPoint(lat: 39.7, lon: -105), GeoPoint(lat: 39.71, lon: -105)])
         store.save(route)
         defer { store.delete(route.id); store.markSynced(deleted: route.id) }
-        try await tap("Loop made up", in: Host(pushed: RoutesView(embedded: true)).environment(store), opens: "Start Run")
+        try await tap("Loop made up", in: Host(pushed: RunningView(section: .routes)).environment(store), opens: "Start Run")
     }
 
     @Test func aRunsAveragePaceIsPerMileWithoutPauses() {
@@ -108,7 +108,7 @@ struct BodyListTapTests {
     @Test func tappingARunOpensIt() async throws {
         let start = Date(timeIntervalSince1970: 1_798_000_000)
         let run = Run(id: UUID(), start: start, end: start + 1800, duration: 1800, distance: 5000, avgHeartRate: 140, maxHeartRate: 160)
-        let view = Host(pushed: RunsView(embedded: true)).environment(HealthStore(runs: [run])).environment(UploadStore())
+        let view = Host(pushed: RunningView(section: .runs)).environment(HealthStore(runs: [run])).environment(UploadStore()).environment(StoreCopy.preview)
         try await tap("3.11 mi", in: view, opens: "Avg Pace")
     }
 }
@@ -146,13 +146,13 @@ struct BodySectionTests {
         let stats = RunStats(week: "5 km", last_week: "0 km", month: "5 km", month_runs: 1, month_pace: "", last_month: "0 km", last_month_runs: 0, count: 1, total: "5 km",
                              best_pace: "6:00 /km", average_pace: "6:00 /km", longest: "5 km", longest_day: "2026-12-20", runs: [run])
         let streaks = StreaksData(day: "2026-12-20", done: false, complete: true, rest: false, current: 2, best: 4, training: .init(current: 3, best: 3, next: 7))
-        let view = NavigationStack { List { StreakSection(streaks: streaks, showsTraining: true); RunStatsSection(stats: stats) } }
+        let view = NavigationStack { List { DoneLoggingSection(streaks: streaks); RunStatsSection(stats: stats) } }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        for label in ["Training streak", "Logging streak", "Longest run", "All Run Stats"] {
+        for label in ["2-day streak · best 4", "Average pace", "All Run Stats"] {
             var row: NSObject?
             for _ in 0..<50 where row == nil {
                 row = TodayTapTests.find(label, in: window)

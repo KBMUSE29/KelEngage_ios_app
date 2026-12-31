@@ -26,6 +26,10 @@ struct BriefingView: View {
     @State private var model: DerivedModel<BriefingData>
     @State private var asking: AskSubject?
     @State private var making: Making?
+    @Environment(StoreCopy.self) private var copy
+    @Environment(AppleCalendarStore.self) private var calendar
+    @State private var today = DerivedModel<StoreToday>("today")
+    @State private var events: [String: [WeekView.Item]] = [:]
 
     private struct Making: Identifiable { let id: String }
     private let isEarlier: Bool
@@ -65,6 +69,7 @@ struct BriefingView: View {
                     }
                     if b.sections.isEmpty { Text("Nothing else in this briefing.").foregroundStyle(.secondary) }
                 }
+                if !isEarlier { calendarSection }
                 if !isEarlier && b.earlier.count > 1 {
                     SwiftUI.Section("Earlier Briefings") {
                         ForEach(b.earlier.dropFirst()) { e in
@@ -84,14 +89,39 @@ struct BriefingView: View {
         }
         .navigationTitle("Briefing")
         .appPage()
+        .onChange(of: copy.revision, initial: true) { today.update(copy: copy) }
+        .onAppear { events = WeekView.events(on: [ISO8601.localDay(), Days.adding(1, to: ISO8601.localDay())], calendar: calendar) }
         .sheet(item: $asking) { AskClaudeSheet(subject: $0) }
         .sheet(item: $making) { AddTaskSheet(source: .briefing(ref: $0.id)) }
+    }
+
+    /// Today's and tomorrow's events from this iPhone's calendar, and the way to the whole week.
+    private var calendarSection: some View {
+        let day = ISO8601.localDay(), now = events[day] ?? [], next = events[Days.adding(1, to: day)] ?? []
+        return SwiftUI.Section("Calendar") {
+            if now.isEmpty && next.isEmpty { Text("Nothing today or tomorrow.").foregroundStyle(.secondary) }
+            ForEach(now) { EventRow(event: $0, day: "Today") }
+            ForEach(next) { EventRow(event: $0, day: "Tomorrow") }
+            NavigationLink { WeekView(todos: today.lists?.todos ?? []) } label: { Label("The Week Ahead", systemImage: "calendar") }
+        }
     }
 
     static func time(_ iso: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+}
+
+struct EventRow: View {
+    let event: WeekView.Item, day: String
+
+    var body: some View {
+        LabeledContent {
+            Text("\(day) · \(event.time)").monospacedDigit().foregroundStyle(.secondary)
+        } label: {
+            Label(event.title, systemImage: "calendar")
+        }
     }
 }
 

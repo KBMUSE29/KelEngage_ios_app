@@ -1,3 +1,19 @@
+New in build 27:
+- The new layout. Actions has its own button in the bottom bar, between Today and Mind: to-dos first (past due and soonest on top), then
+  Next Action, projects and who you're waiting on, all on one page. Show All opens the whole list there, with the filters.
+- Today: the briefing, calories with Log Food, then one Do Today list: this week's focus, what's due, next steps, training and Soul
+  practice. Overdue follow-ups are below. The rows of buttons are gone; the + button has all of them. Tap a row's circle to check it off,
+  or its words for its details.
+- Snapshot is gone. The Week Ahead is in the briefing, and on Today when there's no briefing that day.
+- Feedback is in the + list, on every page. The orange button is as before.
+- Log Food: words, photo, scan, recipe, by hand, or one of your last meals again, all on one sheet.
+- Add To-Do is short: what, when, project. Everything else is under More.
+- Projects and tasks: the plan and the checklist come first. Finished steps fold up.
+- Body: what you ate comes right after what's left. Carbs and fat are one line; tap it for the bars. Runs and Routes are one Running
+  page, and each route has Start. Training starts with today.
+- Soul: the lesson and today's practice, then the journal with Write, Talk and Ask. Past talks and journal days are one list.
+- Please check: checking things off on Today and Actions, logging a meal each way, and that nothing you use has gone missing.
+
 New in build 26:
 - Projects: tap a step's circle to check it off, or a done step's to put it back. Add steps, reorder them, make a new project, change its
   name, group or link, park it, close it or reopen it, reorder a group, and read its design notes.

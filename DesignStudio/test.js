@@ -23,17 +23,17 @@ ok('typed words kept', E(rowId).el.title === 'Book the dentist', E(rowId).el.tit
 key('Escape'); ok('esc selects the section', sel.has(E(rowId).parent.id));
 click(...mid(rowId)); const f = $('#sideBody [data-f=detail]'); f.focus(); for (const v of ['D', 'Du', 'Due']) { f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); }
 ok('inspector edits and keeps the cursor', E(rowId).el.detail === 'Due' && document.activeElement === f); f.blur();
-COMMANDS.undo[1](); ok('typing undoes in one step', E(rowId).el.detail === 'Due today · 10 min', E(rowId).el.detail);
+COMMANDS.undo[1](); ok('typing undoes in one step', E(rowId).el.detail === 'Past due · 10 min', E(rowId).el.detail);
 
 // Reorder, move to another screen, copy, place anywhere
 stage.focus(); click(...mid(rowId)); let i0 = E(rowId).list.indexOf(E(rowId).el); key('ArrowDown'); ok('arrow reorders', E(rowId).list.indexOf(E(rowId).el) === i0 + 1);
 { const [x, y] = mid(rowId), first = nodeOf(named('today', 'Return library books').id).getBoundingClientRect(); drag(x, y, x, first.top + 2); ok('drag reorders', E(rowId).list.indexOf(E(rowId).el) === i0, E(rowId).list.map(label)); }
 { const [x, y] = mid(rowId), r = drawn.get('today-off').node.getBoundingClientRect(); drag(x, y, r.left + r.width / 2, r.top + r.height * .75); ok('drag to another screen', E(rowId).screen.id === 'today-off' && E(rowId).parent?.t === 'section', E(rowId).screen.id); ok('no leftovers after a drag', !document.querySelector('.ghost,.dragging,.drop')); }
-let count = at.size; { const t = named('today', 'Meal').id, [x, y] = mid(t), to = mid(named('today', 'Briefing').id); drag(x, y, to[0] - 14, to[1], { altKey: true }); ok('option-drag copies', at.size === count + 1 && E(named('today', 'Briefing').id).list.length === 5, at.size - count); }
+let count = at.size; show('body-meals'); { const t = named('body-meals', 'Meal Plan').id, [x, y] = mid(t), to = mid(named('body-meals', 'Recipes').id); drag(x, y, to[0] - 14, to[1], { altKey: true }); ok('option-drag copies', at.size === count + 1 && E(named('body-meals', 'Recipes').id).list.length === 4, at.size - count); command('undo'); } show('today', 'today-off');
 { const b = named('today', 'Add To-Do').id, [x, y] = mid(b); drag(x, y, x, y + 80, { metaKey: true }); ok('command-drag places anywhere', !!E(b).el.free && !E(b).parent, E(b).el); }
 
 // Cut, copy, paste, delete, buttons
-const btnId = named('today', 'The Week Ahead').id; select([]); click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
+const btnId = named('today', 'Jog / walk').id; select([]); click(...mid(btnId)); command('cut'); ok('cut removes', !at.has(btnId));
 { const r = nodeOf(named('today-off', 'Book the dentist').id).getBoundingClientRect(); fire('pointermove', r.left + 60, r.bottom - 3); await COMMANDS.paste[1](); ok('paste where pointing', E(btnId)?.screen.id === 'today-off' && E(btnId).parent.t === 'section' && !!E(btnId).el.link, E(btnId)?.screen.id); }
 await COMMANDS.paste[1](); ok('second paste is a new copy', new Set([...at.keys()]).size === flat(D.screens.flatMap(s => s.els)).length);
 command('delete'); command('undo'); ok('delete undoes', at.has(btnId));
@@ -43,14 +43,14 @@ select('today'); count = at.size; addPart('button'); ok('add button', at.size ==
 // Links and flows
 { const id = [...sel][0]; show('today', 'today-off'); const h = $('[data-h=link]').getBoundingClientRect(), r = drawn.get('today').node.getBoundingClientRect(); drag(h.left + 11, h.top + 11, r.left + 80, r.top + 300); ok('drag the link handle', E(id).el.link === 'today', E(id).el.link); ok('flow line drawn', $('#flow').innerHTML.includes('path')); }
 goTo('today'); command('play'); const pressIn = (n, w) => { const s = byId.get(run[n].s), id = flat(s.els).find(x => label(x.e) === w && x.e.link).e.id; document.querySelector(`#strip [data-n="${n}"] [data-id="${id}"]`).click(); };
-pressIn(0, 'Weight'); ok('press opens the next screen', run.map(r => r.s).join() === 'today,weigh-in', run.map(r => r.s)); 
-{ const c = flat(byId.get('weigh-in').els).find(x => x.e.link === 'back').e.id; document.querySelector(`#strip [data-n="1"] [data-id="${c}"]`).click(); ok('back returns', run.at(-1).s === 'today'); }
-pressIn(0, 'Briefing'); ok('earlier press branches', run.map(r => r.s).join() === 'today,briefing', run.map(r => r.s));
+pressIn(0, 'Log Food'); ok('press opens the next screen', run.map(r => r.s).join() === 'today,log-meal', run.map(r => r.s)); 
+{ const c = flat(byId.get('log-meal').els).find(x => x.e.link === 'back').e.id; document.querySelector(`#strip [data-n="1"] [data-id="${c}"]`).click(); ok('back returns', run.at(-1).s === 'today'); }
+pressIn(0, 'A quiet Monday'); ok('earlier press branches', run.map(r => r.s).join() === 'today,briefing', run.map(r => r.s));
 $('#play input').value = 'Read the briefing'; $('[data-p1=save]').click(); ok('flow saved', D.flows.length === 1); key('Escape'); ok('esc ends play', $('#play').hidden);
 $('[data-fl=show]').click(); ok('saved flow on the canvas', $('#flow').innerHTML.includes('>1</text>')); $('[data-fl=show]').click();
 
 // Comments and marks
-show('today', 'today-off'); key('c'); click(...mid(named('today', 'Briefing').id)); { const t = $('.pop textarea'); ok('comment box opens', !!t); if (t) { t.value = 'Bigger, please'; $('.pop [data-a=ok]').click(); } } ok('comment kept on the part', D.comments[0]?.el === named('today', 'Briefing').id && !!$('.pin'));
+show('today', 'today-off'); key('c'); click(...mid(named('today', 'A quiet Monday').id)); { const t = $('.pop textarea'); ok('comment box opens', !!t); if (t) { t.value = 'Bigger, please'; $('.pop [data-a=ok]').click(); } } ok('comment kept on the part', D.comments[0]?.el === named('today', 'A quiet Monday').id && !!$('.pin'));
 key('a'); { const r = drawn.get('today').node.getBoundingClientRect(); drag(r.left + 40, r.top + 200, r.left + 120, r.top + 260); ok('arrow drawn', D.ink.length === 1 && D.ink[0].screen === 'today'); }
 key('v'); { const s = byId.get('today'), b = $('#ink [data-ink]').getBoundingClientRect(); edit(() => { s.x += 100; }); ok('marks move with the screen', Math.abs($('#ink [data-ink]').getBoundingClientRect().left - b.left - 100 * cam().z) < 1); }
 
@@ -107,7 +107,7 @@ for (const c of ['help', 'replace', 'newScreen']) { command(c); if (c !== 'newSc
   // ⌘V: a picture from the clipboard, then something copied here, which is newer
   setTab('iphone'); show('today', 'today-off'); await webkit.messageHandlers.studio.postMessage({ do: 'picture', copy: true, name: 'x', rect: [0, 0, 200, 100] });
   r = drawn.get('today-off').node.getBoundingClientRect(); fire('pointermove', r.left + r.width / 2, r.top + r.height * .7); n = D.screens.length; const m = at.size; await COMMANDS.paste[1](); ok('picture pasted where pointing', at.size === m + 1 && E([...sel][0]).el.t === 'image' && E([...sel][0]).screen.id === 'today-off', [at.size - m, D.screens.length - n]);
-  select(named('today', 'Briefing').id); command('copy'); await wait(200); await COMMANDS.paste[1](); ok('then a part copied here pastes', label(E([...sel][0]).el) === 'Briefing');
+  select(named('today', 'A quiet Monday').id); command('copy'); await wait(200); await COMMANDS.paste[1](); ok('then a part copied here pastes', label(E([...sel][0]).el) === 'A quiet Monday');
   newScreen('phone', blank('phone')); ok('a new screen covers nothing', !covers(byId.get([...sel][0])).length, covers(byId.get([...sel][0]))); }
 
 // Finished work: ids carry over, and only what Kel hasn't touched since is cleared
@@ -119,7 +119,7 @@ for (const c of ['help', 'replace', 'newScreen']) { command(c); if (c !== 'newSc
 
 // Saving, undoing everything
 // Features, Tidy Up, search, dragging lines, pictures
-command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l) => l.some((b, j) => j > i && covers(a, b))).length, a = byId.get('briefing'), b = byId.get('snapshot'); edit(() => { a.x = b.x + 60; a.y = b.y + 60; }); const one = stacked(), was = flowLength(T); command('tidy');
+command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l) => l.some((b, j) => j > i && covers(a, b))).length, a = byId.get('briefing'), b = byId.get('actions'); edit(() => { a.x = b.x + 60; a.y = b.y + 60; }); const one = stacked(), was = flowLength(T); command('tidy');
   ok('tidy up leaves nothing stacked', one > 0 && stacked() === 0, [one, stacked()]); ok('tidy up shortens the flow', flowLength(T) < was, [was, flowLength(T)]);
   const areas = featuresOf().map(areaOf); ok('feature borders stay apart', !areas.some((p, i) => areas.some((q, j) => j > i && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h))); }
 { const all = drawn.size, b = $('.glabel[data-g="Food"]').getBoundingClientRect(); click(b.left + 6, b.top + 6); ok('a feature’s name shows only it', shown().every(s => s.group === 'Food') && drawn.size < all && !$('#focus').hidden, drawn.size);
@@ -127,8 +127,8 @@ command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l)
 { const b = $('#seek input'), look = v => { command('find'); b.value = v; b.dispatchEvent(new Event('input', { bubbles: true })); }; look('weigh in'); ok('search finds a screen first', hits[0]?.name === 'Weigh In', hits[0]?.name); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); ok('return goes there', sel.has('weigh-in') && $('#hits').hidden);
   look('steady grind zz'); ok('search says when nothing matches', !hits.length && $('#hits').textContent.includes('Nothing')); look('intervals'); const h = hits.find(q => q.where.includes(' on ')); h?.run(); ok('search finds words on a screen', !!h && at.has([...sel][0])); b.value = ''; b.blur(); showHits(); }
 command('tab1'); focusOn(null); ok('every screen has a feature', D.screens.every(q => q.group), D.screens.filter(q => !q.group).map(q => q.name + ' ' + q.kind));
-{ show('today', 'briefing', 'snapshot'); const e = flat(byId.get('today').els).find(x => x.e.link === 'briefing').e; select(e.id); const end = () => { const r = $(`#reach [data-from="${e.id}"] circle`).getBoundingClientRect(); return [r.left + 3, r.top + r.height / 2]; }, r = drawn.get('snapshot').node.getBoundingClientRect(), [x, y] = end(), under = document.elementFromPoint(x, y)?.closest('[data-from]')?.dataset.from;
-  ok('a line can be taken hold of', under === e.id, document.elementFromPoint(x, y)?.outerHTML.slice(0, 90)); drag(x, y, r.left + r.width / 2, r.top + r.height / 2); ok('dropping a line on a screen changes what opens', E(e.id).el.link === 'snapshot', E(e.id).el.link); command('undo'); ok('and undoes', E(e.id).el.link === 'briefing' && !$('#aim')); }
+{ show('today', 'briefing', 'actions'); const e = flat(byId.get('today').els).find(x => x.e.link === 'briefing').e; select(e.id); const end = () => { const r = $(`#reach [data-from="${e.id}"] circle`).getBoundingClientRect(); return [r.left + 3, r.top + r.height / 2]; }, r = drawn.get('actions').node.getBoundingClientRect(), [x, y] = end(), under = document.elementFromPoint(x, y)?.closest('[data-from]')?.dataset.from;
+  ok('a line can be taken hold of', under === e.id, document.elementFromPoint(x, y)?.outerHTML.slice(0, 90)); drag(x, y, r.left + r.width / 2, r.top + r.height / 2); ok('dropping a line on a screen changes what opens', E(e.id).el.link === 'actions', E(e.id).el.link); command('undo'); ok('and undoes', E(e.id).el.link === 'briefing' && !$('#aim')); }
 { fitTo(shown().map(screenRect)); for (let i = 0; i < 80 && [...drawn.values()].some(n => n.pic && !n.node.classList.contains('pic')); i++) await wait(250); ok('small phone screens show as pictures', $('#screens').classList.contains('far') && [...drawn.values()].every(n => !n.pic || n.node.classList.contains('pic')), pictures.size);
   edit(() => { byId.get('today').name = 'Today 2'; flat(byId.get('today').els).find(x => x.e.title).e.title = 'Other'; }); ok('a changed screen shows live until its picture is new', !drawn.get('today').node.classList.contains('pic')); command('undo'); }
 

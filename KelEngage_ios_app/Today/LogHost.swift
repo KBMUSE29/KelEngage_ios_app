@@ -89,7 +89,7 @@ struct TileLabel: View {
                 .frame(width: 44, height: 44)
                 .background(tint.opacity(0.12), in: .circle)
                 .foregroundStyle(tint)
-            Text(title).font(.caption).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(title).font(.caption).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .contentShape(.rect)

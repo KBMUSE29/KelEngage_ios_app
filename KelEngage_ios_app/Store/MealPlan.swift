@@ -54,16 +54,10 @@ private struct MealPlanPage: View {
     @State private var reviewNext = false
     @State private var listNext = false
     @State private var showsList = false
+    @State private var opensList = false
 
     var body: some View {
         List {
-            Section {
-                if save != nil { Button("Plan Dinners with Claude", systemImage: "sparkles") { asking = true } }
-                NavigationLink { GroceriesView() } label: { LabeledContent { Text(plan.groceries > 0 ? "\(plan.groceries)" : "") } label: { Label("Grocery List", systemImage: "cart") } }
-                if plan.to_shop > 0, save != nil {
-                    Button("Shop for \(plan.to_shop == 1 ? "1 Meal" : "\(plan.to_shop) Meals")", systemImage: "cart.badge.plus") { shopping = true }
-                }
-            }
             if !plan.earlier.isEmpty { Section("Still to Log") { ForEach(plan.earlier) { row($0, showsDay: true) } } }
             ForEach(plan.days) { day in
                 Section {
@@ -77,9 +71,17 @@ private struct MealPlanPage: View {
                 }
             }
             if !plan.later.isEmpty { Section("Later") { ForEach(plan.later) { row($0, showsDay: true) } } }
+            if save != nil {
+                Section("Plan and Shop") {
+                    Button("Plan Dinners with Claude", systemImage: "sparkles") { asking = true }
+                    if plan.to_shop > 0 { Button("Shop for \(plan.to_shop == 1 ? "1 Meal" : "\(plan.to_shop) Meals")", systemImage: "cart.badge.plus") { shopping = true } }
+                }
+            }
             Section {} footer: { Text("Calories are for what you'll eat, not the whole family. A planned meal isn't counted until you log it.") }
         }
         .listSectionSpacing(.compact)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Grocery List", systemImage: "cart") { opensList = true }.accessibilityValue(plan.groceries > 0 ? "\(plan.groceries) to get" : "") } }
+        .navigationDestination(isPresented: $opensList) { GroceriesView() }
         .sheet(item: $adding) { AddPlannedMealSheet(day: $0.day) }
         .sheet(item: $editing) { EditPlannedMealSheet(meal: $0) }
         .sheet(isPresented: $asking, onDismiss: { if reviewNext { reviewNext = false; shopping = true } }) { PlanDinnersSheet(plan: plan) { reviewNext = true } }

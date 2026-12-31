@@ -17,6 +17,7 @@ private struct TrainingPage: View {
     let week: TrainingWeek
     @State private var sheet: Sheet?
     @AppStorage("trainingPastOpen") private var pastOpen = false
+    @State private var goalsOpen = false
 
     private enum Sheet: Identifiable {
         case ai(adjust: Bool), item(PlanDraft), add(day: String), goal(GoalForm, new: Bool), schedule(ScheduleForm)
@@ -45,36 +46,36 @@ private struct TrainingPage: View {
                     planButton
                 }
             } else {
-                Section {
-                    LabeledContent("This week", value: "\(week.done) of \(week.total) \(week.total == 1 ? "workout" : "workouts") done")
-                    planButton
-                } footer: {
-                    if canEdit { Text("Touch and hold a workout, then drag it to another day.") }
-                }
-                let past = week.days.filter(\.past)
-                if !past.isEmpty {
-                    Section {
-                        Button { withAnimation { pastOpen.toggle() } } label: {
-                            HStack {
-                                Text("Earlier This Week").foregroundStyle(Color.primary)
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.footnote.bold()).rotationEffect(.degrees(pastOpen ? 90 : 0))
-                            }
-                        }
-                        .accessibilityValue(pastOpen ? "Open" : "Closed")
-                    }
-                    if pastOpen { ForEach(past) { daySection($0) } }
-                }
                 ForEach(week.days.filter { !$0.past }) { daySection($0) }
+                if canEdit { Section {} footer: { Text("Touch and hold a workout, then drag it to another day.") } }
             }
-            goals
-            Section("Weekly Schedule") {
+            let past = week.days.filter(\.past)
+            Section("Change the Plan") {
+                if !week.days.isEmpty { planButton }
+                goals
                 Button { if canEdit, let form = week.schedule_form { sheet = .schedule(form) } } label: {
-                    Text(week.schedule).foregroundStyle(.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Weekly Schedule").foregroundStyle(.primary)
+                        Text(week.schedule).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
                 .disabled(!canEdit)
+                if !past.isEmpty || !week.earlier.isEmpty {
+                    Button { withAnimation { pastOpen.toggle() } } label: {
+                        HStack {
+                            Text("Earlier Days and Weeks").foregroundStyle(Color.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary).rotationEffect(.degrees(pastOpen ? 90 : 0))
+                        }
+                        .contentShape(.rect)
+                    }
+                    .accessibilityValue(pastOpen ? "Open" : "Closed")
+                }
             }
-            if !week.earlier.isEmpty {
+            // This week's missed workouts, to drag onto a day above, then the weeks before.
+            if pastOpen { ForEach(past) { daySection($0) } }
+            if pastOpen, !week.earlier.isEmpty {
                 Section("Earlier Weeks") {
                     ForEach(week.earlier) { e in
                         DisclosureGroup {
@@ -128,8 +129,11 @@ private struct TrainingPage: View {
             .reorderable(collectionID: day.day)
             if canEdit, !day.past { Button("Add Workout", systemImage: "plus") { sheet = .add(day: day.day) }.font(.callout) }
         } header: {
-            Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day)
-                .foregroundStyle(day.is_today ? Color.accentColor : .secondary)
+            HStack {
+                Text(day.is_today ? "Today · \(DayText.short(day.day) ?? day.day)" : DayText.short(day.day) ?? day.day)
+                    .foregroundStyle(day.is_today ? Color.accentColor : .secondary)
+                if day.is_today { Spacer(); Text("\(week.done) of \(week.total) this week") }
+            }
         }
     }
 
@@ -147,11 +151,12 @@ private struct TrainingPage: View {
     }
 
     private var goals: some View {
-        Section {
-            if (week.goal_items ?? []).isEmpty {
+        let list = week.goal_items ?? []
+        return DisclosureGroup(isExpanded: $goalsOpen) {
+            if list.isEmpty {
                 Text("No goals yet. Add each thing you're working toward: a race, a build-up, strength, weight or a trip.").foregroundStyle(.secondary)
             }
-            ForEach(week.goal_items ?? []) { goal in
+            ForEach(list) { goal in
                 Button { if canEdit { sheet = .goal(goal.form, new: false) } } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(goal.type_label).font(.caption).foregroundStyle(.secondary)
@@ -160,13 +165,16 @@ private struct TrainingPage: View {
                 }
                 .disabled(!canEdit)
             }
-            if canEdit, (week.goal_items ?? []).count < week.max_goals ?? 12 {
+            if canEdit, list.count < week.max_goals ?? 12 {
                 Button("Add Goal", systemImage: "plus") {
                     sheet = .goal(.init(id: "goal-" + UUID().uuidString.lowercased().prefix(8), name: "", type: "race", date: "", detail: ""), new: true)
                 }
             }
-        } header: {
-            Text("Goals")
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Goals")
+                if !goalsOpen, let first = list.first { Text(first.summary + (list.count > 1 ? " and \(list.count - 1) more" : "")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
         }
     }
 }

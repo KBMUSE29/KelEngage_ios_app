@@ -2,8 +2,8 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Log Meal, on one page: words, a photo or both. Estimate with AI asks Claude right here and shows the draft to check;
-/// Enter by Hand takes Kel's own numbers; Recent logs a usual meal. With no signal, Keep for Later leaves the words on this
+/// Log Food: every way to log it on one sheet (Kel's layout, 2026-12-30). Words, a photo or both, a barcode, a recipe, Kel's
+/// own numbers, or a usual meal again. Estimate with AI asks Claude right here and shows the draft to check. With no signal, Keep for Later leaves the words on this
 /// iPhone (MealDrafts) until he finishes the meal.
 struct LogMealSheet: View {
     @Environment(StoreCopy.self) private var copy
@@ -12,7 +12,7 @@ struct LogMealSheet: View {
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
     private let draft: MealDrafts.Draft?
-    /// Logs a recent meal; nil hides Recent.
+    /// Logs a recent meal or scanned food; nil hides Recent, Log Again and Scan.
     private let log: ((Change) -> Void)?
     /// After the meal is saved or kept, so the scanner behind closes too.
     private let done: () -> Void
@@ -24,6 +24,11 @@ struct LogMealSheet: View {
     @State private var photo: UIImage?
     @State private var pick: PhotosPickerItem?
     @State private var showCamera = false
+    @State private var showPhotos = false
+    @State private var isScanning = false
+    @State private var scanned = false
+    /// The usual meals logged from here, so one tap is one meal.
+    @State private var again: Set<String> = []
     @State private var byHand = false
     @State private var problem: String?
     @State private var notSetUp = false
@@ -59,7 +64,7 @@ struct LogMealSheet: View {
                 if let problem { Section { Text(problem).foregroundStyle(notSetUp ? Color.secondary : Color.red) } }
             }
             .disabled(stage == .estimating)
-            .navigationTitle(stage == .review ? "Check the Estimate" : "Log Meal")
+            .navigationTitle(stage == .review ? "Check the Estimate" : "Log Food")
             .navigationBarTitleDisplayMode(.inline)
             .keyboardDoneButton()
             .toolbar {
@@ -87,6 +92,10 @@ struct LogMealSheet: View {
                     ProgressView("Claude is estimating…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: 16))
                 }
             }
+            .photosPicker(isPresented: $showPhotos, selection: $pick, matching: .images)
+            .sheet(isPresented: $isScanning, onDismiss: { if scanned { finish() } }) {
+                ScanFoodView(describe: { isFocused = true }) { scanned = true; log?($0) }
+            }
             .fullScreenCover(isPresented: $showCamera) { CameraPicker { photo = $0 }.ignoresSafeArea() }
             .onChange(of: pick) { _, item in
                 guard let item else { return }
@@ -97,7 +106,6 @@ struct LogMealSheet: View {
                 }
             }
             .onChange(of: copy.revision, initial: true) { recent.update(copy: copy) }
-            .onAppear { if draft == nil, trimmed.isEmpty, stage == .writing { isFocused = true } }
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(stage == .estimating)
@@ -108,31 +116,28 @@ struct LogMealSheet: View {
     @ViewBuilder private var writing: some View {
         Section {
             TextField("What did you eat?", text: $text, axis: .vertical)
-                .lineLimit(3...8)
+                .lineLimit(2...8)
                 .focused($isFocused)
-            if save != nil { photoRows }
+            if save != nil {
+                photoRow
+                waysToLog
+                Button("Estimate with AI", systemImage: "sparkles") { estimate() }
+                    .bold()
+                    .disabled((trimmed.isEmpty && photo == nil) || pick != nil || notSetUp)   // never without a photo still loading
+            }
         } footer: {
             Text("Say how much if you can (2 slices, a large bowl).\(save == nil ? "" : " A photo goes to Claude for this estimate only and isn't kept.")")
         }
         if save != nil {
-            Section {
-                Button("Estimate with AI", systemImage: "sparkles") { estimate() }
-                    .bold()
-                    .disabled((trimmed.isEmpty && photo == nil) || pick != nil || notSetUp)   // never without a photo still loading
-            } footer: {
-                Text("Claude estimates the calories from your words, a photo or both. You check it before it's saved.")
-            }
-            Section {
-                Toggle("Enter by Hand", isOn: $byHand.animation())
-                if byHand {
+            if byHand {
+                Section {
                     ForEach(Self.fields.indices, id: \.self) { i in NumberRow(Self.fields[i].0, text: $numbers[i], unit: Self.fields[i].1) }
-                }
-            } footer: {
-                if byHand { Text("Leave a macro blank if you don't know it; it counts as 0.") }
+                } header: { Text("By Hand") } footer: { Text("Say what it was above, then tap Save. Leave a macro blank if you don't know it; it counts as 0.") }
             }
         } else {
             Section { Text("This iPhone can't save meals yet. Keep it for later, and finish it once your lists have loaded.").foregroundStyle(.secondary) }
         }
+        logAgain
         LogDayRow(day: $day)
         Section {
             Button("Keep for Later", systemImage: "tray.and.arrow.down") { keep() }.disabled(trimmed.isEmpty)
@@ -141,7 +146,7 @@ struct LogMealSheet: View {
         }
     }
 
-    @ViewBuilder private var photoRows: some View {
+    @ViewBuilder private var photoRow: some View {
         if let photo {
             HStack {
                 Image(uiImage: photo).resizable().scaledToFill().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 10))
@@ -155,11 +160,54 @@ struct LogMealSheet: View {
                 ProgressView()
                 Text("Adding Photo…").foregroundStyle(.secondary)
             }
-        } else {
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take a Photo", systemImage: "camera") { showCamera = true }
+        }
+    }
+
+    private var waysToLog: some View {
+        HStack {
+            Menu {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Take a Photo", systemImage: "camera") { showCamera = true }
+                }
+                Button("Choose a Photo", systemImage: "photo") { showPhotos = true }
+            } label: { TileLabel(title: "Photo", systemImage: "camera") }
+                .disabled(pick != nil)
+            if log != nil { TileButton(title: "Scan", systemImage: "barcode.viewfinder") { isFocused = false; isScanning = true } }
+            NavigationLink {
+                RecipesView().environment(\.isInSheet, true)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            } label: { TileLabel(title: "Recipe", systemImage: "book") }
+                .navigationLinkIndicatorVisibility(.hidden)
+            TileButton(title: "By Hand", systemImage: byHand ? "checkmark" : "square.and.pencil") { withAnimation { byHand.toggle() } }
+                .accessibilityAddTraits(byHand ? .isSelected : [])
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, 4)
+    }
+
+    /// The last three usual meals, one tap each; the rest are under Recent.
+    @ViewBuilder private var logAgain: some View {
+        if draft == nil, let log, !recentMeals.isEmpty {
+            Section("Log Again") {
+                ForEach(recentMeals.prefix(3)) { meal in
+                    let sent = again.contains(meal.key)
+                    Button {
+                        log(.recentMeal(key: meal.key, name: meal.name, calories: meal.calories, date: date))
+                        again.insert(meal.key)
+                    } label: {
+                        HStack {
+                            Text(meal.name).foregroundStyle(.primary)
+                            Spacer()
+                            if let calories = meal.calories { Text("\(Int(calories)) cal").foregroundStyle(.secondary) }
+                            Image(systemName: sent ? "checkmark.circle.fill" : "plus.circle.fill").foregroundStyle(sent ? Color.green : .accentColor)
+                                .accessibilityLabel(sent ? "Logged" : "Log")
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sent)
+                }
             }
-            PhotosPicker(selection: $pick, matching: .images) { Label("Choose a Photo", systemImage: "photo") }
         }
     }
 

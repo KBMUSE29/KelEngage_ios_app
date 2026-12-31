@@ -1,9 +1,18 @@
 import SwiftUI
 
-/// Projects (IPHONE_PLAN §10, order 1), read only: each group's projects in priority order with their next action, as
-/// the web app's Projects tab shows them, filtered Active, Quiet, Parked or Done.
+/// All projects: each group's in priority order with their next step, filtered Active, Quiet, Parked or Done. Actions shows
+/// the active ones; this opens from its Show All.
 struct ProjectsView: View {
     @State private var model = DerivedModel<ProjectsLists>("projects")
+
+    var body: some View {
+        StoreGate(model: model) { ProjectsPage(lists: $0) }.navigationTitle("Projects").appPage()
+    }
+}
+
+private struct ProjectsPage: View {
+    @Environment(\.storeSave) private var save
+    let lists: ProjectsLists
     @State private var search = ""
     @AppStorage("projectsFilter") private var filter = Filter.active
     @State private var adding = false
@@ -12,45 +21,51 @@ struct ProjectsView: View {
     enum Filter: String, CaseIterable { case active = "Active", quiet = "Quiet", parked = "Parked", done = "Done" }
 
     var body: some View {
-        StoreGate(model: model) { lists in
-            let groups = shown(lists)
-            List {
-                if lists.read_only { ReadOnlyBanner() }
-                Section {
-                    Picker("Show", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) } }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                }
-                NewProjectButton { adding = true }
-                if groups.isEmpty {
-                    Text(search.isEmpty ? "No \(filter.rawValue.lowercased()) projects." : "No projects match “\(search)”.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(groups, id: \.0.id) { group, projects in
-                    Section {
-                        ForEach(Array(projects.enumerated()), id: \.element.id) { k, project in
-                            NavigationLink { ProjectView(id: project.id, name: project.name) } label: {
-                                ProjectLine(project: project, number: number(project, k))
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text(group.name)
-                            Spacer()
-                            if filter == .active, search.isEmpty, projects.count > 1 { ReorderButton { reordering = .init(id: group.id, name: group.name, projects: projects) } }
-                        }
+        let groups = shown(lists)
+        List {
+            if lists.read_only { ReadOnlyBanner() }
+            Section {
+                ChipRow(options: Filter.allCases.map { ($0, $0.rawValue) }, isOn: { $0 == filter }, tap: { filter = $0 })
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            }
+            if groups.isEmpty {
+                Text(search.isEmpty ? "No \(filter.rawValue.lowercased()) projects." : "No projects match “\(search)”.").foregroundStyle(.secondary)
+            }
+            ForEach(groups, id: \.0.id) { group, projects in
+                Section(group.name) {
+                    ForEach(Array(projects.enumerated()), id: \.element.id) { k, project in
+                        NavigationLink { ProjectView(id: project.id, name: project.name) } label: { ProjectLine(project: project, number: number(project, k)) }
                     }
                 }
-                StoreFooter()
             }
-            .searchable(text: $search, prompt: "Search projects")
+            StoreFooter(saves: false)
         }
-        .navigationTitle("Projects")
-        .appPage()
+        .listSectionSpacing(.compact)
+        .searchable(text: $search, prompt: "Search projects")
+        .toolbar {
+            if save != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("More", systemImage: "ellipsis.circle") {
+                        Button("New Project", systemImage: "folder.badge.plus") { adding = true }
+                        // A group's order is its active projects'.
+                        ForEach(activeGroups) { group in
+                            Button("Reorder \(group.name)", systemImage: "arrow.up.arrow.down") { reordering = group }
+                        }
+                    }
+                    .menuOrder(.fixed)
+                }
+            }
+        }
         .sheet(isPresented: $adding) { ProjectFormSheet() }
         .sheet(item: $reordering) { group in
             ReorderSheet(title: "Reorder \(group.name)", rows: group.projects.map { .init(id: $0.id, title: $0.name) }) { .projectsOrder(group.id, $0, was: $1) }
+        }
+    }
+
+    private var activeGroups: [ProjectsLists.Group] {
+        lists.groups.compactMap { group in
+            let open = group.projects.filter { !["parked", "done", "archived"].contains($0.status) }
+            return open.count > 1 ? .init(id: group.id, name: group.name, projects: open) : nil
         }
     }
 
@@ -79,65 +94,61 @@ struct ProjectsView: View {
     }
 }
 
-private struct NewProjectButton: View {
-    @Environment(\.storeSave) private var save
-    let action: () -> Void
-    var body: some View { if save != nil { Section { Button("New Project", systemImage: "folder.badge.plus", action: action) } } }
-}
-
-private struct ReorderButton: View {
-    @Environment(\.storeSave) private var save
-    let action: () -> Void
-    var body: some View { if save != nil { Button("Reorder", action: action).font(.subheadline).textCase(nil) } }
-}
-
 struct ProjectLine: View {
     let project: ProjectsLists.Project
     let number: String
+    /// Actions shows how far along it is; All Projects shows its next step.
+    var showsProgress = false
+    /// Picked in Plan the Week.
+    var isThisWeek = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(number).font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 18, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
-                Text(project.name).font(.headline)
-                Text(line).font(.subheadline)
-                    .foregroundStyle(project.tone == "amber" ? AnyShapeStyle(.orange) : project.tone == "muted" ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                HStack(alignment: .firstTextBaseline, spacing: 10) {   // the bar below runs the row's whole width, the same on every row
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(project.name).font(.headline)
+                        Text(line).font(.subheadline)
+                            .foregroundStyle(project.tone == "amber" ? AnyShapeStyle(.orange) : project.tone == "muted" ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                    }
+                    Spacer(minLength: 4)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if showsProgress {
+                            if let m = project.minutes_left { Text("\(DayText.minutes(m)) left") } else if project.left > 0 { Text("\(project.left) left") }
+                        } else {
+                            if let m = project.minutes_left { Text(DayText.minutes(m)) }
+                            if project.left > 0 { Text("\(project.left) left") }
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 if let pct = project.pct {
                     ProgressView(value: pct, total: 100)
                         .accessibilityLabel("\(project.done) of \(project.total) steps done")
                 }
+                if isThisWeek { Text("THIS WEEK").font(.caption2.weight(.semibold)).foregroundStyle(.tint) }
                 if project.quiet > 0 {
                     Text("QUIET \(project.quiet) \(project.quiet == 1 ? "WEEK" : "WEEKS")").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
                 }
             }
-            Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let m = project.minutes { Text(DayText.minutes(m)) }
-                if project.left > 0 { Text("\(project.left) left") }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
     }
 
     private var line: String {
         if project.status == "done", let day = project.closed { return "Closed \(DayText.short(day) ?? day)" }
-        return project.line
+        // A project with no next step says so, whichever list it's in.
+        return showsProgress && project.total > 0 && project.tone.isEmpty ? "\(project.done) of \(project.total) done" : project.line
     }
 }
 
-/// One project's page: who it belongs to, how far along it is, and its plan, step by step.
+/// One project's page: how far along it is, then its plan step by step, with the done steps folded at the end.
 struct ProjectView: View {
-    let id: String
     let name: String
     @State private var model: DerivedModel<ProjectPage?>
-    @AppStorage("planHideDone") private var hideDone = false
-    @State private var sheet: Sheet?
-
-    private enum Sheet: String, Identifiable { case edit, add, reorder; var id: String { rawValue } }
 
     init(id: String, name: String) {
-        self.id = id
         self.name = name
         _model = State(initialValue: DerivedModel<ProjectPage?>("project", arg: id))
     }
@@ -145,98 +156,80 @@ struct ProjectView: View {
     var body: some View {
         StoreGate(model: model) { page in
             if let page {
-                List {
-                    Section {
-                        header(page)
-                        NavigationLink { DesignView(id: id) } label: { Label("Design", systemImage: "doc.text") }
-                    }
-                    ProjectActions(page: page) { sheet = .edit }
-                    Section {
-                        if page.done > 0 { Toggle("Hide done steps (\(page.done))", isOn: $hideDone) }
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if !page.time_left.isEmpty { Text(DayText.sentence(page.time_left)) }
-                            if !page.time_done.isEmpty { Text(DayText.sentence(page.time_done)) }
-                        }
-                    }
-                    Section {
-                        let steps = page.plan.filter { !(hideDone && $0.status == "done") }
-                        if page.plan.isEmpty { Text("The plan is empty.").foregroundStyle(.secondary) }
-                        else if steps.isEmpty { Text("Every step is done.").foregroundStyle(.secondary) }
-                        ForEach(steps) { StepRow(step: $0) }
-                        AddStepButton { sheet = .add }
-                    } header: {
-                        HStack {
-                            Text("Plan")
-                            Spacer()
-                            if page.plan.count(where: { $0.status != "done" }) > 1 { ReorderButton { sheet = .reorder } }
-                        }
-                    }
-                    StoreFooter()
-                }
+                ProjectPlan(page: page)
             } else {
                 ContentUnavailableView("Project Not Found", systemImage: "folder", description: Text("It may have been removed in Kel Engage."))
             }
         }
         .navigationTitle((model.lists ?? nil)?.name ?? name)
+        .navigationBarTitleDisplayMode(.inline)
         .appPage()
-        .sheet(item: $sheet) { which in
-            switch which {
-            case .edit: ProjectFormSheet(id: id)
-            case .add: AddTaskSheet(source: .step(project: id))
-            case .reorder:
-                ReorderSheet(title: "Reorder Steps", rows: ((model.lists ?? nil)?.plan ?? []).filter { $0.status != "done" }.map { .init(id: $0.id, title: $0.title) }) {
-                    .planOrder(id, $0, was: $1)
+    }
+}
+
+private struct ProjectPlan: View {
+    @Environment(\.storeSave) private var save
+    let page: ProjectPage
+    @State private var sheet: Sheet?
+    @AppStorage("planDoneOpen") private var showsDone = false
+
+    private enum Sheet: String, Identifiable { case edit, add, reorder; var id: String { rawValue } }
+    private var open: [ProjectPage.Step] { page.plan.filter { $0.status != "done" } }
+
+    var body: some View {
+        List {
+            Section { progress }
+            Section("Plan") {
+                if page.plan.isEmpty { Text("The plan is empty.").foregroundStyle(.secondary) }
+                else if open.isEmpty { Text("Every step is done.").foregroundStyle(.secondary) }
+                ForEach(open) { StepRow(step: $0) }
+                if save != nil { Button("Add Step", systemImage: "plus") { sheet = .add } }
+                let done = page.plan.filter { $0.status == "done" }
+                if !done.isEmpty {
+                    DisclosureGroup("Done (\(done.count))", isExpanded: $showsDone) {
+                        ForEach(done) { StepRow(step: $0) }
+                        if !page.time_done.isEmpty { Text(DayText.sentence(page.time_done)).font(.caption).foregroundStyle(.secondary) }
+                    }
                 }
             }
+            Section { NavigationLink { DesignView(id: page.id) } label: { Label("Design", systemImage: "doc.text") } }
+            StoreFooter()
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .listSectionSpacing(.compact)
+        .toolbar { if let save { ToolbarItem(placement: .topBarTrailing) { menu(save) } } }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .edit: ProjectFormSheet(id: page.id)
+            case .add: AddTaskSheet(source: .step(project: page.id))
+            case .reorder: ReorderSheet(title: "Reorder Steps", rows: open.map { .init(id: $0.id, title: $0.title) }) { .planOrder(page.id, $0, was: $1) }
+            }
+        }
     }
 
-    @ViewBuilder
-    private func header(_ page: ProjectPage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(page.name).font(.title3.bold())
-            Text(([page.group ?? "No group", "Priority \(page.priority == page.priority.rounded() ? "\(Int(page.priority))" : "\(page.priority)")",
-                   "\(page.done) of \(page.total) done"] + (page.status == "active" ? [] : [page.status.capitalized])).joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
-            if let last = page.last_done, let ago = page.last_ago {
-                Text("Last step done \(DayText.short(last) ?? last) · \(ago <= 0 ? "today" : ago == 1 ? "yesterday" : "\(ago) days ago")")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+    private var progress: some View {
+        let last: String? = page.last_ago.map { "last step " + ($0 <= 0 ? "today" : $0 == 1 ? "yesterday" : "\($0) days ago") }
+        let words = [page.status == "active" ? nil : page.status.capitalized, page.minutes_left.map { "\(DayText.minutes($0)) left" }, last].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(page.done) of \(page.total) done").font(.headline)
+            if !words.isEmpty { Text(words.prefix(1).uppercased() + words.dropFirst()).font(.caption).foregroundStyle(.secondary) }
             if page.total > 0 {
                 ProgressView(value: Double(page.done), total: Double(page.total))
                     .accessibilityLabel("\(Int((Double(page.done) / Double(page.total) * 100).rounded())) percent done")
             }
         }
     }
-}
 
-private struct AddStepButton: View {
-    @Environment(\.storeSave) private var save
-    let action: () -> Void
-    var body: some View { if save != nil { Button("Add Step", systemImage: "plus", action: action) } }
-}
-
-/// Edit, and park, close or bring back the project.
-private struct ProjectActions: View {
-    @Environment(\.storeSave) private var save
-    let page: ProjectPage
-    let edit: () -> Void
-
-    var body: some View {
-        if let save {
-            Section {
-                Menu("Change Project", systemImage: "ellipsis.circle") {
-                    Button("Edit Name, Group or Link", systemImage: "pencil", action: edit)
-                    let parked = page.status == "parked", done = page.status == "done"
-                    if parked || done { Button(done ? "Reopen" : "Resume", systemImage: "play") { set("active", save) } }
-                    if !parked && !done { Button("Park", systemImage: "pause") { set("parked", save) } }
-                    if !done { Button("Close as Done", systemImage: "checkmark") { set("done", save) } }
-                }
-                .disabled(save.isBusy)
-            }
+    private func menu(_ save: StoreSaveAction) -> some View {
+        Menu("More", systemImage: "ellipsis.circle") {
+            if open.count > 1 { Button("Reorder Steps", systemImage: "arrow.up.arrow.down") { sheet = .reorder } }
+            Button("Edit Name, Group or Link", systemImage: "pencil") { sheet = .edit }
+            let parked = page.status == "parked", done = page.status == "done"
+            if parked || done { Button(done ? "Reopen" : "Resume", systemImage: "play") { set("active", save) } }
+            if !parked && !done { Button("Park", systemImage: "pause") { set("parked", save) } }
+            if !done { Button("Close as Done", systemImage: "checkmark") { set("done", save) } }
         }
+        .menuOrder(.fixed)
+        .disabled(save.isBusy)
     }
 
     private func set(_ status: String, _ save: StoreSaveAction) { save.run(.projectStatus(page.id, status), undo: .projectStatus(page.id, page.status)) }
@@ -309,62 +302,7 @@ struct StatusPill: View {
     }
 }
 
-/// Waiting (IPHONE_PLAN §10, order 1), read only: who Kel is waiting on, soonest follow-up first, as the web app's
-/// Waiting screen shows it. Received, Nudged and Snooze save from here after the switch (S-4).
-struct WaitingView: View {
-    @State private var model = DerivedModel<WaitingLists>("waiting")
-    @State private var search = ""
-
-    var body: some View {
-        StoreGate(model: model) { lists in
-            let all = lists.soon + lists.later
-            let overdue = all.filter(\.overdue).count
-            List {
-                if lists.read_only { ReadOnlyBanner() }
-                Section {
-                } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if !all.isEmpty { Text("\(all.count) waiting" + (overdue > 0 ? " · \(overdue) overdue" : "")) }
-                        Text("Blocked until someone else acts. Each item returns to its list when you mark it received.")
-                    }
-                    .font(.footnote)
-                    .textCase(nil)
-                }
-                if all.isEmpty {
-                    Text("Nothing waiting on anyone.").foregroundStyle(.secondary)
-                }
-                rows(lists.soon, title: "Follow Up Soon", soon: true)
-                rows(lists.later, title: "Later", soon: false)
-                if !search.isEmpty, !all.contains(where: matches) {
-                    Text("Nothing waiting matches “\(search)”.").foregroundStyle(.secondary)
-                }
-                StoreFooter()
-            }
-            .searchable(text: $search, prompt: "Search waiting")
-        }
-        .navigationTitle("Waiting On")
-        .appPage()
-    }
-
-    @ViewBuilder
-    private func rows(_ list: [WaitingLists.Row], title: String, soon: Bool) -> some View {
-        let shown = list.filter(matches)
-        if !shown.isEmpty {
-            Section {
-                ForEach(shown) { WaitingRow(row: $0, soon: soon) }
-            } header: {
-                Text(title).foregroundStyle(soon ? .orange : .secondary)
-            }
-        }
-    }
-
-    /// The web app's search: every word in the task, the person or the project.
-    private func matches(_ r: WaitingLists.Row) -> Bool {
-        let text = [r.task, r.person, r.project ?? ""].joined(separator: " ")
-        return search.split(separator: " ").allSatisfy { text.localizedStandardContains($0) }
-    }
-}
-
+/// Who Kel is waiting on, with Received, Nudged and Snooze as swipes.
 struct WaitingRow: View {
     let row: WaitingLists.Row
     let soon: Bool

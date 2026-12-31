@@ -107,34 +107,32 @@ extension View {
 }
 
 /// What was checked off today; tapping one puts it back on its list.
-struct DoneTodaySection: View {
+struct DoneTodayRows: View {
     let items: [ActionsLists.Item]
     @Environment(\.storeSave) private var save
     @AppStorage("doneTodayOpen") private var isOpen = false
 
     var body: some View {
         if let save, !items.isEmpty {
-            Section {
-                DisclosureGroup("Done Today (\(items.count))", isExpanded: $isOpen) {
-                    ForEach(items) { item in
-                        Button { save.run(.uncheck(item.id)) } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title).strikethrough().foregroundStyle(.secondary)
-                                    if let project = item.project, !project.isEmpty { Text(project).font(.caption).foregroundStyle(.secondary) }
-                                }
-                                Spacer()
-                                Image(systemName: "arrow.uturn.backward").foregroundStyle(.tint)
+            DisclosureGroup("Done Today (\(items.count))", isExpanded: $isOpen) {
+                ForEach(items) { item in
+                    Button { save.run(.uncheck(item.id)) } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title).strikethrough().foregroundStyle(.secondary)
+                                if let project = item.project, !project.isEmpty { Text(project).font(.caption).foregroundStyle(.secondary) }
                             }
-                            .contentShape(.rect)
+                            Spacer()
+                            Image(systemName: "arrow.uturn.backward").foregroundStyle(.tint)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(save.isBusy)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue("Done")
-                        .accessibilityHint("Puts it back on your list")
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(save.isBusy)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue("Done")
+                    .accessibilityHint("Puts it back on your list")
                 }
             }
         }

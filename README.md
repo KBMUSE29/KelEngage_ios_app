@@ -4,13 +4,15 @@ iPhone app (iOS 27, SwiftUI) that reads Kel's Apple Watch runs from HealthKit �
 shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel Engage. Shown on the phone as **Kel Engage**
 (since M-1): it is growing into the Kel Engage iPhone app (plan: KBMUSE29/KelEngage docs/apps/IPHONE_PLAN.md).
 
-- `ContentView.swift` — the tab bar: Today, Routes, Runs, Soul, Settings (Soul is a placeholder until its Companion part is
-  live). Opens on the last tab used (Today at first).
+- `ContentView.swift` — the tab bar: Today, Actions, Mind, Body, Soul (Kel's layout of 2026-12-30), and Running (Runs and
+  Routes), opened from Body. Opens on the last tab used (Today at first). `AppPage.swift` gives every page Settings and the
+  + list, which has Feedback.
 - `Today/` — the Basic Logger (F-006, F-007). Reads the lists Kel Engage last pushed and posts changes to the Companion's
   inbox; Kel Engage applies them when it is next open:
   - `TodayStore.swift` — cached lists, the offline queue (5 s → 15 min backoff, Cancel), calories including scanned food
     still on the way. Lists from an earlier day never show as today's.
-  - `TodayView.swift`, `LogSheets.swift` — calories, today's training, to-dos, meal in words, recent meals, weigh-in.
+  - `TodayView.swift`, `LogSheets.swift` — the briefing, calories, Do Today, overdue follow-ups; Log Food and the
+    other logging sheets.
   - `ScanFoodView.swift`, `Food.swift` — the built-in scanner (EAN-13, EAN-8, UPC-A, UPC-E) or typed digits →
     `GET /api/food/<digits>` → servings → Log (`scanned_food`, saved without a Confirm, D-7).
 - `Store/` — the shared store, read and saved to since S-4 (KelEngage IPHONE_PLAN §9, F-015, F-017; H-20261223-1):
@@ -20,8 +22,8 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
     again from 0 on 409 `reload`. Only a paired device token asks; Soul is left to its own card channel.
   - `Rules.swift`, `derive-actions.js` — Engage web's rules (`engage-rules.js`) in JavaScriptCore, so the lists match the
     web app's. One context, made once; the state goes in as JSON text once per change. Never in widgets.
-  - `ActionsViews.swift` — Snapshot (Projects or Tasks, Next Action, focus, Waiting count) and To-dos (search, soonest
-    due first, repeating ones hidden until due), opened from Today.
+  - `ActionsViews.swift` — the Actions page: to-dos (soonest due first, five until Show All, with filters), Next Action,
+    projects and waiting, with search over all of them.
   - `derive-tasks.js`, `TaskSaves.swift` — changing tasks, checklists, Next Action, projects, briefing items, targets and
     streaks (build 26). The rules work out every op; an edit carries the form as it opened, so nothing newer is overwritten.
     Screens: `TaskEditViews.swift`, `ProjectEditViews.swift`, `HistoryView.swift`, `TargetsSheet.swift`.
@@ -76,9 +78,9 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
 Open `KelEngage_ios_app.xcodeproj` in Xcode 27, pick your team under Signing & Capabilities (HealthKit capability is
 already on), select the iPhone and Run. With a free Apple ID the install expires after 7 days; run again to renew.
 
-In the app: Settings tab → Companion URL and key → Upload on a run, or Sync New for all.
+In the app: Settings → Companion URL and key → Upload on a run, or Sync New for all.
 
-Before building: `scripts/rules-bundle.sh` (the rules for Snapshot and To-dos, from the private KelEngage repo).
+Before building: `scripts/rules-bundle.sh` (the rules for the lists, from the private KelEngage repo).
 
 Testing against a Companion on this Mac with made-up data: in `KelEngage/companion`, `npx wrangler dev --port 8799
 --var COMPANION_KEY:<made-up> --var STORE_KEY:<made-up>`; pair from a code (`POST /api/pair`), allow the device
@@ -125,7 +127,7 @@ A Mac app for laying out the iPhone, Watch and complication screens: see [Design
 # Xcode Cloud (D-9, F-010)
 
 **Not used for now (Kel, 2026-12-23): TestFlight builds come from the Mac.** The rules (`Store/Rules/`) come from the
-private KelEngage repo, which Xcode Cloud can't read, so its builds would ship Snapshot and To-dos that can't work.
+private KelEngage repo, which Xcode Cloud can't read, so its builds would ship lists that can't work.
 `ci_scripts/ci_post_clone.sh` stops any Xcode Cloud build with that reason, so a workflow that exists can't upload one.
 
 To build for TestFlight on the Mac: `scripts/rules-bundle.sh`, raise `CURRENT_PROJECT_VERSION` for all targets, update

@@ -83,7 +83,7 @@ struct LessonText: View {
 /// A week's lesson in full: what it is, the practice, and the questions to think about.
 struct LessonWeekRows: View {
     let week: SoulLessons.Week
-    var showsPractice = true
+    var showsPractice = true, showsPrompt = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(week.title).font(.headline)
@@ -95,7 +95,7 @@ struct LessonWeekRows: View {
                 Text(week.practice)
             }
         }
-        if !week.prompt.isEmpty {
+        if showsPrompt, !week.prompt.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 Text("To Think About").font(.caption).foregroundStyle(.secondary)
                 Text(week.prompt).italic()
@@ -104,14 +104,19 @@ struct LessonWeekRows: View {
     }
 }
 
-/// Every month's lessons, newest first.
+/// Every month's lessons, newest first, and planning the next month's.
 struct LessonMonthsView: View {
+    @Environment(\.storeSave) private var save
     let months: [SoulLessons.Month]
+    var plan: SoulLessons.Plan? = nil
+    @State private var planning: SoulLessons.Plan?
     @State private var shown: String?
     private var month: SoulLessons.Month? { months.first { $0.id == shown } ?? months.first { $0.current != nil } ?? months.first }
 
     var body: some View {
         List {
+            if let plan, save != nil { PlanLessonsSection(plan: plan) { planning = plan } }
+            if months.isEmpty { Text("No lessons planned yet.").foregroundStyle(.secondary) }
             if months.count > 1 {
                 Picker("Month", selection: Binding(get: { month?.id }, set: { shown = $0 })) {
                     ForEach(months) { Text($0.name).tag(Optional($0.id)) }
@@ -134,8 +139,19 @@ struct LessonMonthsView: View {
                 }
             }
         }
-        .navigationTitle(months.count > 1 ? "Lessons" : month?.name ?? "Lessons")
+        .navigationTitle("Lessons")
+        .sheet(item: $planning) { PlanLessonsSheet(plan: $0) }
         .appPage()
+    }
+}
+
+struct PlanLessonsSection: View {
+    let plan: SoulLessons.Plan
+    let action: () -> Void
+    var body: some View {
+        Section { Button("Plan \(plan.name)'s Lessons", systemImage: "calendar.badge.plus", action: action) } footer: {
+            Text("Four lessons from your Audible Lessons doc, one a week, each with a small daily practice.")
+        }
     }
 }
 

@@ -126,34 +126,32 @@ struct StreaksData: Decodable {
     let day: String, done: Bool, complete: Bool, rest: Bool, current: Int, best: Int, training: Training?
 }
 
-/// The logging streak with Done Logging, and the training streak. The page loads the data: an empty section in a List
-/// is never shown, so it can't load its own.
-struct StreakSection: View {
+/// Done Logging with its streak, after the day's meals. The page loads the data: an empty section in a List is never shown,
+/// so it can't load its own.
+struct DoneLoggingSection: View {
     @Environment(\.storeSave) private var save
     let streaks: StreaksData?
-    var showsTraining = false
 
     var body: some View {
-        if let s = streaks {
+        if let s = streaks, save != nil || s.current > 0 {
+            let isToday = s.day == ISO8601.localDay()
             Section {
-                if showsTraining, let t = s.training {
-                    LabeledContent("Training streak") { Text(t.current == 1 ? "1 day" : "\(t.current) days") + Text(t.best > t.current ? " · best \(t.best)" : "").foregroundStyle(.secondary) }
-                }
-                LabeledContent("Logging streak") { Text(s.current == 1 ? "1 day" : "\(s.current) days") + Text(s.best > s.current ? " · best \(s.best)" : "").foregroundStyle(.secondary) }
-                if let save {
-                    let isToday = s.day == ISO8601.localDay()
-                    if s.done {
-                        HStack {
-                            Label(isToday ? "Today is logged" : "This day is logged", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                            Spacer()
-                            Button("Undo") { save.run(.dayDone(s.day, false)) }.buttonStyle(.borderless)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if s.done {
+                            Label(isToday ? "Today Is Logged" : "This Day Is Logged", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else if let save {
+                            Button(isToday ? "Done Logging Today" : "Done Logging This Day", systemImage: "checkmark.circle") { save.run(.dayDone(s.day, true)) }.disabled(!s.complete)
                         }
-                    } else {
-                        Button(isToday ? "Done Logging Today" : "Done Logging This Day", systemImage: "checkmark.circle") { save.run(.dayDone(s.day, true)) }.disabled(!s.complete)
+                        Text("\(s.current)-day streak" + (s.best > s.current ? " · best \(s.best)" : "")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if s.done, let save {
+                        Spacer()
+                        Button("Undo") { save.run(.dayDone(s.day, false)) }
                     }
                 }
-            }
-            footer: {
+                .buttonStyle(.borderless)
+            } footer: {
                 if !s.done, !s.complete { Text("Log a meal and an exercise\(s.rest ? "" : " (or have a rest day in your plan)") to finish the day.") }
             }
         }
@@ -166,16 +164,15 @@ struct RunStats: Decodable {
     let count: Int, total: String, best_pace: String, average_pace: String, longest: String, longest_day: String, runs: [Run]
 }
 
-/// Body › Exercise › Running: the last 90 days, and each run against the one before.
+/// Running › Runs: the last 90 days above the runs they come from.
 struct RunStatsSection: View {
     let stats: RunStats?
 
     var body: some View {
         if let s = stats {
-            Section("Running, Last 90 Days") {
+            Section("Last 90 Days") {
                 LabeledContent("This week", value: "\(s.week) · last week \(s.last_week)")
-                LabeledContent("Longest run", value: "\(s.longest) · \(DayText.short(s.longest_day) ?? s.longest_day)")
-                if !s.average_pace.isEmpty { LabeledContent("Average pace", value: s.average_pace) }
+                if !s.average_pace.isEmpty { LabeledContent("Average pace", value: s.average_pace + (s.best_pace.isEmpty ? "" : " · best \(s.best_pace)")) }
                 NavigationLink("All Run Stats") { RunStatsView(stats: s) }
             }
         }
