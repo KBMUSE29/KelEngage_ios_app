@@ -71,6 +71,20 @@
     return out;
   }
   function repeatOf(f) { return f.repeat_unit ? { every: Math.max(1, Math.min(99, Math.round(+f.repeat_every || 1))), unit: f.repeat_unit } : null; }
+  /* High and Low are saved on the to-do ('' is Normal). A repeating to-do's next copy is made without it, also by the web app
+   * and the Companion, so a copy that says nothing has the one it was copied from. */
+  KEPhone.priority = function (S, t) {
+    if (t.priority !== undefined) return t.priority === 'high' || t.priority === 'low' ? t.priority : '';
+    if (!t.repeat_of) return '';
+    var last = (S.tasks || []).filter(function (x) { return x && x !== t && x.done_at && x.priority !== undefined && (x.id === t.repeat_of || x.repeat_of === t.repeat_of); })
+      .sort(function (a, b) { return a.done_at < b.done_at ? 1 : -1; })[0];
+    return last ? KEPhone.priority(S, last) : '';
+  };
+  /* High first, Low last; each keeps the order it came in. */
+  KEPhone.byPriority = function (list, of) {
+    return ['high', '', 'low'].reduce(function (out, p) { return out.concat(list.filter(function (x) { return of(x) === p; })); }, []);
+  };
+  function level(v) { if (v !== 'high' && v !== 'low' && v !== '') throw new Error('Pick High, Normal or Low.'); return v || null; }
   function link(v) {
     var s = String(v || '').trim(); if (!s) return null;
     if (!/^https:\/\/[^\s/]+\.[^\s]+$/i.test(s)) throw new Error('A link starts with https:// and has no spaces.');
@@ -78,8 +92,9 @@
   }
 
   // ---------- one task ----------
-  function form(t, NA) {
+  function form(t, NA, S) {
     return {
+      priority: KEPhone.priority(S, t),
       title: t.title || '', notes: t.notes || '', due: isDay(t.due) ? t.due : '', minutes: typeof t.minutes === 'number' && t.minutes > 0 ? t.minutes : 0,
       places: NA.placesOf(t), link: t.link || '', repeat_unit: (t.repeat && t.repeat.unit) || '', repeat_every: (t.repeat && t.repeat.every) || 1, project_id: t.project_id || ''
     };
@@ -88,12 +103,12 @@
   KEPhone.taskForm = function (S, today, arg) {
     var NA = g.NA, isNew = !arg || String(arg).indexOf('project:') === 0, t = isNew ? null : NA.byId(S.tasks || [], arg);
     if (!isNew && (!t || !NA.isLive(t))) return null;
-    var f = form(t || { project_id: isNew && arg ? String(arg).slice(8) : null }, NA);
+    var f = form(t || { project_id: isNew && arg ? String(arg).slice(8) : null }, NA, S);
     return { form: f, projects: projectChoices(S, NA, f.project_id), places: placeChoices(S).concat(f.places.filter(function (p) { return placeChoices(S).indexOf(p) < 0; })),
       times: timeChoices(S), quick_dues: NA.quickDues(today), next_full: NA.nextFive(S).length >= NA.NEXT_MAX };
   };
   BODY.task_edit = function (S, today, a, NA) {
-    var t = openTask(S, NA, a.id), now = form(t, NA), f = a.data.form, was = a.data.was, c = chain(S, NA), patch = {};
+    var t = openTask(S, NA, a.id), now = form(t, NA, S), f = a.data.form, was = a.data.was, c = chain(S, NA), patch = {};
     if (t.status === 'done') throw new Error('It’s done. Put it back on your list first.');
     function changed(k) {
       if (same(f[k], was[k])) return false;
@@ -103,6 +118,7 @@
     if (changed('title')) { patch.title = clean(f.title); if (!patch.title) throw new Error('A task needs a title.'); }
     if (changed('minutes')) patch.minutes = f.minutes > 0 ? Math.round(f.minutes) : null;
     if (changed('places')) { patch.places = NA.cleanPlaces({ places: f.places }); patch.place = null; }
+    if (changed('priority')) patch.priority = level(f.priority);
     if (changed('link')) patch.link = link(f.link);
     if (changed('notes')) c.add(NA.setTaskNotes(S, a.id, f.notes, a.now));
     var moves = changed('project_id'), into = moves ? f.project_id : now.project_id;
@@ -124,6 +140,7 @@
     if (NA.byId(S.tasks || [], a.new_id)) return { ops: [], note: '' };
     c.add(NA.addTask(S, { title: title, project_id: pid, minutes: f.minutes > 0 ? Math.round(f.minutes) : null, places: f.places || [], first: !!d.first,
       notes: f.notes, due: pid ? null : f.due, link: link(f.link), repeat: pid ? null : repeatOf(f) }, a.now, a.new_id));
+    if (!pid && f.priority) c.add([NA.upd('tasks', a.new_id, { priority: level(f.priority) })]);
     if (d.waiting) {
       var person = clean(d.waiting.person); if (!person) throw new Error('Say who you are waiting on.');
       c.add(NA.markWaiting(c.state(), a.new_id, person.slice(0, 80), isDay(d.waiting.follow_up) ? d.waiting.follow_up : null, a.now, d.waiting.id));
@@ -163,7 +180,32 @@
     sameList(shown, a.data.was);
     var q = a.data.ids.slice();
     var ids = open.map(function (t) { return shown.indexOf(t.id) < 0 ? t.id : q.shift(); });
-    return { ops: NA.reorderTodos(S, ids, a.now), note: 'Order saved' };
+    var c = chain(S, NA), t = a.id ? openTask(S, NA, a.id) : null, moved = t && KEPhone.priority(S, t) !== a.data.priority;
+    c.add(NA.reorderTodos(S, ids, a.now));
+    if (moved) c.add([NA.upd('tasks', a.id, { priority: level(a.data.priority), updated: a.now })]);
+    return { ops: c.ops, note: moved ? 'Moved · ' + said(a.data.priority) : 'Order saved' };
+  };
+  function said(p) { return (p === 'high' ? 'High' : p === 'low' ? 'Low' : 'Normal') + ' priority'; }
+  BODY.task_priority = function (S, today, a, NA) {
+    var t = openTask(S, NA, a.id); if (KEPhone.priority(S, t) === a.data.priority) return { ops: [], note: '' };
+    return { ops: [NA.upd('tasks', a.id, { priority: level(a.data.priority), updated: a.now })], note: said(a.data.priority) };
+  };
+  /* Everyone Kel is waiting on, as Actions shows them: in Kel's order once dragged, until then overdue follow-ups first. */
+  KEPhone.waitingOrder = function (S, soon, later) {
+    var at = {}, all = soon.concat(later); (S.waiting || []).forEach(function (w) { if (w && typeof w.order === 'number') at[w.id] = w.order; });
+    var mine = all.filter(function (r) { return at[r.id] !== undefined; }).sort(function (a, b) { return at[a.id] - at[b.id]; }), rest = all.filter(function (r) { return at[r.id] === undefined; });
+    return mine.concat(rest.filter(function (r) { return r.overdue; }), rest.filter(function (r) { return !r.overdue; })).map(function (r) { return r.id; });
+  };
+  BODY.waiting_order = function (S, today, a, NA) {
+    sameList(KEPhone.waiting(S, today).order, a.data.was);
+    if (!same(a.data.ids.slice().sort(), a.data.was.slice().sort())) throw new Error('Your list changed while you moved it. Try again.');
+    var ops = []; a.data.ids.forEach(function (id, k) { if (NA.byId(S.waiting, id).order !== k + 1) ops.push(NA.upd('waiting', id, { order: k + 1, updated: a.now })); });
+    return { ops: ops, note: 'Order saved' };
+  };
+  /* The active projects as one list (Actions), which keeps each group's own order in step. */
+  BODY.all_projects_order = function (S, today, a, NA) {
+    sameList(NA.projectsFlat(S, 1, today).map(function (x) { return x.project.id; }), a.data.was);
+    return { ops: NA.reorderAllProjects(S, a.data.ids, a.now), note: 'Order saved' };
   };
   BODY.plan_order = function (S, today, a, NA) {
     var ids = NA.planOf(S, a.id).filter(function (t) { return t.status !== 'done'; }).map(function (t) { return t.id; });
@@ -339,6 +381,7 @@
     if (d.thread) from.thread = d.thread;
     c.add(NA.addTask(S, { title: title, project_id: pid, first: !!a.data.first, places: f.places || [], notes: f.notes, due: f.due, link: link(f.link), from: from,
       minutes: f.minutes > 0 ? Math.round(f.minutes) : null, repeat: pid ? null : repeatOf(f) }, a.now, a.new_id));
+    if (!pid && f.priority) c.add([NA.upd('tasks', a.new_id, { priority: level(f.priority) })]);
     if (a.data.next) c.add(NA.addToNextFive(c.state(), a.new_id, a.now));
     return { ops: c.ops, note: 'Added to your to-dos' + (a.data.next ? ' and Next Action' : '') };
   };

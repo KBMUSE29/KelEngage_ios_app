@@ -81,6 +81,7 @@ struct TaskFields: View {
         if !isMore, form.project_id.isEmpty || keepsDue {
             Section("Due") { DayField(title: "Due", day: $form.due, quick: options.quick_dues) }
         }
+        if !isMore, form.project_id.isEmpty { Section("Priority") { ChipRow(options: Priority.allCases.map { ($0.rawValue, $0.label) }, isOn: { $0 == form.priority }, tap: { form.priority = $0 }) } }
         Section {
             if !isMore { ProjectPicker(form: $form, options: options) }
             if form.project_id.isEmpty {
@@ -189,6 +190,7 @@ struct AddTaskSheet: View {
                     if form.project_id.isEmpty || briefing != nil {
                         Section("Due") { DayField(title: "Due", day: $form.due, quick: options.quick_dues, isCompact: true) }
                     }
+                    if form.project_id.isEmpty { Section("Priority") { ChipRow(options: Priority.allCases.map { ($0.rawValue, $0.label) }, isOn: { $0 == form.priority }, tap: { form.priority = $0 }) } }
                     Section {
                         ProjectPicker(form: $form, options: options)
                         if options.next_full == false { Toggle("Next Action", isOn: $next).disabled(isWaiting) }
@@ -275,38 +277,6 @@ struct WaitSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-/// Any list dragged into a new order, saved once.
-struct ReorderSheet: View {
-    struct Row: Identifiable, Equatable { let id: String, title: String }
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    let rows: [Row]
-    let request: ([String], [String]) -> StoreCopy.Save
-    @State private var order: [Row] = []
-    @State private var problem: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(order) { Text($0.title) }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
-                } footer: { Text("Drag the handles, then tap Save.") }
-                if let problem { Text(problem).foregroundStyle(.red) }
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    SaveFormButton(problem: $problem) { request(order.map(\.id), rows.map(\.id)) } done: { _ in dismiss() }.disabled(order.map(\.id) == rows.map(\.id))
-                }
-            }
-            .onAppear { if order.isEmpty { order = rows } }
-        }
-        .interactiveDismissDisabled(!order.isEmpty && order != rows)
     }
 }
 
@@ -397,12 +367,12 @@ private struct ChecklistEditorList: View {
     let items: [TaskDetail.CheckItem]
     @State private var renaming: TaskDetail.CheckItem?
     @State private var text = ""
-    @State private var reordering = false
+    @State private var dragged = DraggedOrder()
 
     var body: some View {
         List {
             Section {
-                ForEach(items) { item in
+                ForEach(dragged.sorted(items)) { item in
                     HStack {
                         Button { text = item.text ?? item.words; renaming = item } label: {
                             Text(item.words).strikethrough(item.done).foregroundStyle(item.done ? .secondary : .primary)
@@ -415,10 +385,13 @@ private struct ChecklistEditorList: View {
                             .accessibilityLabel("Remove \(item.words)")
                     }
                 }
+                .draggable(items.map(\.id), move: save.map { save in { move in
+                    let was = items.map(\.id)
+                    dragged.save(move.shown, .checkOrder(id, move.shown, was: was), undo: .checkOrder(id, was, was: move.shown), with: save)
+                } })
                 AddCheckItem(id: id)
-            } footer: { Text("Tap an item to change its words.") }
+            } footer: { Text("Tap an item to change its words. Touch and hold to move it.") }
             Section {
-                if items.count > 1 { Button("Reorder", systemImage: "arrow.up.arrow.down") { reordering = true } }
                 if items.contains(where: \.done) {
                     Button("Untick All", systemImage: "circle") { run(.checkUntick(id), "untick") }
                     Button("Clear Ticked Items", systemImage: "checkmark.circle") { run(.checkClear(id), "clear") }
@@ -429,9 +402,6 @@ private struct ChecklistEditorList: View {
             TextField("Item", text: $text)
             Button("Cancel", role: .cancel) {}
             Button("Save") { if let item = renaming { save?.run(.checkRename(id, item.id, text, was: item.text ?? item.words)) } }
-        }
-        .sheet(isPresented: $reordering) {
-            ReorderSheet(title: "Reorder Checklist", rows: items.map { .init(id: $0.id, title: $0.words) }) { .checkOrder(id, $0, was: $1) }
         }
     }
 

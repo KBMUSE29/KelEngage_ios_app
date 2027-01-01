@@ -133,6 +133,8 @@ extension View {
 /// A list's rows, with checked-off ones crossed out and then leaving.
 struct LeavingForEach<Item: Identifiable, Row: View>: View where Item.ID == String {
     let items: [Item]
+    /// Rows can be dragged when this is set.
+    var move: ((ListMove) -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
     @Environment(ExitStage.self) private var stage: ExitStage?
     @State private var leaving = LeavingRows<Item>()
@@ -151,6 +153,7 @@ struct LeavingForEach<Item: Identifiable, Row: View>: View where Item.ID == Stri
                     stage?.play(AnyView(row(item).environment(\.isCrossedOut, true)), frame: frame, exit: state.exit)
                 }
         }
+        .draggable(leaving.with(items).map(\.id), move: move)
         .onChange(of: items.map(\.id), initial: true) { leaving.update(items) }
     }
 }

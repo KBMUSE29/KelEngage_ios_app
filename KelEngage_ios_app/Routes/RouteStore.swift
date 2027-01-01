@@ -49,6 +49,9 @@ struct SavedRoute: Codable, Identifiable, Hashable {
         }
     }
 
+    /// The saved routes' file as it is, for an export; nil when none was ever saved.
+    static func exported() -> Data? { try? Data(contentsOf: URL.applicationSupportDirectory.appending(path: "routes.json")) }
+
     func save(_ route: SavedRoute) {
         if let i = routes.firstIndex(where: { $0.id == route.id }) { routes[i] = route } else { routes.insert(route, at: 0) }
         write()

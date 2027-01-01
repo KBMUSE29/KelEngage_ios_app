@@ -42,6 +42,9 @@ struct SettingsView: View {
                 } footer: {
                     Text("The orange button draws on a picture of the screen you're on, or records your voice as text. Drag it out of the way, or hold it for more.")
                 }
+                Section("Your Data") {
+                    NavigationLink { ExportView() } label: { Label("Export Everything", systemImage: "shippingbox") }
+                }
                 Section("Connections") {
                     NavigationLink { GoogleSettingsView() } label: { Label("Google Drive", systemImage: "folder") }
                     NavigationLink { CompanionSettingsView() } label: {

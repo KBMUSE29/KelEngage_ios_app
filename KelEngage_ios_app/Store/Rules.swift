@@ -104,6 +104,7 @@ struct ActionsLists: Decodable, Equatable {
         var next: String? = nil
         var quick: Bool? = nil
         var soon: Bool? = nil
+        var priority: String? = nil
     }
     struct Todos: Decodable, Equatable { let top: [Item]; let total: Int }
     struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let total: Int; let items: [Item] }
@@ -127,6 +128,8 @@ struct ActionsLists: Decodable, Equatable {
     var done: [Item]? = nil
     /// The same to-dos' ids with a due day first, soonest on top (NA.dueFirst).
     let due_first: [String]
+    /// And in Kel's own order. In both, High is first and Low last.
+    let my_order: [String]
     let later: [Item]
     let todos_time: String
 }
@@ -207,6 +210,8 @@ struct WaitingLists: Decodable, Equatable {
     let read_only: Bool
     let soon: [Row]
     let later: [Row]
+    /// Everyone's ids as Actions shows them.
+    let order: [String]
 }
 
 /// One to-do or step's sheet (`KEPhone.task`, H-20261224-4): its words cut into plain text and https links by the web's

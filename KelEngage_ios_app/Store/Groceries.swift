@@ -5,7 +5,7 @@ import SwiftUI
 
 /// What `KEPhone.groceries` returns.
 struct GroceryList: Decodable {
-    struct Item: Decodable, Identifiable, Equatable { let id: String, name: String, key: String, amount: String, buy: Buy?, meals: String, checked: Bool, in_cart: Bool }
+    struct Item: Decodable, Identifiable, Equatable { let id: String, name: String, key: String, amount: String, buy: Buy?, meals: String, checked: Bool, in_cart: Bool, priority: String }
     /// How much, in `oz`, `fl oz`, `pack` or `each`.
     struct Buy: Decodable, Equatable { let n: Double, u: String }
     let items: [Item]
@@ -41,13 +41,14 @@ private struct GroceriesPage: View {
     let list: GroceryList, goesToKroger: Bool
     @State private var text = ""
     @State private var clearing = false
+    @State private var dragged = DraggedOrder()
     @FocusState private var isTyping: Bool
     #if os(iOS)
     @State private var kroger = KrogerState()
     #endif
 
     var body: some View {
-        let left = list.items.filter { !$0.checked }, got = list.items.filter(\.checked)
+        let left = dragged.sorted(list.items.filter { !$0.checked }), got = list.items.filter(\.checked)
         List {
             if save != nil {
                 Section {
@@ -59,8 +60,8 @@ private struct GroceriesPage: View {
             }
             Section {
                 if left.isEmpty { Text(got.isEmpty ? "Nothing on the list. Add things here, or from your Meal Plan." : "You've got everything.").foregroundStyle(.secondary) }
-                ForEach(left) { row($0) }
-            } header: { if !left.isEmpty { Text("\(left.count) to Get") } }
+                ForEach(left) { row($0) }.draggable(left.map(\.id), move: save?.isBusy == false ? { move($0) } : nil)
+            } header: { if !left.isEmpty { Text("\(left.count) to Get") } } footer: { if left.count > 1, save != nil { Text("Touch and hold an item to move it or set its priority.") } }
             if !got.isEmpty {
                 Section {
                     ForEach(got) { row($0) }
@@ -80,12 +81,20 @@ private struct GroceriesPage: View {
         .confirmationDialog("Clear what you've got?", isPresented: $clearing, titleVisibility: .visible) { Button("Clear \(got.count)", role: .destructive) { save?.run(.groceryClear) } }
     }
 
+    private func move(_ move: ListMove) {
+        guard let save else { return }
+        let items = Dictionary(list.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), was = list.items.filter { !$0.checked }.map(\.id)
+        let old = Priority(saved: items[move.id]?.priority), priority = move.priority { Priority(saved: items[$0]?.priority) }
+        dragged.save(move.shown, .groceriesMoved(move.shown, was: was, item: move.id, priority: priority), undo: .groceriesMoved(was, was: move.shown, item: move.id, priority: old), with: save)
+    }
+
     private func row(_ item: GroceryList.Item) -> some View {
         Button { save?.run(.groceryCheck(item.id, !item.checked)) } label: {
             HStack(alignment: .firstTextBaseline) {
                 Image(systemName: item.checked ? "checkmark.circle.fill" : "circle").foregroundStyle(item.checked ? .green : .secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
+                        if !item.checked { PriorityMark(priority: Priority(saved: item.priority)) }
                         Text(item.name.prefix(1).uppercased() + item.name.dropFirst()).strikethrough(item.checked).foregroundStyle(item.checked ? .secondary : .primary)
                         Spacer()
                         Text(item.amount).foregroundStyle(.secondary)
@@ -98,6 +107,10 @@ private struct GroceriesPage: View {
         }
         .buttonStyle(.plain).disabled(save == nil)
         .accessibilityValue(item.checked ? "Got it" : "To get")
+        .contextMenu {
+            let priority = Priority(saved: item.priority)
+            if let save, !item.checked { PriorityMenu(priority: priority) { save.run(.groceryPriority(item.id, $0), undo: .groceryPriority(item.id, priority)) } }
+        }
         .swipeActions { if let save { Button("Remove", role: .destructive) { save.run(.groceryRemove(item.id)) } } }
     }
 

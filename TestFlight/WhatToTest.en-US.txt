@@ -1,3 +1,12 @@
+New in build 30:
+- Put lists in your own order right where they are: touch and hold a row, then drag it. Works for to-dos, Next Action, projects, project steps,
+  Waiting, checklists (Edit) and groceries. Each move has Undo.
+- Priorities: touch and hold a to-do or a grocery and pick High, Normal or Low. High goes to the top, Low to the bottom. Dropping something above
+  a High one makes it High too. You can also set it when you add or edit a to-do.
+- Dragging a to-do switches the list to My Order. To go back, tap the three dots on Actions and pick Soonest Due First.
+- Settings, Export Everything: one zip file with a full backup and a spreadsheet for each list. Save it in Files or send it where you like.
+- Please check: make an export and open a spreadsheet. The file isn't locked, and it includes Soul if this iPhone can read it.
+
 New in build 29:
 - Say your sets: on the watch, open Intervals and tap Say your sets. After a set, tap the big button and say it, such as "12 goblet squats at
   35 pounds". It stops listening by itself. The watch shows what your iPhone heard. The microphone is only on for those few seconds.

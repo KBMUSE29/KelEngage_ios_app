@@ -230,7 +230,7 @@ var KEPhone = {
         id: t.id, title: NA.plainText(t.title || ''), due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
         minutes: typeof t.minutes === 'number' && t.minutes > 0 ? t.minutes : null, places: NA.placesOf(t),
         repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null, project: p ? p.name || '' : null, hidden_until: t.hidden_until || null,
-        next: NA.checkNext(t) || null, quick: NA.isQuick(t), soon: NA.isDueSoon(t, today)
+        next: NA.checkNext(t) || null, quick: NA.isQuick(t), soon: NA.isDueSoon(t, today), priority: KEPhone.priority(S, t)
       };
     }
     var snap = NA.snapshot(S, today, 3, null);
@@ -252,7 +252,8 @@ var KEPhone = {
       done: (S.tasks || []).filter(function (t) { return t && NA.isLive(t) && t.status === 'done' && t.done_at && NA.localDate(t.done_at) === today; })
         .sort(function (x, y) { return x.done_at < y.done_at ? 1 : x.done_at > y.done_at ? -1 : 0; })
         .map(function (t) { return slim(t, t.project_id ? NA.byId(S.projects || [], t.project_id) : null); }),
-      due_first: NA.dueFirst(NA.openTodos(S, today)).map(function (t) { return t.id; }),
+      due_first: KEPhone.byPriority(NA.dueFirst(NA.openTodos(S, today)), function (t) { return KEPhone.priority(S, t); }).map(function (t) { return t.id; }),
+      my_order: KEPhone.byPriority(NA.openTodos(S, today), function (t) { return KEPhone.priority(S, t); }).map(function (t) { return t.id; }),
       later: NA.comingBack(S, today).map(function (t) { return slim(t); }),
       todos_time: NA.todosTimeLabel(S, today) || ''
     };
@@ -331,7 +332,8 @@ var KEPhone = {
         days: since ? NA.daysBetween(since.slice(0, 10), today) : 0, follow_up: w.follow_up || null, overdue: !!r.overdue
       };
     }
-    return { schema: NA.SCHEMA_VERSION, read_only: NA.isReadOnly(S.meta), soon: v.soon.map(row), later: v.later.map(row) };
+    var soon = v.soon.map(row), later = v.later.map(row);
+    return { schema: NA.SCHEMA_VERSION, read_only: NA.isReadOnly(S.meta), soon: soon, later: later, order: KEPhone.waitingOrder(S, soon, later) };
   },
 
   /* Saving from the phone (S-4, H-20261223-2): the ops a tap makes, worked out by the web app's own rules on the phone's

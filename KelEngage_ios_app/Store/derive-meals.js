@@ -170,9 +170,32 @@
     if (ops.length > 100) throw new Error('That’s too much for one go. Take a few things off and add them after.');
     return { ops: ops, note: n + (n === 1 ? ' thing' : ' things') + ' on the grocery list' };
   };
+  /* High first, then Kel's own order; what was never moved follows by name. */
+  function groceryOrder(S) {
+    var at = function (g) { return typeof g.order === 'number' ? g.order : 1e9; };
+    return KEPhone.byPriority(rows(S, 'groceries').sort(function (a, b) { return at(a) - at(b) || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); }), priorityOf);
+  }
+  function priorityOf(g) { return g.priority === 'high' || g.priority === 'low' ? g.priority : ''; }
+  function level(v) { if (v !== 'high' && v !== 'low' && v !== '') throw new Error('Pick High, Normal or Low.'); return v || null; }
+  function said(p) { return (p === 'high' ? 'High' : p === 'low' ? 'Low' : 'Normal') + ' priority'; }
+  BODY.grocery_priority = function (S, today, a, NA) {
+    if (priorityOf(thing(S, a.id)) === a.data.priority) return { ops: [], note: '' };
+    return { ops: [NA.upd('groceries', a.id, { priority: level(a.data.priority), updated: a.now })], note: said(a.data.priority) };
+  };
+  BODY.grocery_order = function (S, today, a, NA) {
+    var left = groceryOrder(S).filter(function (g) { return !g.checked; }).map(function (g) { return g.id; }), ids = a.data.ids;
+    if (JSON.stringify(left) !== JSON.stringify(a.data.was) || JSON.stringify(ids.slice().sort()) !== JSON.stringify(left.slice().sort())) throw new Error('Your list changed while you moved it. Try again.');
+    var moved = a.id && priorityOf(thing(S, a.id)) !== a.data.priority, ops = [];
+    ids.forEach(function (id, k) {
+      var d = {}; if (thing(S, id).order !== k + 1) d.order = k + 1;
+      if (moved && id === a.id) d.priority = level(a.data.priority);
+      if (Object.keys(d).length) { d.updated = a.now; ops.push(NA.upd('groceries', id, d)); }
+    });
+    return { ops: ops, note: moved ? 'Moved · ' + said(a.data.priority) : 'Order saved' };
+  };
   KEPhone.groceries = function (S) {
-    var NA = globalThis.NA, list = rows(S, 'groceries').sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
-    return { items: list.map(function (g) { return { id: g.id, name: g.name, key: g.key, amount: words(g.amounts, NA), buy: toBuy(g.amounts), meals: (g.meals || []).length > 2 ? 'For ' + g.meals.length + ' meals' : (g.meals || []).join(', '), checked: !!g.checked, in_cart: !!g.cart }; }) };
+    var NA = globalThis.NA, list = groceryOrder(S);
+    return { items: list.map(function (g) { return { id: g.id, name: g.name, key: g.key, amount: words(g.amounts, NA), buy: toBuy(g.amounts), meals: (g.meals || []).length > 2 ? 'For ' + g.meals.length + ' meals' : (g.meals || []).join(', '), checked: !!g.checked, priority: priorityOf(g), in_cart: !!g.cart }; }) };
   };
   BODY.grocery_add = function (S, today, a, NA) {
     var f = food(a.data.text, NA); if (!String(a.data.text || '').trim()) throw new Error('Type what to buy.');

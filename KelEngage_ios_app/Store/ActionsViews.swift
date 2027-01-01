@@ -57,8 +57,12 @@ private struct ActionsPage: View {
     @AppStorage("actionsDueFirst") private var dueFirst = true
     @State private var sheet: Sheet?
     @State private var link: Link?
+    @State private var todoDrag = DraggedOrder()
+    @State private var nextDrag = DraggedOrder()
+    @State private var projectDrag = DraggedOrder()
+    @State private var waitingDrag = DraggedOrder()
 
-    private enum Sheet: String, Identifiable { case add, next, reorder, project; var id: String { rawValue } }
+    private enum Sheet: String, Identifiable { case add, next, project; var id: String { rawValue } }
     private enum Link: Hashable { case projects, history }
     static let few = 5
 
@@ -70,7 +74,7 @@ private struct ActionsPage: View {
     }
 
     var body: some View {
-        let open = projects.lists?.active ?? [], people = (waiting.lists.map { $0.soon + $0.later } ?? []).sorted { $0.overdue && !$1.overdue }
+        let open = projects.lists?.active ?? [], people = waitingOn
         List {
             if lists.read_only { ReadOnlyBanner() }
             if isSearching {
@@ -90,7 +94,11 @@ private struct ActionsPage: View {
                 if !people.isEmpty {
                     Section("Waiting · \(people.count)") {
                         let soon = Set(waiting.lists?.soon.map(\.id) ?? [])
-                        ForEach(people) { WaitingRow(row: $0, soon: soon.contains($0.id)) }
+                        ForEach(waitingDrag.sorted(people)) { WaitingRow(row: $0, soon: soon.contains($0.id)) }
+                            .draggable(people.map(\.id), move: dragging { move, save in
+                                let was = people.map(\.id)
+                                waitingDrag.save(move.shown, .waitingOrder(move.shown, was: was), undo: .waitingOrder(was, was: move.shown), with: save)
+                            })
                     }
                 }
             }
@@ -102,9 +110,12 @@ private struct ActionsPage: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis.circle") {
-                    Toggle("Soonest Due First", isOn: $dueFirst)
+                    Picker("Sort To-Dos", selection: $dueFirst) {
+                        Text("Soonest Due First").tag(true)
+                        Text("My Order").tag(false)
+                    }
+                    .pickerStyle(.inline)
                     if save != nil {
-                        if lists.all_todos.count > 1 { Button("Reorder", systemImage: "arrow.up.arrow.down") { sheet = .reorder } }
                         Button("New Project", systemImage: "folder.badge.plus") { sheet = .project }
                     }
                     Button("History", systemImage: "clock.arrow.circlepath") { link = .history }
@@ -123,15 +134,34 @@ private struct ActionsPage: View {
             case .add: AddTaskSheet()
             case .next: NextActionPicker()
             case .project: ProjectFormSheet()
-            case .reorder: ReorderSheet(title: "Reorder To-Dos", rows: lists.all_todos.map { .init(id: $0.id, title: $0.title) }) { .todosOrder($0, was: $1) }
             }
         }
     }
 
     private var ordered: [ActionsLists.Item] {
-        guard dueFirst else { return lists.all_todos }
         let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return lists.due_first.compactMap { byID[$0] }
+        return todoDrag.sorted((dueFirst ? lists.due_first : lists.my_order).compactMap { byID[$0] })
+    }
+
+    private var waitingOn: [WaitingLists.Row] {
+        guard let all = waiting.lists else { return [] }
+        let byID = Dictionary((all.soon + all.later).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return all.order.compactMap { byID[$0] }
+    }
+
+    /// Nil while nothing can be saved, so no row lifts.
+    private func dragging(_ move: @escaping (ListMove, StoreSaveAction) -> Void) -> ((ListMove) -> Void)? {
+        guard let save, !save.isBusy else { return nil }
+        return { move($0, save) }
+    }
+
+    /// A to-do that's dragged stays where it's put, so the list goes to Kel's order, starting from what showed.
+    private func moveTodo(_ move: ListMove, _ save: StoreSaveAction) {
+        let items = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let old = Priority(saved: items[move.id]?.priority), priority = move.priority { Priority(saved: items[$0]?.priority) }
+        let was = lists.all_todos.map(\.id), ids = move.whole(ordered.map(\.id))
+        todoDrag.save(ids, .todosMoved(ids, was: was, item: move.id, priority: priority), undo: .todosMoved(was, was: ids, item: move.id, priority: old), with: save)
+        dueFirst = false
     }
 
     // MARK: Its lists
@@ -140,7 +170,7 @@ private struct ActionsPage: View {
         let shown = showsAll ? ordered.filter(filter.keeps) : Array(ordered.prefix(Self.few))
         Section {
             if shown.isEmpty { Text(showsAll && filter != .all ? "No to-dos match." : "No to-dos.").foregroundStyle(.secondary) }
-            LeavingForEach(items: shown) { ActionRow(item: $0) }
+            LeavingForEach(items: shown, move: dragging(moveTodo)) { ActionRow(item: $0) }
             if let save { Button("Add To-Do", systemImage: "plus") { sheet = .add }; pastDue(save) }
             if showsAll, !lists.later.isEmpty {
                 DisclosureGroup("\(lists.later.count) repeating to-do\(lists.later.count == 1 ? "" : "s") hidden until due", isExpanded: $showLater) {
@@ -180,7 +210,10 @@ private struct ActionsPage: View {
         if !lists.next_five.isEmpty || save != nil {
             Section {
                 if lists.next_five.isEmpty { Text("Pick up to seven things to do next.").foregroundStyle(.secondary) }
-                LeavingForEach(items: lists.next_five) { item in
+                LeavingForEach(items: nextDrag.sorted(lists.next_five), move: dragging { move, save in
+                    let was = lists.next_five.map(\.id), ids = move.whole(was)
+                    nextDrag.save(ids, .nextSet(ids, was: was), undo: .nextSet(was, was: ids), with: save)
+                }) { item in
                     ActionRow(item: item, showsProject: true)
                         .swipeActions(edge: .trailing) {
                             if let save { Button("Take Off", systemImage: "minus.circle") { save.run(.next(item.id, false), undo: .next(item.id, true)) }.tint(.gray) }
@@ -195,7 +228,12 @@ private struct ActionsPage: View {
     private func projectSection(_ open: [ProjectsLists.Project]) -> some View {
         Section {
             if open.isEmpty { Text("No active projects.").foregroundStyle(.secondary) }
-            ForEach(open.prefix(Self.few)) { projectRow($0, open) }
+            let few = Array(projectDrag.sorted(open).prefix(Self.few))
+            ForEach(few) { projectRow($0, projectDrag.sorted(open)) }
+                .draggable(few.map(\.id), move: dragging { move, save in
+                    let was = open.map(\.id), ids = move.whole(was)
+                    projectDrag.save(ids, .allProjectsOrder(ids, was: was), undo: .allProjectsOrder(was, was: ids), with: save)
+                })
         } header: {
             SectionHeader("Projects · \(open.count)", button: "Show All") { link = .projects }
         }
@@ -306,12 +344,17 @@ struct ActionRow: View {
     let item: ActionsLists.Item
     var showsProject = false
     @Environment(\.isCrossedOut) private var isCrossedOut
+    @Environment(\.storeSave) private var save
+    private var priority: Priority { Priority(saved: item.priority) }
 
     var body: some View {
         HStack(spacing: 6) {
             CheckOffCircle(id: item.id, title: item.title)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).strikethrough(isCrossedOut).foregroundStyle(isCrossedOut ? .secondary : .primary)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    PriorityMark(priority: priority)
+                    Text(item.title).strikethrough(isCrossedOut).foregroundStyle(isCrossedOut ? .secondary : .primary)
+                }
                 if showsProject, let project = item.project, !project.isEmpty {
                     Text(project).font(.caption).foregroundStyle(.secondary)
                 }
@@ -320,6 +363,10 @@ struct ActionRow: View {
             .opensTask(item.id)
         }
         .checkOffSwipe(item.id, isDone: isCrossedOut)
+        .contextMenu {
+            // A project's steps go by their plan's order instead.
+            if let save, item.project == nil, !isCrossedOut { PriorityMenu(priority: priority) { save.run(.taskPriority(item.id, $0), undo: .taskPriority(item.id, priority)) } }
+        }
     }
 }
 

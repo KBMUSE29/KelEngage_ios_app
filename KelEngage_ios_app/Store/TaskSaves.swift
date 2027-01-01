@@ -5,7 +5,7 @@ import Foundation
 
 /// A to-do or step as the editor shows it.
 struct TaskForm: Codable, Equatable {
-    var title = "", notes = "", due = "", minutes = 0.0, places: [String] = [], link = "", repeat_unit = "", repeat_every = 1.0, project_id = ""
+    var title = "", notes = "", due = "", minutes = 0.0, places: [String] = [], link = "", repeat_unit = "", repeat_every = 1.0, project_id = "", priority = ""
 }
 
 /// What `KEPhone.taskForm` and `KEPhone.briefingTodo` return: the form, and what its pickers offer.
@@ -60,7 +60,8 @@ extension StoreCopy.Save {
         .change(.init(kind: "task_wait", id: id, data: .object(["person": .string(on.person), "follow_up": .string(on.followUp)]), newID: StoreCopy.newID("w")))
     }
     static func taskMove(_ id: String, toTop: Bool) -> Self { .change(.init(kind: "task_move", id: id, data: .object(["to": .string(toTop ? "top" : "bottom")]))) }
-    static func todosOrder(_ ids: [String], was: [String]) -> Self { order("todos_order", "", ids, was: was) }
+    static func waitingOrder(_ ids: [String], was: [String]) -> Self { order("waiting_order", "", ids, was: was) }
+    static func allProjectsOrder(_ ids: [String], was: [String]) -> Self { order("all_projects_order", "", ids, was: was) }
     static func planOrder(_ project: String, _ ids: [String], was: [String]) -> Self { order("plan_order", project, ids, was: was) }
     static func projectsOrder(_ group: String, _ ids: [String], was: [String]) -> Self { order("projects_order", group, ids, was: was) }
     static let overdueToday = Self.change(.init(kind: "overdue_today"))

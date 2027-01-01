@@ -16,7 +16,7 @@ private struct ProjectsPage: View {
     @State private var search = ""
     @AppStorage("projectsFilter") private var filter = Filter.active
     @State private var adding = false
-    @State private var reordering: ProjectsLists.Group?
+    @State private var dragged = DraggedOrder()
 
     enum Filter: String, CaseIterable { case active = "Active", quiet = "Quiet", parked = "Parked", done = "Done" }
 
@@ -33,9 +33,14 @@ private struct ProjectsPage: View {
             }
             ForEach(groups, id: \.0.id) { group, projects in
                 Section(group.name) {
-                    ForEach(Array(projects.enumerated()), id: \.element.id) { k, project in
-                        NavigationLink { ProjectView(id: project.id, name: project.name) } label: { ProjectLine(project: project, number: number(project, k)) }
+                    let rows = dragged.sorted(projects)
+                    ForEach(rows) { project in
+                        NavigationLink { ProjectView(id: project.id, name: project.name) } label: { ProjectLine(project: project, number: number(project, rows.firstIndex(of: project) ?? 0)) }
                     }
+                    .draggable(rows.map(\.id), move: filter == .active && search.isEmpty && save?.isBusy == false ? { move in
+                        let was = projects.map(\.id)
+                        if let save { dragged.save(move.shown, .projectsOrder(group.id, move.shown, was: was), undo: .projectsOrder(group.id, was, was: move.shown), with: save) }
+                    } : nil)
                 }
             }
             StoreFooter(saves: false)
@@ -47,26 +52,12 @@ private struct ProjectsPage: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         Button("New Project", systemImage: "folder.badge.plus") { adding = true }
-                        // A group's order is its active projects'.
-                        ForEach(activeGroups) { group in
-                            Button("Reorder \(group.name)", systemImage: "arrow.up.arrow.down") { reordering = group }
-                        }
                     }
                     .menuOrder(.fixed)
                 }
             }
         }
         .sheet(isPresented: $adding) { ProjectFormSheet() }
-        .sheet(item: $reordering) { group in
-            ReorderSheet(title: "Reorder \(group.name)", rows: group.projects.map { .init(id: $0.id, title: $0.name) }) { .projectsOrder(group.id, $0, was: $1) }
-        }
-    }
-
-    private var activeGroups: [ProjectsLists.Group] {
-        lists.groups.compactMap { group in
-            let open = group.projects.filter { !["parked", "done", "archived"].contains($0.status) }
-            return open.count > 1 ? .init(id: group.id, name: group.name, projects: open) : nil
-        }
     }
 
     /// The web app's filters: Quiet is any project with nothing checked off for two weeks or more.
@@ -171,9 +162,10 @@ private struct ProjectPlan: View {
     @Environment(\.storeSave) private var save
     let page: ProjectPage
     @State private var sheet: Sheet?
+    @State private var dragged = DraggedOrder()
     @AppStorage("planDoneOpen") private var showsDone = false
 
-    private enum Sheet: String, Identifiable { case edit, add, reorder; var id: String { rawValue } }
+    private enum Sheet: String, Identifiable { case edit, add; var id: String { rawValue } }
     private var open: [ProjectPage.Step] { page.plan.filter { $0.status != "done" } }
 
     var body: some View {
@@ -182,7 +174,11 @@ private struct ProjectPlan: View {
             Section("Plan") {
                 if page.plan.isEmpty { Text("The plan is empty.").foregroundStyle(.secondary) }
                 else if open.isEmpty { Text("Every step is done.").foregroundStyle(.secondary) }
-                ForEach(open) { StepRow(step: $0) }
+                ForEach(dragged.sorted(open)) { StepRow(step: $0) }
+                    .draggable(open.map(\.id), move: save?.isBusy == false ? { move in
+                        let was = open.map(\.id)
+                        if let save { dragged.save(move.shown, .planOrder(page.id, move.shown, was: was), undo: .planOrder(page.id, was, was: move.shown), with: save) }
+                    } : nil)
                 if save != nil { Button("Add Step", systemImage: "plus") { sheet = .add } }
                 let done = page.plan.filter { $0.status == "done" }
                 if !done.isEmpty {
@@ -201,7 +197,6 @@ private struct ProjectPlan: View {
             switch which {
             case .edit: ProjectFormSheet(id: page.id)
             case .add: AddTaskSheet(source: .step(project: page.id))
-            case .reorder: ReorderSheet(title: "Reorder Steps", rows: open.map { .init(id: $0.id, title: $0.title) }) { .planOrder(page.id, $0, was: $1) }
             }
         }
     }
@@ -221,7 +216,6 @@ private struct ProjectPlan: View {
 
     private func menu(_ save: StoreSaveAction) -> some View {
         Menu("More", systemImage: "ellipsis.circle") {
-            if open.count > 1 { Button("Reorder Steps", systemImage: "arrow.up.arrow.down") { sheet = .reorder } }
             Button("Edit Name, Group or Link", systemImage: "pencil") { sheet = .edit }
             let parked = page.status == "parked", done = page.status == "done"
             if parked || done { Button(done ? "Reopen" : "Resume", systemImage: "play") { set("active", save) } }

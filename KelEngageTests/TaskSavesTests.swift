@@ -121,9 +121,9 @@ struct TaskSavesTests {
     }
     @Test func listsAreReorderedOnlyWhileTheyAreTheSame() throws {
         let w = Self.world()
-        try w.save(.todosOrder(["c", "a", "b"], was: ["a", "b", "c"]))
+        try w.save(.todosMoved(["c", "a", "b"], was: ["a", "b", "c"], item: "c", priority: .normal))
         #expect(try w.lists().all_todos.map(\.id) == ["c", "a", "b"])
-        #expect(throws: StoreCopy.SaveError.self) { try w.save(.todosOrder(["a", "b", "c"], was: ["a", "b", "c"])) }
+        #expect(throws: StoreCopy.SaveError.self) { try w.save(.todosMoved(["a", "b", "c"], was: ["a", "b", "c"], item: "c", priority: .normal)) }
         try w.save(.taskMove("b", toTop: true))
         #expect(try w.lists().all_todos.first?.id == "b")
         let plan = try w.save(.planOrder("p1", ["s2", "s1"], was: ["s1", "s2"]))
@@ -131,6 +131,63 @@ struct TaskSavesTests {
         #expect(w.docs["tasks/s2"]?["status"] == .string("next"))
         try w.save(.projectsOrder("g1", ["p2", "p1"], was: ["p1", "p2"]))
         #expect(try w.derive("projects", as: ProjectsLists.self).groups[0].projects.map(\.id) == ["p2", "p1"])
+    }
+    @Test func highIsFirstInBothOrdersAndAMoveCanChangeIt() throws {
+        let w = Self.world()
+        try w.save(.taskPriority("b", .high))
+        try w.save(.taskPriority("a", .low))
+        #expect(try w.lists().due_first == ["b", "c", "a"] && w.lists().my_order == ["b", "c", "a"])
+        #expect(try w.lists().all_todos.map(\.id) == ["a", "b", "c"])
+        // c dropped above b (High) becomes High; undo puts back both.
+        try w.save(.todosMoved(["c", "b", "a"], was: ["a", "b", "c"], item: "c", priority: .high))
+        #expect(try w.lists().my_order == ["c", "b", "a"] && w.docs["tasks/c"]?["priority"] == .string("high"))
+        try w.save(.todosMoved(["a", "b", "c"], was: ["c", "b", "a"], item: "c", priority: .normal))
+        #expect(try w.lists().my_order == ["b", "c", "a"] && w.docs["tasks/c"]?["priority"] == .some(.null))
+        // The editor shows and saves it too.
+        let was = try w.form("b")
+        var form = was
+        #expect(was.priority == "high")
+        form.priority = ""
+        try w.save(.taskEdit("b", form, was: was))
+        #expect(try w.lists().all_todos.first { $0.id == "b" }?.priority == "")
+        try w.save(.taskAdd(TaskForm(title: "New", priority: "high"), id: "t-9"))
+        #expect(try w.lists().my_order.first == "t-9")
+    }
+    @Test func aRepeatingToDoComesBackWithItsPriority() throws {
+        let w = Self.world()
+        w.docs["tasks/b"]?["repeat"] = .object(["every": Self.n(1), "unit": Self.s("days")])
+        try w.save(.taskPriority("b", .high))
+        try w.save(.checkOff("b"))
+        let copy = try #require(w.docs.first { $0.value["repeat_of"] == .string("b") }), id = String(copy.key.dropFirst(6))
+        #expect(copy.value["priority"] == nil)
+        #expect(try w.form(id).priority == "high")
+    }
+    @Test func waitingAndAllProjectsKeepKelsOrder() throws {
+        let w = Self.world()
+        try w.save(.taskWait("a", .init(person: "Sam", followUp: "2026-12-30")))
+        try w.save(.taskWait("b", .init(person: "Lee", followUp: "2026-12-20")))
+        func people() throws -> [String] {
+            let lists = try w.derive("waiting", as: WaitingLists.self)
+            return lists.order.compactMap { id in (lists.soon + lists.later).first { $0.id == id }?.person }
+        }
+        #expect(try people() == ["Lee", "Sam"])   // overdue first, until it's dragged
+        let was = try w.derive("waiting", as: WaitingLists.self).order
+        try w.save(.waitingOrder(was.reversed(), was: was))
+        #expect(try people() == ["Sam", "Lee"])
+        #expect(throws: StoreCopy.SaveError.self) { try w.save(.waitingOrder(was, was: was)) }
+        try w.save(.allProjectsOrder(["p2", "p1"], was: ["p1", "p2"]))
+        #expect(try w.derive("projects", as: ProjectsLists.self).active.map(\.id) == ["p2", "p1"])
+    }
+    @Test func aDroppedRowTakesThePriorityOfItsNewPlace() throws {
+        let of: (String) -> Priority = { ["a": .high, "b": .high, "d": .low][$0] ?? .normal }
+        let rows = ["a", "b", "c", "d"]
+        let up = try #require(ListMove(rows, from: [2], to: 0)), down = try #require(ListMove(rows, from: [0], to: 4))
+        #expect(up.shown == ["c", "a", "b", "d"] && up.priority(of) == .high)
+        #expect(down.shown == ["b", "c", "d", "a"] && down.priority(of) == .low)
+        #expect(try #require(ListMove(rows, from: [0], to: 2)).priority(of) == .high)
+        #expect(ListMove(rows, from: [1], to: 1) == nil)
+        // Rows that don't show keep their places.
+        #expect(try #require(ListMove(["a", "c"], from: [1], to: 0)).whole(["a", "b", "c"]) == ["c", "b", "a"])
     }
     @Test func pastDueMovesToTodayAndUndoPutsTheDayBack() throws {
         let w = Self.world()

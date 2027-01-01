@@ -94,6 +94,7 @@ import Testing
             #expect(item.name == name && item.amount == amount, "\(text)")
         }
         #expect(StoreCopy.Save.groceryAdd("Milk").canWait)
+
     }
 
     @Test func claudesDinnersAreCheckedAndOnlyKeptOnesSaved() throws {
@@ -137,4 +138,17 @@ import Testing
         #expect(KrogerChoices.cart(.init(id: "1", name: "", chain: "KING SOOPERS", address: "")).host() == "www.kingsoopers.com" && KrogerChoices.cart(nil).host() == "www.kroger.com")
     }
     #endif
+
+    @Test func groceriesKeepKelsOrderWithHighFirst() throws {
+        var docs = Self.docs()
+        for name in ["Apples", "Bread", "Milk"] { docs = try after(.groceryAdd(name), docs) }
+        func list() throws -> [GroceryList.Item] { try derive("groceries", docs, as: GroceryList.self).items }
+        #expect(try list().map(\.name) == ["Apples", "Bread", "Milk"])
+        let was = try list().map(\.id), moved = [was[2], was[0], was[1]]
+        docs = try after(.groceriesMoved(moved, was: was, item: was[2], priority: .normal), docs)
+        #expect(try list().map(\.id) == moved)
+        docs = try after(.groceryPriority(was[1], .high), docs)
+        #expect(try list().map(\.name) == ["Bread", "Milk", "Apples"] && list()[0].priority == "high")
+        #expect(try plan(.groceriesMoved(was, was: was, item: was[0], priority: .normal), docs).problem != nil)   // the list changed since
+    }
 }

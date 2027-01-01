@@ -6,6 +6,8 @@ import os
 struct StoreSaveAction {
     let save: (StoreCopy.Save, (() -> Void)?, StoreCopy.Save?) -> Void
     let isBusy: Bool
+    /// Saves and says when it's over, saved or not.
+    var track: ((StoreCopy.Save, StoreCopy.Save, @escaping () -> Void) -> Void)? = nil
     func run(_ request: StoreCopy.Save) { save(request, nil, nil) }
     /// `offline` runs instead of the alert when nothing could be sent (Today keeps the change in its inbox queue).
     func run(_ request: StoreCopy.Save, offline: @escaping () -> Void) { save(request, offline, nil) }
@@ -13,6 +15,9 @@ struct StoreSaveAction {
     func run(_ request: StoreCopy.Save, undo: StoreCopy.Save?, offline: @escaping () -> Void) { save(request, offline, undo) }
     /// The note after the save offers Undo, which saves `undo` (a delete's restore).
     func run(_ request: StoreCopy.Save, undo: StoreCopy.Save) { save(request, nil, undo) }
+    func run(_ request: StoreCopy.Save, undo: StoreCopy.Save, finished: @escaping () -> Void) {
+        if let track { track(request, undo, finished) } else { save(request, nil, undo); finished() }
+    }
 }
 
 extension EnvironmentValues {
@@ -30,7 +35,8 @@ struct StoreSaving: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.storeSave, copy.isSwitched && copy.commit != nil ? StoreSaveAction(save: { run($0, offline: $1, undo: $2) }, isBusy: copy.isSaving) : nil)
+            .environment(\.storeSave, copy.isSwitched && copy.commit != nil ? StoreSaveAction(save: { run($0, offline: $1, undo: $2) }, isBusy: copy.isSaving,
+                                                                                                            track: { run($0, offline: nil, undo: $1, finished: $2) }) : nil)
             .alert("Couldn't Save", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -56,10 +62,11 @@ struct StoreSaving: ViewModifier {
             .sensoryFeedback(.success, trigger: saved)
     }
 
-    private func run(_ request: StoreCopy.Save, offline: (() -> Void)?, undo: StoreCopy.Save?) {
+    private func run(_ request: StoreCopy.Save, offline: (() -> Void)?, undo: StoreCopy.Save?, finished: (() -> Void)? = nil) {
         // A new entry is kept on the phone first, so it never has to wait its turn (its sheet has already closed).
-        guard !copy.isSaving || request.canWait else { offline?(); return }
+        guard !copy.isSaving || request.canWait else { offline?(); finished?(); return }
         Task {
+            defer { finished?() }
             do {
                 let text = try await copy.save(request)
                 saved += 1

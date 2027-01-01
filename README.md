@@ -74,6 +74,14 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
   The server upserts by id. Server code: [KBMUSE29/KelEngage](https://github.com/KBMUSE29/KelEngage) `companion/src/runs.ts`.
 - `KeychainStore.swift` — the companion key lives only in the iPhone's keychain; it is never in this repo.
 
+## Lists: order, priority and export
+
+- **Order and priority** (`Store/ListOrder.swift`; rules in `derive-tasks.js` and `derive-meals.js`): a row is dragged with touch and hold
+  (`.draggable(…)`, `ListMove`), shown at once (`DraggedOrder`) and saved with Undo. `priority` (`high`, `low` or nothing) is on to-dos and
+  groceries; High is always first. A repeating to-do's next copy is made without it, so `KEPhone.priority` reads the copy it came from.
+- **Export Everything** (`Store/ExportAll.swift`, in Settings): the store copy as `Everything.json` and a CSV a list, zipped on the phone.
+  There is no import. Keys and pairing are never in it.
+
 ## Build
 
 Open `KelEngage_ios_app.xcodeproj` in Xcode 27, pick your team under Signing & Capabilities (HealthKit capability is
