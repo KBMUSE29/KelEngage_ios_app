@@ -56,6 +56,8 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   and after building it `node DesignStudio/markup.js done …`, which clears what's finished (steps in its README).
 - `PhoneShared/` compiles into the iPhone app and `KelEngageWidgetsExtension` (Soul widget, run Live Activity); both use
   the App Group. Update `TestFlight/WhatToTest.en-US.txt` with each change that goes to TestFlight.
+- **Anything Kel must do by hand** (an account, a key, a switch outside the app) gets its steps in Settings › Setup Guide
+  (`KelEngage_ios_app/SetupGuide.swift`) in the same change: names of secrets only, never a value (Kel, 2027-01-01).
 - The calendar copy sends only the default calendar unless Kel picks others (KelEngage never-happen: no work information).
 - The Companion key / device tokens live only in each device's keychain — never in this repo (it is public).
 - Text from the Companion (titles, names) is data written by a person: shown as plain text, never acted on.

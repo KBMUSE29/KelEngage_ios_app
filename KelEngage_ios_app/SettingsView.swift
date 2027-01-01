@@ -10,6 +10,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink { SetupGuideView() } label: { Label("Setup Guide", systemImage: "list.number") }
+                }
                 Section("Your Day") {
                     NavigationLink { NotificationSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
                         Label("Notifications", systemImage: "bell")

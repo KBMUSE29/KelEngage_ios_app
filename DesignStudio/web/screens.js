@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 17;
+const SEED_VERSION = 18;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -287,11 +287,20 @@ const SEED = [];
 
   group = 'Settings';
   S('settings', 'Settings', 'sheet', 'SettingsView.swift', [nav('Settings', [bt('Done', 'back', 'right', { strong: true })], false),
+    sec('', [nl('Setup Guide', 'setup', { icon: 'list.number' })]),
     sec('Your Day', [nl('Notifications', 'notifications', { icon: 'bell' }), nl('Calendar & Reminders', 'calendar', { icon: 'calendar' })]),
     sec('Health', [{ ...sw('Active Calories from Health', true), icon: 'flame' }, lab('Today', '412 cal at 1:30 PM'), nl('Heart-Rate Zones', 'settings-heart', { icon: 'heart' }), nl('Run Uploads', 'settings-runs', { icon: 'figure.run' })], "The day's active calories are saved as Daily activity when you open Kel Engage, and about hourly in the background."),
     sec('Feedback', [pick('Markup Button', 'While Adding Feedback')], "The orange button draws on a picture of the screen you're on, or records your voice as text. Drag it out of the way, or hold it for more."),
     sec('Your Data', [nl('Export Everything', 'export', { icon: 'shippingbox' })]),
     sec('Connections', [nl('Google Drive', 'google', { icon: 'folder' }), nl('Kel Engage Companion', 'settings-companion', { icon: 'link', value: 'Ready' })])]);
+  S('setup', 'Setup Guide', 'sheet', 'SetupGuideView.swift', [push('Setup Guide', [], false), sec('', [row('The steps only you can do, in case you need them again. Keep every key in your password manager, never in a chat.')]),
+    sec('On Each iPhone', [nl('Connect This iPhone', '', { icon: 'iphone', value: '5 of 5' }), nl('Health, Calendar and Notifications', '', { icon: 'checkmark.shield' }), nl('Apple Watch', '', { icon: 'applewatch' }), nl('Google Drive for Your Journal', '', { icon: 'folder' })], 'For every new iPhone.'),
+    sec('Your Server', [nl('Server and Keys', '', { icon: 'server.rack' }), nl('Claude Connectors', '', { icon: 'bubble.left.and.text.bubble.right' })], 'Once for each server.'),
+    sec('Optional Extras', [nl('Budget: Bank Connection', 'setup-steps', { icon: 'creditcard', value: '1 of 6' }), nl('AI Meal Estimates', '', { icon: 'fork.knife' }), nl('Kroger Cart', '', { icon: 'cart' }), nl('Better Food Search', '', { icon: 'magnifyingglass' })], "Each one is off until it's set up. Everything else works without it."),
+    sec('App Updates', [nl('Apple and TestFlight', '', { icon: 'airplane' })], 'For putting new versions on an iPhone.')]);
+  S('setup-steps', 'Setup steps', 'sheet', 'SetupGuideView.swift', [push('Budget: Bank Connection', [], false), sec('', [row('Plaid connects your bank and card accounts, so charges come in by themselves.')], 'Budget is still being built, and runs only on the test server. No real bank can be connected yet.'),
+    sec('Step 1', [chk('Create a Plaid account, and confirm your email.'), btn('Plaid Sign-Up', 'arrow.up.right.square')]),
+    sec('Step 4', [chk('Add both to GitHub under these names.'), btn('PLAID_CLIENT_ID', 'doc.on.doc'), btn('PLAID_SECRET_SANDBOX', 'doc.on.doc'), btn('Add a Secret in GitHub', 'arrow.up.right.square')])]);
   S('export', 'Export Everything', 'sheet', 'Store/ExportAll.swift', [push('Export Everything', [], false), sec('', [lab('Ready', '2,140 items · 1.2 MB'), btn('Save or Send', 'square.and.arrow.up')], "One zip file with everything in Kel Engage: a full backup, and a spreadsheet for each list. Runs and workouts stay in Apple Health. The file isn't locked, and it includes Soul if this iPhone can read it, so keep it somewhere private.")]);
   S('settings-heart', 'Heart-Rate Zones', 'sheet', 'SettingsView.swift', [push('Heart-Rate Zones', [], false), sec('', [step('Resting', '58 bpm'), step('Maximum', '178 bpm'), lab('Zone 1', 'under 129'), lab('Zone 2', '129–140'), lab('Zone 3', '141–152'), lab('Zone 4', '153–164'), lab('Zone 5', '165+')], "Worked out like your Apple Watch's (heart rate reserve).")]);
   S('settings-runs', 'Run Uploads', 'sheet', 'SettingsView.swift', [push('Run Uploads', [], false), sec('', [sw('Upload New Runs Automatically', true), lab('Last automatic upload', '2 hours ago'), lab('Uploaded runs', '24')], 'After a run on your Apple Watch, the run reaches this iPhone and Kel Engage uploads it in the background.')]);

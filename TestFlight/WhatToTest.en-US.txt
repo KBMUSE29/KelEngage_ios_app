@@ -1,3 +1,7 @@
+New in the next build:
+- Settings, Setup Guide: every step you have to do by hand, with links and names to copy, and ticks to keep your place. It covers a new iPhone,
+  the watch, Google Drive, the server, Plaid, Kroger, meal estimates and TestFlight.
+
 New in build 30:
 - Put lists in your own order right where they are: touch and hold a row, then drag it. Works for to-dos, Next Action, projects, project steps,
   Waiting, checklists (Edit) and groceries. Each move has Undo.
