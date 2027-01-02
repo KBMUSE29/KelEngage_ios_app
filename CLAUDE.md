@@ -51,6 +51,10 @@ and act on STATUS.md's open handoffs to `ios` and `watch`; follow DESIGN.md › 
   default actor isolation MainActor. Watch code must stay within watchOS 10 APIs.
 - `Shared/` compiles into both the iPhone and the watch app: keep it within watchOS 10 and run both test targets
   (`KelEngageTests`, `KelEngageWatch Watch AppTests`) after changing it.
+- The screen-tap tests (`TodayTapTests`, `BodyListTapTests`, `StepTapTests`, `BodySectionTests`) find rows by their accessibility labels.
+  If just those fail with "isn't in the list", accessibility is off in that simulator: turn it on with
+  `xcrun simctl spawn <udid> defaults write com.apple.Accessibility <key> -bool true` for `AccessibilityEnabled`,
+  `ApplicationAccessibilityEnabled` and `AutomationEnabled`.
 - `DesignStudio/` is **Kel Engage Studio**, the Mac app Kel designs these screens in (its README says how). When a screen changes in
   the app, change it in `DesignStudio/web/screens.js` and raise `SEED_VERSION`. For Kel's markup run `node DesignStudio/markup.js read`,
   and after building it `node DesignStudio/markup.js done …`, which clears what's finished (steps in its README).

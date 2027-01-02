@@ -1,7 +1,7 @@
 'use strict';
 // Every screen of Engage as it is today, rebuilt from the SwiftUI code. Made-up data only: this repo is public.
 // When the app changes, change the screen here and raise SEED_VERSION: screens Kel hasn't touched update themselves.
-const SEED_VERSION = 18;
+const SEED_VERSION = 19;
 const SEED = [];
 {
   // Short builders. A link is the id of the screen it opens; 'back' goes back or closes.
@@ -54,7 +54,7 @@ const SEED = [];
   const appBar = els => els.map((e, i) => i || e.t !== 'navbar' ? e : { ...e, kids: [...(e.kids || []).filter(k => k.icon !== 'gearshape' && k.icon !== 'exclamationmark.bubble'), bb('gearshape', 'settings')] });
   const add = { t: 'button', icon: 'plus', text: '', style: 'prominent', link: 'quick-add', free: { x: 368, y: 805, w: 56, h: 56 } };
   const S = (id, name, kind, src, els, more = {}) => SEED.push({ id, tab, group, name, kind, src, w: more.w || W, h: more.h || (kind === 'dialog' ? 420 : kind === 'sheet' ? H - 62 : H),
-    els: tab === 'iphone' && kind === 'phone' && id !== 'today-off' ? [...appBar(els), add, fb] : tab === 'iphone' && ['phone', 'sheet', 'cover'].includes(kind) && !['markup', 'today-off'].includes(id) ? [...els, { ...fb, free: { ...fb.free, y: kind === 'sheet' ? Math.max(20, 624 - H + (more.h || H - 62)) : 624 } }] : els, ...(more.cls ? { cls: more.cls } : {}), ...(more.bg ? { bg: more.bg } : {}) });
+    els: tab === 'iphone' && kind === 'phone' && id !== 'today-off' ? [...appBar(els), add, fb] : tab === 'iphone' && ['phone', 'sheet', 'cover'].includes(kind) && !['markup', 'today-off', 'plan-kids', 'plan-kids-confirm'].includes(id) ? [...els, { ...fb, free: { ...fb.free, y: kind === 'sheet' ? Math.max(20, 624 - H + (more.h || H - 62)) : 624 } }] : els, ...(more.cls ? { cls: more.cls } : {}), ...(more.bg ? { bg: more.bg } : {}) });
 
   // ======== iPhone ========
   const more3 = link => bb('ellipsis.circle', link);
@@ -293,14 +293,22 @@ const SEED = [];
     sec('Feedback', [pick('Markup Button', 'While Adding Feedback')], "The orange button draws on a picture of the screen you're on, or records your voice as text. Drag it out of the way, or hold it for more."),
     sec('Your Data', [nl('Export Everything', 'export', { icon: 'shippingbox' })]),
     sec('Connections', [nl('Google Drive', 'google', { icon: 'folder' }), nl('Kel Engage Companion', 'settings-companion', { icon: 'link', value: 'Ready' })])]);
+  const soon = { detail: 'Still being built' };
   S('setup', 'Setup Guide', 'sheet', 'SetupGuideView.swift', [push('Setup Guide', [], false), sec('', [row('The steps only you can do, in case you need them again. Keep every key in your password manager, never in a chat.')]),
-    sec('On Each iPhone', [nl('Connect This iPhone', '', { icon: 'iphone', value: '5 of 5' }), nl('Health, Calendar and Notifications', '', { icon: 'checkmark.shield' }), nl('Apple Watch', '', { icon: 'applewatch' }), nl('Google Drive for Your Journal', '', { icon: 'folder' })], 'For every new iPhone.'),
-    sec('Your Server', [nl('Server and Keys', '', { icon: 'server.rack' }), nl('Claude Connectors', '', { icon: 'bubble.left.and.text.bubble.right' })], 'Once for each server.'),
-    sec('Optional Extras', [nl('Budget: Bank Connection', 'setup-steps', { icon: 'creditcard', value: '1 of 6' }), nl('AI Meal Estimates', '', { icon: 'fork.knife' }), nl('Kroger Cart', '', { icon: 'cart' }), nl('Better Food Search', '', { icon: 'magnifyingglass' })], "Each one is off until it's set up. Everything else works without it."),
-    sec('App Updates', [nl('Apple and TestFlight', '', { icon: 'airplane' })], 'For putting new versions on an iPhone.')]);
-  S('setup-steps', 'Setup steps', 'sheet', 'SetupGuideView.swift', [push('Budget: Bank Connection', [], false), sec('', [row('Plaid connects your bank and card accounts, so charges come in by themselves.')], 'Budget is still being built, and runs only on the test server. No real bank can be connected yet.'),
+    sec('On Each iPhone', [nl('Connect This iPhone', '', { icon: 'iphone', value: '5 of 5' }), nl('Health, Calendar and Notifications', '', { icon: 'checkmark.shield' }), nl('Apple Watch', '', { icon: 'applewatch' }), nl('Google Drive for Your Journal', '', { icon: 'folder' }), nl('Kroger Cart', '', { icon: 'cart' })], 'For every new iPhone.'),
+    sec('Your Home', [nl('The Home List', 'setup-home', { icon: 'house', ...soon }), nl("Chores on a Child's iPad", '', { icon: 'checklist', ...soon }), nl('Outdoor Camera', 'setup-camera', { icon: 'video', value: '2 of 7' }), nl('Doors, Leaks and Locks', '', { icon: 'sensor', ...soon })], 'Only the ones you want.'),
+    sec('Your Server', [nl('Server and Keys', '', { icon: 'server.rack' }), nl('Claude Connectors', '', { icon: 'bubble.left.and.text.bubble.right' }), nl('Google Sign-In', '', { icon: 'person.badge.key' })], 'Once for each server.'),
+    sec('Optional Extras', [nl('Budget: Bank Connection', 'setup-steps', { icon: 'creditcard', ...soon, value: '1 of 6' }), nl('AI Meal Estimates', '', { icon: 'fork.knife' }), nl('Kroger Keys', '', { icon: 'cart.badge.plus' }), nl('Better Food Search', '', { icon: 'magnifyingglass' })], "Once for each server. Each one is off until it's set up. Everything else works without it."),
+    sec('App Updates', [nl('Apple and TestFlight', '', { icon: 'airplane' }), nl('Selling on the App Store', '', { icon: 'storefront', ...soon })], 'For whoever puts out new versions.')], { h: 1620 });
+  S('setup-steps', 'Setup steps', 'sheet', 'SetupGuideView.swift', [push('Budget: Bank Connection', [], false), sec('', [row('Plaid connects your bank and card accounts, so charges come in by themselves.')], 'Budget runs only on the test server so far. No real bank can be connected yet.'),
     sec('Step 1', [chk('Create a Plaid account, and confirm your email.'), btn('Plaid Sign-Up', 'arrow.up.right.square')]),
     sec('Step 4', [chk('Add both to GitHub under these names.'), btn('PLAID_CLIENT_ID', 'doc.on.doc'), btn('PLAID_SECRET_SANDBOX', 'doc.on.doc'), btn('Add a Secret in GitHub', 'arrow.up.right.square')])]);
+  S('setup-home', 'Setup steps · The Home List', 'sheet', 'SetupGuideView.swift', [push('The Home List', [], false), sec('', [row("House jobs, and who has each one. The others at home use Apple's Reminders, so they don't need this app.")], "Kel Engage doesn't show these lists yet, so you can wait with this."),
+    sec('Step 1', [chk("In Apple's Reminders, make one list for jobs nobody has yet, and one for each adult.")]), sec('Step 2', [chk("Share every list with the other adults. Only you can do this: apps can't share a list.")]),
+    sec('Step 3', [chk('Have each person open the invitation and accept it. They need an iPhone or iPad.')]), sec('Step 4', [chk('Add a job to each list, and check that it shows up on the other phones.')])]);
+  S('setup-camera', 'Setup steps · Outdoor Camera', 'sheet', 'SetupGuideView.swift', [push('Outdoor Camera', [], false), sec('', [row("Tells you when someone is at the door, through the camera's own app.")], "Its alerts work right away in the maker's app. Kel Engage can't show them yet."),
+    sec('Step 1', [row('Charge the camera fully, and put in a memory card if it takes one.', { lead: 'check' })]), sec('Step 2', [row("Set it up in its maker's app, with a password you use nowhere else and two-factor sign-in if it's offered.", { lead: 'check' })]),
+    sec('Step 3', [chk('Before drilling, hold the camera where it will go and check its Wi-Fi signal and picture.')]), sec('Step 4', [chk('If it has a solar panel, put the panel where it gets direct sun, in winter too.')])]);
   S('export', 'Export Everything', 'sheet', 'Store/ExportAll.swift', [push('Export Everything', [], false), sec('', [lab('Ready', '2,140 items · 1.2 MB'), btn('Save or Send', 'square.and.arrow.up')], "One zip file with everything in Kel Engage: a full backup, and a spreadsheet for each list. Runs and workouts stay in Apple Health. The file isn't locked, and it includes Soul if this iPhone can read it, so keep it somewhere private.")]);
   S('settings-heart', 'Heart-Rate Zones', 'sheet', 'SettingsView.swift', [push('Heart-Rate Zones', [], false), sec('', [step('Resting', '58 bpm'), step('Maximum', '178 bpm'), lab('Zone 1', 'under 129'), lab('Zone 2', '129–140'), lab('Zone 3', '141–152'), lab('Zone 4', '153–164'), lab('Zone 5', '165+')], "Worked out like your Apple Watch's (heart rate reserve).")]);
   S('settings-runs', 'Run Uploads', 'sheet', 'SettingsView.swift', [push('Run Uploads', [], false), sec('', [sw('Upload New Runs Automatically', true), lab('Last automatic upload', '2 hours ago'), lab('Uploaded runs', '24')], 'After a run on your Apple Watch, the run reaches this iPhone and Kel Engage uploads it in the background.')]);
@@ -308,6 +316,104 @@ const SEED = [];
   S('notifications', 'Notifications', 'sheet', 'Apple/AppleSettingsViews.swift', [push('Notifications'), sec('', [sw('The week ahead', true), date('Sundays at', '6:00 PM')], "What's due Sunday to Saturday, with follow-ups."), sec('', [sw('Due tomorrow', true), date('The day before at', '7:00 PM')]), sec('', [sw('Birthdays and important dates', false)], 'Birthdays and anniversaries from Contacts, and all-day events in the calendar you pick. They never leave this iPhone.'), sec('', [lab('Scheduled', '9')], 'Covers the next 30 days, from the lists Kel Engage last sent.')]);
   S('calendar', 'Calendar & Reminders', 'sheet', 'Apple/AppleSettingsViews.swift', [push('Calendar & Reminders'), sec('Apple Calendar', [sw('Show in Kel Engage', true), row('Home', { trail: 'checkmark' }), row('Family'), lab('Last sent', '5 minutes ago')], "Titles, times and places from the checked calendars, a week back to 75 days ahead, go to your Companion for Kel Engage's week. Leave a work calendar unchecked."), sec('Apple Reminders', [sw('Reminders for due dates', true), pick('List', 'Kel Engage (made for you)')], "Each to-do's due date and each Waiting follow-up gets a reminder at 9 AM that day.")]);
   S('google', 'Google Drive', 'sheet', 'Soul/GoogleAccount.swift', [push('Google Drive'), sec('', [row('Signed In', { icon: 'checkmark.circle.fill', tint: 'green' }), red('Sign Out')], 'Write in Your Journal on the Soul tab now saves from this iPhone to your Journal Entries folder.')]);
+
+  // ---- Planned: what Kel picked in the three design reviews (2027-01-01). NOT in the app yet, so `src` says so.
+  // When one is built, move its screens to the feature it belongs to and give them their Swift file.
+  const PLAN = 'Planned, not built yet';
+  const tabs5 = on => ({ t: 'tabbar', kids: [['Today', 'sun.max.fill', 'plan-today'], ['Actions', 'checklist', 'plan-home'], ['Budget', 'creditcard', 'plan-budget'], ['Body', 'figure.run', 'body-meals'], ['Mind & Soul', 'leaf.fill', 'plan-mindsoul']].map(([text, icon, link]) => ({ t: 'tab', text, icon, link, ...(text === on ? { on: true } : {}) })) });
+  const bar = (title, value, pct, tint, detail, link) => ({ t: 'progress', title, value, pct, tint, ...(detail ? { detail } : {}), ...go(link) });
+  const who = (name, badgeTint = 'accent') => ({ badge: name, badgeTint, bst: 'button' }), ME = who('You'), RO = who('Robin', 'purple'), NO = who('No one yet', 'orange');
+  const dev = (title, icon, value, tint = 'green', more) => row(title, { icon, tint, value, valueTint: tint === 'green' ? 'secondary' : tint, ...more });
+  const top = (title, detail, icon, tint) => sec('', [row(title, { look: 'strong', icon, tint, boxed: true, detail, ds: 'subheadline' })]);
+
+  group = 'Planned: Today and tabs';
+  S('plan-today', 'Today with Home and House', 'phone', PLAN, [nav('Today'),
+    sec('', [nl('A quiet Monday', 'briefing', { icon: 'newspaper', tint: 'indigo', detail: 'Piano lesson at 4:30 PM' })]),
+    sec('Do Today', [{ t: 'hdrbtn', text: 'All Actions', link: 'actions' }, chk('Call the dentist', 'Past due · 10 min', { link: 'task' }), chk('Jog / walk', 'Training · 35 min', { link: 'body-exercise' })]),
+    sec('Home · 2 Today', [{ t: 'hdrbtn', text: 'Open Home', link: 'plan-home' }, chk('Take the bins out', 'Tonight', ME), chk('Book the plumber', 'Past due · since Saturday', NO)]),
+    sec('', [nl('Is the House Shut?', 'plan-shut', { icon: 'lock.shield', tint: 'orange', detail: 'Last checked yesterday, 9:40 PM' }), nl('$795 left this month', 'plan-budget', { icon: 'creditcard', tint: 'orange', detail: 'About $40 a day' })]), upd, tabs5('Today')], C);
+  S('plan-mindsoul', 'Mind and Soul share a tab', 'phone', PLAN, [nav('Mind & Soul'), segs(1, ['Mind', 'mind'], ['Soul', 'plan-mindsoul']),
+    sec('This Week’s Lesson', [row('Pause before replying', { look: 'strong', detail: 'Then take one breath first.' }), chk('One pause before a hard reply', 'Today’s practice · 2 of 7 days')]),
+    sec('Journal', [row('When did you rush today?', { detail: 'To think about' }), btn('Write', 'square.and.pencil')]), sec('Working On', [row('Patience')]), tabs5('Mind & Soul')], C);
+
+  group = 'Planned: Budget';
+  S('plan-budget', 'Budget', 'phone', PLAN, [nav('Budget', [more3('plan-banks')]),
+    sec('', [{ t: 'stat', value: '$795', unit: 'left of $1,600', right: '20 days', soft: true, pct: 50, tint: 'orange' }, row('About $40 a day', { icon: 'speedometer', tint: 'orange', value: '$186 too fast' })]),
+    sec('Needs a Look', [nl('4 charges', 'plan-charge', { icon: 'exclamationmark.triangle', tint: 'orange', detail: '2 with no category, 2 look off' }), nl('Week in Money', 'plan-money-week', { icon: 'calendar' })]),
+    sec('Watch', [{ t: 'hdrbtn', text: 'All Categories', link: 'plan-categories' }, bar('Household', '$22 over', 100, 'red'), bar('Eating Out', '$165 of $250', 66, 'orange', '$85 left · slow down', 'plan-category')]),
+    sec('Owed on Cards · $1,559', [nl('Blue Card', 'plan-card', { detail: '$980 due Sun, Jan 17', value: '$1,194' }), nl('Travel Card', '', { detail: '$365 due Wed, Jan 27', value: '$365' })], 'Updated today at 6:10 AM.'), tabs5('Budget')], C);
+  S('plan-categories', 'All categories', 'phone', PLAN, [push('All Categories', [], false),
+    sec('This Month', [bar('Household', '$212 of $190', 100, 'red', '$22 over'), bar('Eating Out', '$165 of $250', 66, 'orange', '$85 left · slow down', 'plan-category'), bar('Groceries', '$490 left', 39, 'green'), bar('Fun', '$130 left', 35, 'green'), bar('Gas', '$112 left', 30, 'green')]),
+    sec('Already Planned', [lab('Bills and Yearly', '$1,420 of $2,290'), lab('Set-Aside', '$400 of $400')]), tabs5('Budget')], C);
+  S('plan-category', 'One category', 'phone', PLAN, [push('Eating Out', [], false),
+    sec('', [{ t: 'stat', value: '$85', unit: 'left of $250', right: '20 days', soft: true, pct: 66, tint: 'orange', note: 'About $4 a day until Jan 31' }]),
+    sec('This Month · $165', [row('Corner Bistro', { detail: 'Sun, Jan 10', value: '$62', link: 'plan-charge' }), row('Noodle House', { detail: 'Fri, Jan 8', value: '$41', link: 'plan-charge' }), row('Pizza Night', { detail: 'Tue, Jan 5', value: '$38', link: 'plan-charge' }), row('Coffee Cart', { detail: 'Sat, Jan 2', value: '$24', link: 'plan-charge' })]),
+    sec('Earlier Months', [bar('December', '$238 of $250', 95, 'green'), bar('November', '$271 of $250', 100, 'red', '$21 over')]), sec('', [btn('Change the Target', 'slider.horizontal.3')]), tabs5('Budget')], C);
+  S('plan-card', 'One card', 'phone', PLAN, [push('Blue Card', [], false),
+    sec('', [{ t: 'stat', value: '$1,194', unit: 'owed now' }, row('Statement', { detail: 'Due Sun, Jan 17', value: '$980' }), lab('New since the statement', '$214')]),
+    sec('Payment', [row('Checking covers it', { icon: 'checkmark.circle.fill', tint: 'green', detail: '$2,240 left after it’s paid' }), sw('Remind Me', true, '2 days before it’s due'), btn('I’ve Paid It', 'checkmark')], 'You pay in the bank’s own app. Engage only reads and can never move money.'), tabs5('Budget')], C);
+  S('plan-charge', 'One charge at a time', 'sheet', PLAN, [nav('1 of 4', [bt('Close', 'back', 'left'), bt('Skip')], false),
+    txt('$43', 'digits', { align: 'center' }), txt('Garden Depot', 'title2', { align: 'center', bold: true }), txt('Sat, Jan 9 · Blue Card', 'subheadline', { align: 'center', tint: 'secondary' }),
+    sec('What Was It?', [chips('Household', 'Household', 'Yard', 'Groceries', 'Fun', 'Gift', 'Other')], 'Last time you chose Household.'),
+    sec('', [sw('Always Use This', true, 'For every charge from Garden Depot'), btn('Split It', 'divide'), btn('Add a Note', 'square.and.pencil'), btn('Make a To-Do', 'checklist', 'add-todo')]), cta('Looks Right', 'checkmark', 'back', { full: true })]);
+  S('plan-money-week', 'The week, wrapped up', 'sheet', PLAN, [nav('Week in Money', [save('Done')], false),
+    sec('Jan 6 to 12', [{ t: 'stat', value: '$312', unit: 'spent', right: '$28 under usual', soft: true }, row('A steady week. Eating out was the biggest change.')]),
+    sec('Where It Went', [bar('Groceries', '$118', 38, 'accent', 'Usually $150'), bar('Eating Out', '$103', 33, 'orange', 'Usually $60'), bar('Gas', '$48', 15, 'accent', 'Usually $50'), bar('Household', '$43', 14, 'accent', 'Usually $80')]),
+    sec('One Thing for Next Week', [chips('Cook at home Friday', 'Cook at home Friday', 'No eating out', 'Nothing')], 'Shows in Do Today on Friday.')]);
+  S('plan-banks', 'Banks and cards', 'sheet', PLAN, [push('Banks and Cards', [], false),
+    sec('Connected', [row('First Bank', { icon: 'building.columns', detail: 'Checking, savings', value: '6:10 AM' }), row('Blue Card', { icon: 'creditcard', value: '6:10 AM' }), row('Travel Card', { icon: 'exclamationmark.triangle', tint: 'orange', detail: 'Sign in again to keep it up to date', badge: 'Sign In', bst: 'gray button' })]),
+    sec('', [btn('Connect a Bank or Card', 'plus'), nl('How to Set This Up', 'setup-steps', { icon: 'list.number' })], 'You sign in on Plaid’s own page. Kel Engage never sees your bank password, and can never move money.')]);
+
+  group = 'Planned: Household';
+  S('plan-home', 'The Home List', 'phone', PLAN, [push('Home', [bb('slider.horizontal.3', 'plan-home-lists')], false), chips('Everyone', 'Everyone', 'You · 2', 'Robin · 1'),
+    sec('Needs Someone', [chk('Book the plumber', 'Past due · since Saturday', { badge: 'I’ll Do It', bst: 'gray button' })], '', { headerRight: '1', headerTint: 'orange' }),
+    sec('Today', [chk('Take the bins out', 'Every Monday', ME), chk('Feed the cat', 'Every day', RO)]),
+    sec('This Week', [chk('Change the furnace filter', 'Wed · every 3 months', ME), btn('Add for Home', 'plus', 'plan-home-add')]),
+    sec('', [nl('Kids’ Chores', 'plan-kids-adult', { icon: 'star', detail: '2 of 3 done today' })], 'Shared in Apple Reminders. Updated just now.'), tabs5('Actions')], C);
+  S('plan-home-add', 'Add for Home', 'sheet', PLAN, [sheet('Add for Home', save('Add')), sec('', [{ t: 'field', ph: 'What needs doing?', text: 'Clean the gutters' }]),
+    sec('Who Has It?', [chips('Robin', 'No one yet', 'You', 'Robin')], 'Goes on the list you share with Robin. It shows on Robin’s phone in Reminders.'),
+    sec('When?', [chips('This weekend', 'Any time', 'Today', 'This weekend', 'Pick a day'), pick('Repeat', 'Every 6 months')])]);
+  S('plan-home-lists', 'Home Lists', 'sheet', PLAN, [sheet('Home Lists', save('Done')),
+    sec('From Apple Reminders', [pick('No one yet', 'Home'), pick('You', 'Home – Me'), pick('Robin', 'Home – Robin'), btn('Add a Person', 'plus')], 'One shared list each. Share a list once in Apple’s Reminders app; Kel Engage never invites anyone.'),
+    sec('Regular Jobs to Start With', [sw('Furnace filter', true, 'Every 3 months'), sw('Smoke alarm test', true, 'Every 6 months'), sw('Clean the dryer vent', false, 'Every year')], 'Nothing is added until you tap Done.'),
+    sec('', [nl('How to Set This Up', 'setup-home', { icon: 'list.number' })])]);
+  S('plan-kids-adult', 'Kids’ Chores', 'phone', PLAN, [push('Kids’ Chores', [], false),
+    sec('Today', [row('Brush teeth', { lead: 'check', detail: 'Ellis · confirmed 7:50 AM' }), row('Toys in the box', { lead: 'check', detail: 'Ellis · confirmed 5:15 PM' }), chk('Clothes in the basket', 'Ellis')], 'A grown-up confirms each one on the iPad. Done chores show here when the iPad is next online.'),
+    sec('', [btn('Add a Chore', 'plus')]), sec('Later', [row('Block games until chores are done', { icon: 'hourglass', tint: 'gray', look: 'secondary', detail: 'After tracking has worked for a while' })]), tabs5('Actions')], C);
+  S('plan-kids', 'The iPad app · picture chores', 'cover', PLAN, [{ t: 'spacer', h: 40 }, txt('Ellis', 'title', { align: 'center', bold: true }), { t: 'spacer', h: 20 },
+    { t: 'symbol', icon: 'shippingbox.fill', size: 190, tint: 'orange' }, { t: 'spacer', h: 20 }, txt('Toys in the box', 'title2', { align: 'center', bold: true }), { t: 'spacer', h: 20 },
+    cta('I Did It', 'star.fill', 'plan-kids-confirm', { full: true }), { t: 'spacer', h: 20 }, txt('★ ★ ☆', 'title', { align: 'center', tint: 'orange' })]);
+  S('plan-kids-confirm', 'The iPad app · a grown-up confirms', 'cover', PLAN, [{ t: 'spacer', h: 90 }, { t: 'symbol', icon: 'hand.thumbsup.fill', size: 150, tint: 'green' }, { t: 'spacer', h: 20 },
+    txt('Show a grown-up', 'title', { align: 'center', bold: true }), { t: 'spacer', h: 20 }, brd('Grown-Up: Press and Hold', 'checkmark', 'plan-kids', { full: true }), { t: 'button', text: 'Not Yet', style: 'plain', link: 'plan-kids', full: true }]);
+
+  group = 'Planned: Home Security';
+  S('plan-shut', 'Is the house shut?', 'phone', PLAN, [push('Is the House Shut?', [bb('slider.horizontal.3', 'plan-check')], false),
+    sec('', [{ t: 'gauge', pct: 67, text: '4/6', title: 'Not yet', detail: 'Checked just now', tint: 'orange', size: 84 }]),
+    sec('To Settle', [dev('Back door', 'door.left.hand.open', 'Open', 'orange'), chk('Upstairs windows', 'No sensor. Look, then tap.')]),
+    sec('Done', [dev('Front door', 'lock.fill', 'Locked', 'green', { link: 'plan-lock' }), dev('Garage door', 'door.garage.closed', 'Closed'), dev('Basement window', 'window.vertical.closed', 'Closed'), row('Stove off', { lead: 'check', value: 'You, 9:36 PM' })]),
+    sec('', [btn('Check Again', 'arrow.clockwise', 'plan-shut-done'), nl('Walk-Bys', 'plan-walkbys', { icon: 'figure.walk' }), nl('House Alerts', 'plan-alerts', { icon: 'bell' })]), tabs5('Today')], C);
+  S('plan-shut-done', 'Shut', 'phone', PLAN, [push('Is the House Shut?', [bb('slider.horizontal.3', 'plan-check')], false), { t: 'spacer', h: 30 }, { t: 'symbol', icon: 'checkmark.shield.fill', size: 96, tint: 'green' },
+    txt('Shut at 9:40 PM', 'title', { align: 'center', bold: true }), txt('All 6 were checked then.', 'body', { align: 'center', tint: 'secondary' }),
+    sec('', [btn('Check Again', 'arrow.clockwise', 'plan-shut')], 'After 15 minutes this screen goes gray and asks you to check again. It never stays green on an old answer.'), tabs5('Today')]);
+  S('plan-check', 'What to check', 'sheet', PLAN, [push('What to Check', [], false),
+    sec('Read by Sensors', [sw('Front door', true, 'Should be locked'), sw('Back door', true, 'Should be closed'), sw('Garage door', true, 'Should be closed')]),
+    sec('By Eye', [row('Upstairs windows', { trail: 'line.3.horizontal' }), row('Stove off', { trail: 'line.3.horizontal' }), btn('Add Something to Look At', 'plus')]),
+    sec('Remind Me', [sw('Before bed', true), date('Time', '9:30 PM')], 'It says “time to check”, never “all shut”.'), sec('', [nl('How to Set Up a Camera', 'setup-camera', { icon: 'list.number' })])]);
+  S('plan-alerts', 'House alerts', 'sheet', PLAN, [push('House Alerts', [], false),
+    sec('Right Away', [{ ...sw('Someone is at the door', true, 'Outdoor camera'), link: 'plan-door' }, sw('A door opens at night', true, '10 PM to 6 AM'), sw('A door opens while you’re out', true, 'After you tap Leaving'), sw('A door is left open', true, 'After 10 minutes'), sw('A water leak', true, 'Needs a leak sensor'), sw('The smoke alarm is sounding', false, 'Nothing can send this yet. The alarm itself comes first.')]),
+    sec('Record Only', [sw('Someone walks by', true, 'No alert. A battery camera can miss some.')]),
+    sec('', [{ ...sw('Tell me if the house goes quiet', true, 'After 5 minutes with no word from home'), link: 'plan-quiet' }])]);
+  S('plan-door', 'Someone at the door', 'phone', PLAN, [push('Front Door', [], false), top('Someone is at the front door', '7:42 PM · still there', 'figure.stand', 'orange'), { t: 'image', h: 226, cap: 'Live from home' },
+    sec('What Happened', [lab('Person stepped onto the porch', '7:42 PM'), dev('Front door', 'lock.fill', 'Locked', 'green', { detail: 'Lock last read 20 seconds ago', link: 'plan-lock' })]),
+    sec('', [btn('Play From the Start', 'play.fill'), btn('Quiet This Door for an Hour', 'bell.slash')], 'Recording goes on while alerts are quiet.')]);
+  S('plan-walkbys', 'Walk-bys', 'phone', PLAN, [push('Walk-Bys', [], false), segs(0, ['Today', ''], ['Yesterday', ''], ['Week', '']), { t: 'image', h: 226, cap: '3:15 PM · one person' },
+    sec('Today', [nl('3:15 PM', '', { icon: 'figure.walk', detail: 'One person · 12 seconds' }), nl('1:02 PM', '', { icon: 'figure.walk', detail: 'Two people · 20 seconds' })], 'None of these sent an alert. They’re deleted after 14 days unless you keep one.')]);
+  S('plan-lock', 'Front door lock', 'phone', PLAN, [push('Front Door', [], false), top('Locked', 'Read from the lock 20 seconds ago', 'lock.fill', 'green'), sec('', [lab('Battery', 'OK'), lab('Answering', 'Yes')]),
+    sec('', [row('Unlock…', { look: 'destructive', icon: 'lock.open', link: 'plan-unlock' })], 'Unlocking asks for Face ID and names the door. It’s never offered from an alert, a widget or the watch. Not in the first version.')]);
+  S('plan-unlock', 'Unlock?', 'dialog', PLAN, [pop('Unlock the front door?', 'Face ID confirmed it’s you.\nThe door will stay unlocked until someone locks it.', no, { text: 'Unlock', style: 'destructive', link: 'back' })]);
+  S('plan-quiet', 'The house went quiet', 'phone', PLAN, [push('House', [], false), top('Can’t tell right now', 'No word from home since 2:10 PM', 'questionmark.circle.fill', 'gray'),
+    sec('Last Known · 2:10 PM', [row('Front door', { icon: 'lock', tint: 'gray', look: 'secondary', value: 'Was locked' }), row('Back door', { icon: 'door.left.hand.closed', tint: 'gray', look: 'secondary', value: 'Was closed' })], 'These are old. Any of them may have changed.'),
+    sec('Still Working Without This', [row('Smoke and CO alarms', { icon: 'smoke.fill', tint: 'secondary', detail: 'They sound by themselves' }), row('Door locks', { icon: 'lock.fill', tint: 'secondary', detail: 'Keypad and key work as usual' })])]);
 
   group = 'Widgets and Live Activity';
   const W1 = 'KelEngageWidgets/SoulWidget.swift', W2 = 'KelEngageWidgets/RunLiveActivity.swift';

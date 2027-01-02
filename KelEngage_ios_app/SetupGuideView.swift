@@ -26,7 +26,14 @@ struct SetupGuideView: View {
                                 } else if count > 0 {
                                     Text("\(count) of \(guide.steps.count)")
                                 }
-                            } label: { Label(guide.title, systemImage: guide.icon) }
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(guide.title)
+                                        if guide.isBeingBuilt { Text("Still being built").font(.footnote).foregroundStyle(.secondary) }
+                                    }
+                                } icon: { Image(systemName: guide.icon) }
+                            }
                         }
                     }
                 } header: { Text(part.rawValue) } footer: { Text(part.note) }

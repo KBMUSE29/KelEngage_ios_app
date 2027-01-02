@@ -1,6 +1,9 @@
-New in the next build:
-- Settings, Setup Guide: every step you have to do by hand, with links and names to copy, and ticks to keep your place. It covers a new iPhone,
-  the watch, Google Drive, the server, Plaid, Kroger, meal estimates and TestFlight.
+New in build 31:
+- Settings, Setup Guide: every step you have to do by hand, with links and names to copy, and ticks to keep your place. The first part is for
+  each iPhone. The rest covers your server, Plaid, Kroger, meal estimates and TestFlight, and what's left before the app could be sold.
+- Your Home, in the same guide: The Home List, chores on a child's iPad, an outdoor camera, and door and leak sensors.
+- Guides marked Still being built are for features that aren't in the app yet. You can read ahead or wait.
+- Please check: open Settings, Setup Guide, Outdoor Camera. Tick a step, close the app, and see that the tick is still there.
 
 New in build 30:
 - Put lists in your own order right where they are: touch and hold a row, then drag it. Works for to-dos, Next Action, projects, project steps,

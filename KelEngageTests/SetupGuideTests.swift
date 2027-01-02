@@ -25,6 +25,21 @@ import Testing
         #expect(fresh.map { $0.steps.map(\.id) } == guides.map { $0.steps.map(\.id) })
     }
 
+    /// What someone who buys the app has to do must never need GitHub, a server or a secret key.
+    @Test func everyonesStepsNeedNoServerKeys() {
+        let mine = guides.filter(\.part.isForEveryone)
+        #expect(Set(["homelist", "kids", "camera", "sensors"]).isSubset(of: mine.map(\.id)))
+        for step in mine.flatMap(\.steps) {
+            #expect(!step.text.contains("GitHub") && step.link?.url.contains("github.com") != true && step.copy.isEmpty, "\(step.id)")
+        }
+    }
+
+    @Test func whatIsStillBeingBuiltSaysSo() {
+        let building = guides.filter(\.isBeingBuilt)
+        #expect(Set(building.map(\.id)) == ["homelist", "kids", "sensors", "plaid", "store"])
+        #expect(building.allSatisfy { $0.note != nil })
+    }
+
     @Test func ticksAreKeptAndStartOverClearsOnlyItsOwn() {
         let a = guides[0], b = guides[1]
         let done: Set = [a.key(a.steps[0]), a.key(a.steps[1]), b.key(b.steps[0])]

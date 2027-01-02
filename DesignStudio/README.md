@@ -41,7 +41,8 @@ The design saves itself to `~/Library/Application Support/Kel Engage Studio/`, n
 
 - `Studio.swift`: the window, menus, saving, pictures and SF Symbols. `build.sh` compiles it.
 - `web/library.js`, `web/screens.css`: the parts, and how they look.
-- `web/screens.js`: the apps' screens as they are today, with **made-up data only**.
+- `web/screens.js`: the apps' screens as they are today, with **made-up data only**. Features named "Planned: …" hold what Kel picked but isn't built yet;
+  when one is built, move its screens to the feature it belongs to and name their Swift file.
 - `web/app.js`, `web/app.css`: the canvas.
 - `web/organize.js`: features, Tidy Up, search, dragging flow lines, and the pictures that stand in for phone screens while they're small or
   the canvas is moving (`web/painter.html` draws them; kept in `pictures/` beside the design, made again for each new build).
