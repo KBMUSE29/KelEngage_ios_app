@@ -3,6 +3,7 @@ import BackgroundTasks
 import EventKit
 import Foundation
 import UIKit
+import WidgetKit
 
 /// Brings everything up to date in the right order: the lists, what Kel Engage asked this phone to add, the calendar
 /// copy, the reminders and the notifications. Runs when the app opens, when Calendar or Reminders change, after a
@@ -43,7 +44,22 @@ final class AppSync {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             self?.sendToWatch()
+            self?.writeTodayWidget()
         }
+    }
+
+    /// What the Today widget shows: the Now card's pick, then the next one.
+    func writeTodayWidget() {
+        let copy = AppServices.storeCopy
+        guard upload.usesDeviceToken, !copy.notAllowed else { if TodayWidgetState.clear() { WidgetCenter.shared.reloadTimelines(ofKind: TodayWidgetState.widgetKind) }; return }
+        guard copy.isComplete, let now = copy.now(busy: calendar.busyToday()), let lists = copy.ask("actions", as: ActionsLists.self) else { return }
+        let byID = Dictionary((lists.next_five + lists.all_todos).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), day = ISO8601.localDay()
+        let ids = [now.pick?.id].compactMap { $0 } + now.order.filter { $0 != now.pick?.id }
+        let items = ids.prefix(2).compactMap { byID[$0] }.map { item in
+            TodayWidgetState.Item(id: item.id, title: item.title, detail: [item.due.map { $0 < day ? "Past due" : $0 == day ? "Due today" : "Due \(DayText.short($0) ?? $0)" } ?? item.project, item.minutes.map(DayText.minutes)].compactMap { $0 }.joined(separator: " · "))
+        }
+        let left = today.calories(live: copy.ask("today", as: StoreToday.self)?.calories).left
+        if TodayWidgetState(day: day, items: items, caloriesLeft: left.map { Int($0.rounded()) }).save() { WidgetCenter.shared.reloadTimelines(ofKind: TodayWidgetState.widgetKind) }
     }
 
     private func logIntervals() {
@@ -94,7 +110,9 @@ final class AppSync {
             hearSets()
             await AppServices.dailyCalories.sync(health: AppServices.healthStore, copy: AppServices.storeCopy)
             sendToWatch()
+            if !FocusTimer.shared.unsaved.isEmpty { await FocusTimer.shared.flush { try await AppServices.storeCopy.save($0) } }
         }
+        writeTodayWidget()
         await syncApple()
         await syncNotifications()
         await SoulCardSync.refresh(api: upload.companion, usesDeviceToken: upload.usesDeviceToken)
@@ -120,7 +138,7 @@ final class AppSync {
         } while runAgain
     }
 
-    private func syncNotifications() async {
+    func syncNotifications() async {
         let dates = notifications.settings.importantDates ? calendar.importantDates(calendarID: notifications.settings.importantCalendarID) : []
         await notifications.reschedule(snapshot: lists, isCheckedOff: today.isCheckedOff, calendarDates: dates)
     }

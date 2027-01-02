@@ -52,6 +52,9 @@ struct TrendsData: Decodable {
     let calorie_target: Double?, protein_target: Double?
     let average_calories: Double?
     let logged_days: Int
+    /// Each chart in a plain sentence, and every day with exercise.
+    struct Says: Decodable { let calories: String, protein: String, burned: String }
+    let says: Says, active: [Point]
 }
 
 struct TrainingWeek: Decodable {
@@ -115,7 +118,10 @@ enum Num {
 // MARK: - Logger's day
 
 struct DayLogView: View {
-    @State private var day = ISO8601.localDay()
+    @State private var day: String
+
+    /// Search opens the day something was logged on.
+    init(day: String = ISO8601.localDay()) { _day = State(initialValue: day) }
 
     var body: some View {
         DayLogPage(day: day, move: move)

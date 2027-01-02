@@ -173,6 +173,20 @@ struct AddTaskSheet: View {
     @State private var id = StoreCopy.newID("t")
     @FocusState private var isFocused: Bool
 
+    /// The day and time at the end of what's typed; a tap sets them, so nothing is guessed into the to-do.
+    private struct Heard: Decodable {
+        let title: String, due: String?, minutes: Double?
+        var label: String {
+            let today = ISO8601.localDay()
+            let day = due.map { $0 == today ? "Today" : $0 == Days.adding(1, to: today) ? "Tomorrow" : DayText.short($0) ?? $0 }
+            return "Set " + [day, minutes.map(DayText.minutes)].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+    private var heard: Heard? {
+        guard source == .todo, form.project_id.isEmpty, form.title.contains(" ") else { return nil }
+        return copy.ask("readTodo", form.title, as: Heard.self).flatMap { $0.due == nil && $0.minutes == nil ? nil : $0 }
+    }
+
     private var briefing: String? { if case .briefing(let ref) = source { ref } else { nil } }
     private var isEmpty: Bool { form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -181,6 +195,12 @@ struct AddTaskSheet: View {
             Form {
                 Section {
                     TextField(source == .todo || briefing != nil ? "To-do" : "Step", text: $form.title, axis: .vertical).focused($isFocused)
+                    if let heard = heard {
+                        Button { form.title = heard.title; if let due = heard.due { form.due = due }; if let m = heard.minutes { form.minutes = m } } label: {
+                            Label(heard.label, systemImage: "wand.and.stars")
+                        }
+                        .accessibilityHint("Sets it and takes the words out of the title")
+                    }
                     if let problem { Text(problem).foregroundStyle(.red) }
                 } footer: {
                     if options?.already == true { Text("This is already on your list.").foregroundStyle(.orange) }

@@ -39,6 +39,15 @@ private struct TodayPage: View {
     @State private var soul = DerivedModel<SoulData>("soul")
     @State private var soulCard = SoulWidgetState.load().card
     @State private var events: [String: [WeekView.Item]] = [:]
+    /// The one thing to do now, and the order of the rest. Worked out again when the lists, the minute or Not Now change.
+    @State private var now: NowData?
+    @State private var memory = DayMemory.shared
+    /// Tonight is put aside for the day's list until the page is opened again.
+    @State private var showsDay = false
+    @State private var isEvening = Evening.isNow()
+    @State private var page: Page?
+    @AppStorage(Evening.key) private var eveningHour = Evening.standard
+    private enum Page: String, Identifiable { case fits, journal; var id: String { rawValue } }
     @AppStorage("bodySection") private var bodySection = BodySection.meals
 
     var body: some View {
@@ -56,8 +65,17 @@ private struct TodayPage: View {
                     list
                 }
             }
-            .navigationTitle("Today")
+            .navigationTitle(isTonight ? "Tonight" : "Today")
             .appPage()
+            .toolbar {
+                if readsStore { ToolbarItem(placement: .topBarTrailing) { Button("Search", systemImage: "magnifyingglass") { AppRouter.shared.sheet = .search } } }
+            }
+            .sheet(item: $page) { which in
+                switch which {
+                case .fits: WhatFitsSheet()
+                case .journal: JournalWriteView()
+                }
+            }
             .navigationDestination(item: $shortcut) { place in
                 switch place {
                 case .briefing: BriefingView()
@@ -81,6 +99,7 @@ private struct TodayPage: View {
         AppRouter.shared.sheet = nil
         switch place {
         case .meal: sheet = .meal
+        case .addTodo: sheet = .todo
         case .scan: sheet = .scan
         case .review: sheet = nil; shortcut = .review
         case .week: sheet = nil; shortcut = .week
@@ -95,7 +114,14 @@ private struct TodayPage: View {
             if let problem = store.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
-            if let news { briefingRow(news) } else { comingUp }
+            if isTonight, let lists = actions.lists {
+                tonight(lists)
+            } else if let item = nowItem, let now {
+                // The briefing comes after what to do now.
+                Section("Now") { LeavingForEach(items: [item]) { NowCard(item: $0, why: now.pick?.why ?? "", canSkip: now.order.count > 1) { withAnimation { memory.skip(item.id, on: dayToday); think() } } } }
+            }
+            if !isTonight, let news { briefingRow(news) }
+            if !isTonight, news == nil, nowItem == nil { comingUp }
             Section {
                 Button { bodySection = .meals; open(.body) } label: {
                     CaloriesCard(calories: store.calories(live: today?.calories))
@@ -104,9 +130,17 @@ private struct TodayPage: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Body")
                 Button("Log Food", systemImage: "fork.knife") { sheet = .meal }
+                if readsStore, actions.lists != nil { Button("What Fits?", systemImage: "questionmark.circle") { page = .fits } }
             }
             if reviewIsDue { Section { reviewRow } }
-            doToday
+            if !isTonight { doToday }
+            if nowItem != nil, news == nil { comingUp }
+            if canBeTonight {
+                Section {
+                    if memory.isClosed(dayToday) { Label("The day is closed. Sleep well.", systemImage: "moon.stars").foregroundStyle(.secondary) }
+                    Button(isTonight ? "Show Today’s List" : "Show Tonight", systemImage: isTonight ? "list.bullet" : "moon.stars") { withAnimation { if isTonight { showsDay = true } else { showsDay = false; memory.open() } } }
+                }
+            }
             followUp
             if uploadStore.usesDeviceToken {
                 Section {
@@ -130,7 +164,8 @@ private struct TodayPage: View {
             reload()
         }
         .task { if uploadStore.usesDeviceToken { await copy.refresh() } }
-        .onAppear(perform: reload)
+        .onAppear { showsDay = false; reload() }
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); think() } }
         .onChange(of: copy.revision, initial: true) {
             live.update(copy: copy)
             actions.update(copy: copy)
@@ -140,7 +175,36 @@ private struct TodayPage: View {
             projects.update(copy: copy)
             waiting.update(copy: copy)
             soul.update(copy: copy)
+            think()
         }
+    }
+
+    // MARK: Now and Tonight
+
+    /// Nil before this iPhone may save: then the day shows as one list.
+    private var nowItem: ActionsLists.Item? {
+        guard readsStore, storeSave != nil, !isTonight, let id = now?.pick?.id else { return nil }
+        return item(id)
+    }
+    private func item(_ id: String) -> ActionsLists.Item? { actions.lists.flatMap { l in l.next_five.first { $0.id == id } ?? l.all_todos.first { $0.id == id } } }
+
+    private func think() {
+        isEvening = Evening.isNow(starts: eveningHour)
+        #if os(iOS)
+        now = readsStore && copy.isComplete ? copy.now(busy: calendar.busyToday()) : nil
+        #endif
+    }
+
+    private var canBeTonight: Bool { isEvening && readsStore && storeSave != nil && actions.lists != nil }
+    private var isTonight: Bool { canBeTonight && !showsDay && !memory.isClosed(dayToday) }
+
+    private func tonight(_ lists: ActionsLists) -> some View {
+        let open = lists.all_todos.filter { ($0.due ?? "9") <= dayToday }.sorted { ($0.due ?? "") < ($1.due ?? "") }
+        let soon = lists.all_todos.filter { ($0.due ?? "9") <= tomorrow }, rest = lists.next_five.filter { n in !soon.contains { $0.id == n.id } }
+        let event = events[tomorrow]?.first.map { $0.time == "All day" ? $0.title : "\($0.title) at \($0.time)" }
+        let canWrite = GoogleAccount.shared.isSignedIn && soul.lists?.allowed == true
+        return TonightSections(open: open, choices: soon + rest, practice: soul.lists?.allowed == true ? soul.lists?.practice : nil, prompt: soulCard?.today == dayToday ? soulCard?.prompt : nil,
+                               calories: store.calories(live: today?.calories), event: event, write: canWrite ? { page = .journal } : nil) { withAnimation { memory.close(dayToday) } }
     }
 
     // MARK: Do Today
@@ -163,7 +227,9 @@ private struct TodayPage: View {
         let undated = lists == nil ? Array(todos.filter { $0.due == nil }.prefix(max(0, 3 - due.count))) : []
         let shown = Array(due.prefix(Self.most)) + undated
         let plan = today?.plan ?? store.plan()
+        let pick = nowItem?.id, mind = readsStore ? copy.ask("mindToday", as: MindToday.self) : nil
         return Section {
+            if let text = now?.too_full, pick != nil { Label(text, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
             if let focus = lists?.focus, !focus.isEmpty {
                 Button { shortcut = .review } label: {
                     Label(focus, systemImage: "scope").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -174,9 +240,9 @@ private struct TodayPage: View {
             if let lists, storeSave != nil {
                 // The circle checks it off; the words open its details.
                 let byID = Dictionary(lists.all_todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                LeavingForEach(items: shown.compactMap { byID[$0.id] }) { ActionRow(item: $0) }
+                LeavingForEach(items: shown.compactMap { $0.id == pick ? nil : byID[$0.id] }) { ActionRow(item: $0) }
                 moreDue(due.count)
-                LeavingForEach(items: Array(next.prefix(Self.most))) { ActionRow(item: $0, showsProject: true) }
+                LeavingForEach(items: next.prefix(Self.most).filter { $0.id != pick }) { ActionRow(item: $0, showsProject: true) }
             } else {
                 LeavingForEach(items: shown) { todo in todoRow(todo) }
                 moreDue(due.count)
@@ -188,13 +254,16 @@ private struct TodayPage: View {
                 }
             }
             ForEach(plan) { trainingRow($0) }
+            if let mind, !mind.left.isEmpty { LinkRow(title: mind.left.formatted(.list(type: .and)), detail: "Mind", systemImage: "brain.head.profile") { open(.mind) } }
             practiceRow
             if shown.isEmpty && next.isEmpty && plan.isEmpty { Text("Nothing due. Enjoy the day.").foregroundStyle(.secondary) }
             Button("Add To-Do", systemImage: "plus") { sheet = .todo }
             DoneTodayRows(items: lists?.done ?? [])
         } header: {
             HStack {
-                Text("Do Today")
+                if pick != nil, let now {
+                    Text("Then" + (now.then_minutes > 0 ? " · \(DayText.time(now.then_minutes))" : ""))
+                } else { Text("Do Today") }
                 Spacer()
                 if uploadStore.usesDeviceToken {
                     Button("All Actions") { open(.actions) }.font(.subheadline).textCase(nil)
@@ -348,6 +417,7 @@ private struct TodayPage: View {
         #if os(iOS)
         events = WeekView.events(on: [dayToday, tomorrow], calendar: calendar)
         #endif
+        think()
     }
 
     /// The store's lists, when this iPhone may read them and they have loaded.
@@ -375,7 +445,7 @@ struct CaloriesCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(calories.total, format: .number.precision(.fractionLength(0)))
-                    .font(.largeTitle.bold().monospacedDigit())
+                    .font(.largeTitle.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.5).layoutPriority(1)
                 Text(calories.target.map { "of \(Self.number($0)) cal" } ?? "cal").foregroundStyle(.secondary)
                 Spacer()
                 if let left = calories.left {
@@ -473,7 +543,7 @@ struct FreshnessFooter: View {
         Section {
         } footer: {
             if let at = storeUpdated {
-                Text("Updated \(at, format: .relative(presentation: .named)) from Kel Engage's shared store. Pull down to refresh.")
+                Freshness(at: at)
             } else if let at = store.snapshot?.atDate {
                 Text("Lists as of \(at, format: .relative(presentation: .named)). They update when Kel Engage is open.")
             } else {

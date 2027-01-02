@@ -37,13 +37,15 @@ shows each run's route (MapKit) and heart-rate samples, and uploads runs to Kel 
     paired with a code), events Kel Engage asks for, and the Kel Engage reminders list.
   - `ReminderPlan.swift`, `NoticePlan.swift`, `CalendarMirror.swift`, `Days.swift` — the rules, plain and tested.
   - `NotificationScheduler.swift` — local notifications; birthdays from Contacts never leave the phone.
+- `Now/` — the Now card, Tonight, the hold menu, Search, What Fits, Patterns, the race goal, Nudge, the focus timer and the
+  notification buttons; the rules are in `Store/derive-now.js`. Not Now, tomorrow's first thing and Close the Day stay on this iPhone.
 - `Apple/SoulCardSync.swift` — fetches the Soul widget's card (`GET /api/soul-card`, needs the iPhone paired and its Soul
   widget switch on, on the work page) into the App Group for the widget.
 - `Routes/RouteUpload.swift`, `Routes/RunLiveActivity.swift` — saved routes go to the Companion (`POST /api/routes`,
   queued while offline) for Kel Engage's Trends › Planned routes; the run guide's Live Activity (Lock Screen and
   Dynamic Island: distance run, time, next turn, Off route).
 - `../KelEngageWidgets/` — widget extension (`KelEngageWidgetsExtension`, iPhone only): the Soul widget (small, medium,
-  Lock Screen) and the run Live Activity. `../PhoneShared/` compiles into both the app and this extension.
+  Lock Screen), the Today widget, and the run and focus timer Live Activities. `../PhoneShared/` compiles into both the app and this extension.
 - `../TestFlight/WhatToTest.en-US.txt` — the note TestFlight shows; paste it into App Store Connect with each Mac upload.
 - `../Shared/` — the Companion's models and client, used by the iPhone and watch apps (watchOS 10 APIs only).
 - `../KelEngageTests/` — iPhone unit tests (scheme `KelEngage_ios_app`, any iPhone simulator).

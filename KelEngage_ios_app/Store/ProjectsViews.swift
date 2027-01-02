@@ -252,6 +252,7 @@ struct StepRow: View {
             words.opensTask(step.id)
         }
         .checkOffSwipe(step.id, isDone: step.status == "done")
+        .modifier(TaskMenu(id: step.id, title: step.title, minutes: step.minutes, isStep: true, isPinned: step.pinned == true, isOff: step.status == "done" || step.status == "waiting"))
     }
 
     private var words: some View {
@@ -262,6 +263,7 @@ struct StepRow: View {
                     .strikethrough(step.status == "done")
                     .foregroundStyle(step.status == "done" ? .secondary : .primary)
                     .fontWeight(step.status == "next" ? .semibold : .regular)
+                if let waiting = step.waiting { Text(waiting).font(.caption).foregroundStyle(.orange) }
                 if step.status != "done" {
                     let meta = [step.minutes.map(DayText.minutes), step.places.isEmpty ? nil : step.places.capitalized].compactMap { $0 }
                     if !meta.isEmpty { Text(meta.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
@@ -300,6 +302,7 @@ struct StatusPill: View {
 struct WaitingRow: View {
     let row: WaitingLists.Row
     let soon: Bool
+    @State private var nudging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -315,7 +318,8 @@ struct WaitingRow: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
-        .modifier(WaitingSwipes(id: row.id))
+        .modifier(WaitingSwipes(id: row.id) { nudging = true })
+        .sheet(isPresented: $nudging) { NudgeSheet(row: row) }
     }
 
     private var followUp: String {

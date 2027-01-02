@@ -221,8 +221,17 @@
     all.forEach(function (e) { if (e.type === 'exercise') burned[e.date] = (burned[e.date] || 0) + num(e.caloriesBurned); });
     var cal = KH().trends.dailyNutritionPoints(meals, 'calories').map(function (p) { return { date: p.date, value: p.value, burned: Math.round(burned[p.date] || 0) }; });
     var protein = KH().trends.dailyNutritionPoints(meals, 'protein');
+    // Every day with exercise, also one with no meals logged.
+    var active = Object.keys(burned).filter(function (d) { return burned[d] > 0; }).sort().map(function (d) { return { date: d, value: Math.round(burned[d]) }; });
     var logged = cal.length, avg = logged ? Math.round(cal.reduce(function (n, p) { return n + p.value; }, 0) / logged) : null;
+    function n(v) { return Math.round(v).toLocaleString('en-US'); }
+    var target = hs ? hs.dailyCalorieTarget : 0, off = avg === null || !(target > 0) ? null : avg - target, want = hs ? hs.macroTargets.p : 0, met = protein.filter(function (p) { return want > 0 && p.value >= want; }).length;
     return {
+      says: {
+        calories: avg === null ? '' : 'You averaged ' + n(avg) + ' cal a day' + (off === null ? '' : Math.abs(off) < 25 ? ', right at your target' : ', ' + n(Math.abs(off)) + (off > 0 ? ' over' : ' under') + ' your target') + '.',
+        protein: want > 0 && protein.length ? 'You reached your protein target on ' + met + ' of ' + protein.length + (protein.length === 1 ? ' day.' : ' days.') : '',
+        burned: active.length ? 'You exercised on ' + active.length + ' of ' + range + ' days.' : ''
+      }, active: active,
       range: range, start: start, unit: KH().units.weightUnitLabel(u), weight: weight, goal: goal === null ? null : Math.round(disp(goal) * 10) / 10,
       weight_summary: summary, weight_month: month, calories: cal, protein: protein, calorie_target: hs ? hs.dailyCalorieTarget : null,
       protein_target: hs ? hs.macroTargets.p : null, average_calories: avg, logged_days: logged

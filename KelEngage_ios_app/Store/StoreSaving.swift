@@ -192,6 +192,7 @@ private struct CheckOffSwipe: ViewModifier {
 struct WaitingSwipes: ViewModifier {
     @Environment(\.storeSave) private var save
     let id: String
+    var nudge: () -> Void = {}
 
     func body(content: Content) -> some View {
         if let save {
@@ -200,7 +201,7 @@ struct WaitingSwipes: ViewModifier {
                     Button("Received", systemImage: "tray.and.arrow.down") { save.run(.received(id)) }.tint(.green)
                 }
                 .swipeActions(edge: .trailing) {
-                    Button("Nudged", systemImage: "hand.wave") { save.run(.nudged(id)) }.tint(.blue)
+                    Button("Nudge", systemImage: "hand.wave", action: nudge).tint(.blue)
                     Menu {
                         ForEach([(1, "Tomorrow"), (2, "2 Days"), (7, "1 Week"), (14, "2 Weeks"), (30, "1 Month")], id: \.0) { days, label in
                             Button(label) { save.run(.snooze(id, days: days)) }
@@ -212,7 +213,8 @@ struct WaitingSwipes: ViewModifier {
                 }
                 .contextMenu {
                     Button("Received", systemImage: "tray.and.arrow.down") { save.run(.received(id)) }
-                    Button("Nudged · follow up in a week", systemImage: "hand.wave") { save.run(.nudged(id)) }
+                    Button("Nudge…", systemImage: "hand.wave", action: nudge)
+                    Button("Already Nudged · follow up in a week", systemImage: "hand.wave") { save.run(.nudged(id)) }
                     Menu("Snooze", systemImage: "moon.zzz") {
                         ForEach([(1, "Tomorrow"), (2, "2 Days"), (7, "1 Week"), (14, "2 Weeks"), (30, "1 Month")], id: \.0) { days, label in
                             Button(label) { save.run(.snooze(id, days: days)) }

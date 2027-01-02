@@ -26,6 +26,18 @@ enum AppServices {
     static let sync = AppSync(upload: uploadStore, today: todayStore, calendar: calendarStore, notifications: notifications)
     #endif
 
+    #if os(iOS)
+    /// A save asked for outside the app's screens (the widget, a notification). Kel is told if it couldn't be made.
+    static func saveFromOutside(_ request: StoreCopy.Save, _ what: String) async {
+        do {
+            if !storeCopy.isComplete { await storeCopy.refresh() }
+            _ = try await storeCopy.save(request)
+        } catch { await notifications.tell("Couldn't \(what)", "Open Kel Engage and try again. \(error.localizedDescription)") }
+        sync.writeTodayWidget()
+        await sync.syncNotifications()
+    }
+    #endif
+
     /// Watches for new runs (and their routes) and uploads them. Safe to call more than once.
     static func startAutoSync() {
         healthStore.observeWorkouts {
@@ -50,6 +62,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         WatchLink.shared.start()
         AppServices.routeStore.onChange = { Task { await AppServices.sync.syncRoutes() } }
         UNUserNotificationCenter.current().delegate = self
+        NoticeActions.register()
+        PhoneActions.checkOff = { id in await AppServices.saveFromOutside(.checkOff(id), "check that off") }
+        PhoneActions.focusDone = { await FocusTimer.shared.finish { try await AppServices.storeCopy.save($0) }; AppServices.sync.writeTodayWidget() }
+        PhoneActions.focusMore = { FocusTimer.shared.more() }
         return true
     }
 
@@ -60,6 +76,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.notification.request.identifier.hasPrefix(NoticePlan.idPrefix) else { return }
+        if await NoticeActions.carryOut(response.actionIdentifier, response.notification.request) { return }
         if let place = NoticePlan.place(response.notification.request.identifier) { AppRouter.shared.place = place }
     }
 }

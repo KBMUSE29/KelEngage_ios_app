@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings and Feedback open over the whole app, from any page.
 enum AppSheet: String, Identifiable {
-    case settings, feedback
+    case settings, feedback, search
     var id: String { rawValue }
 }
 
@@ -29,11 +29,13 @@ extension EnvironmentValues {
 /// The + at the bottom right of every page, as in Engage web: a to-do, a meal or another log from anywhere, and Feedback.
 private struct QuickAdd: ViewModifier {
     @State private var sheet: LogSheet?
+    @State private var isScrolling = false
 
     func body(content: Content) -> some View {
         content
             .contentMargins(.bottom, 76, for: .scrollContent)   // the last row scrolls clear of the button
-            .overlay { QuickAddButton(sheet: $sheet) }
+            .onScrollPhaseChange { _, phase in withAnimation(.snappy) { isScrolling = phase.isScrolling } }
+            .overlay { QuickAddButton(sheet: $sheet, isSmall: isScrolling) }
             .logSheets($sheet)
             .storeSaving()
     }
@@ -43,6 +45,8 @@ private struct QuickAddButton: View {
     @Environment(UploadStore.self) private var uploadStore
     @Environment(\.storeSave) private var storeSave
     @Binding var sheet: LogSheet?
+    /// While the page scrolls, so it covers less of it.
+    var isSmall = false
 
     var body: some View {
         VStack {
@@ -69,6 +73,8 @@ private struct QuickAddButton: View {
                         .background(.tint, in: .circle)
                         .contentShape(.circle)
                         .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                        .scaleEffect(isSmall ? 0.6 : 1, anchor: .bottomTrailing)
+                        .opacity(isSmall ? 0.7 : 1)
                 }
                 .menuOrder(.fixed)
                 .accessibilityLabel("Add")

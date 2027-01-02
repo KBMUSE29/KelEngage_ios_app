@@ -40,6 +40,7 @@ final class NotificationScheduler {
     /// Replaces everything scheduled with the current plan. A call during another one makes that one go round again
     /// with the newer lists. iOS isn't asked anything until Kel has turned a notification on.
     func reschedule(snapshot: Snapshot?, isCheckedOff: @escaping (String) -> Bool, calendarDates: [ImportantDate]) async {
+        await NoticeActions.dropFinished(open: Set((snapshot?.due_soon ?? []).map(\.id).filter { !isCheckedOff($0) }))
         guard settings.anyOn || UserDefaults.standard.bool(forKey: Self.scheduledKey) else { return }
         let contacts = settings.importantDates ? await Self.contactDates(today: ISO8601.localDay()) : []
         latest = { [self] in
@@ -56,7 +57,7 @@ final class NotificationScheduler {
 
     private func replaceScheduled(with notices: [NoticePlan.Notice]) async {
         let center = UNUserNotificationCenter.current()
-        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(NoticePlan.idPrefix) }
+        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(NoticePlan.idPrefix) && $0 != FocusTimer.noticeID && !$0.hasPrefix(NoticePlan.tonightPrefix) }
         center.removePendingNotificationRequests(withIdentifiers: old)
         var added = 0
         for notice in notices {
@@ -64,6 +65,10 @@ final class NotificationScheduler {
             content.title = notice.title
             content.body = notice.body
             content.sound = .default
+            if let task = notice.task {
+                content.categoryIdentifier = notice.canMove ? NoticeActions.todo : NoticeActions.step
+                content.userInfo = ["task": task]
+            }
             let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: notice.fire)
             let request = UNNotificationRequest(identifier: notice.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
             if (try? await center.add(request)) != nil { added += 1 }
@@ -76,10 +81,13 @@ final class NotificationScheduler {
 
     /// Says straight away that something Kel created in Kel Engage couldn't be added on this phone.
     func tellAboutFailures(_ titles: [String]) async {
-        guard !titles.isEmpty else { return }
+        if !titles.isEmpty { await tell("Couldn't add to your iPhone", titles.joined(separator: "\n")) }
+    }
+
+    func tell(_ title: String, _ body: String) async {
         let content = UNMutableNotificationContent()
-        content.title = "Couldn't add to your iPhone"
-        content.body = titles.joined(separator: "\n")
+        content.title = title
+        content.body = body
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "kel.failed.\(UUID().uuidString)", content: content, trigger: nil))
     }

@@ -11,6 +11,7 @@
 //       3, 3="Text"      a comment, by its number, with an answer if there's something to say
 //       ink:n1ab         a drawing or a note on the canvas
 //       ask:5="Text"     a question: on a comment, which stays open, or on a screen
+//       layout           tidies the canvas and keeps that as its default layout
 //   --home <folder>      another design, for tests
 const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'), { execFileSync } = require('child_process');
 const args = process.argv.slice(2), h = args.indexOf('--home'), home = h < 0 ? path.join(os.homedir(), 'Library/Application Support/Kel Engage Studio') : args.splice(h, 2)[1];
@@ -43,6 +44,7 @@ if (what === 'read') {
   const batch = { seed, screens: [], comments: [], ink: [], asks: [] }, bare = l => JSON.stringify(l, (k, v) => k === 'id' ? undefined : v), looks = s => bare([s.name, s.kind, s.w, s.h, s.els, s.cls]);
   const comment = n => (was.comments || []).find(c => c.n === +n) || fail(`There's no comment ${n}.`), scr = id => was.screens.find(s => s.id === id);
   for (const item of items) {
+    if (item === 'layout') { batch.layout = true; continue; }
     const [, ask, name, text] = item.match(/^(ask:)?([^=]+)(?:=([\s\S]*))?$/) || fail(`Can't read “${item}”.`);
     if (ask) { if (!text) fail(`${item}: the question is missing.`); batch.asks.push(/^\d+$/.test(name) ? { comment: comment(name).id, text } : scr(name) ? { screen: name, text } : fail(`There's no screen ${name}.`)); }
     else if (/^\d+$/.test(name)) { const c = comment(name); batch.comments.push({ id: c.id, was: JSON.stringify([c.text, c.replies || []]), reply: text }); }
@@ -60,5 +62,5 @@ if (what === 'read') {
   if (batch.screens.length && seed <= (was.seed || 1)) fail(`Raise SEED_VERSION in web/screens.js (it's ${seed}, and the design has ${was.seed || 1}).`);
   const waiting = fs.existsSync(file('finished.json')) ? json(file('finished.json')) : [];
   put(file('finished.json'), JSON.stringify([...waiting, batch], null, 1));
-  console.log(`Listed: ${batch.screens.length} screens, ${batch.comments.length} comments, ${batch.ink.length} drawings, ${batch.asks.length} questions. Studio takes them in when it opens, or within seconds if it's open and idle.`);
-} else console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 15).map(l => l.replace(/^\/\/ ?/, '')).join('\n'));
+  console.log(`Listed: ${batch.screens.length} screens, ${batch.comments.length} comments, ${batch.ink.length} drawings, ${batch.asks.length} questions${batch.layout ? ', and the layout' : ''}. Studio takes them in when it opens, or within seconds if it's open and idle.`);
+} else console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 16).map(l => l.replace(/^\/\/ ?/, '')).join('\n'));

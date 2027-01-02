@@ -166,13 +166,15 @@ private struct TrainingPage: View {
                 Text("No goals yet. Add each thing you're working toward: a race, a build-up, strength, weight or a trip.").foregroundStyle(.secondary)
             }
             ForEach(list) { goal in
-                Button { if canEdit { sheet = .goal(goal.form, new: false) } } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(goal.type_label).font(.caption).foregroundStyle(.secondary)
-                        Text(goal.summary).foregroundStyle(.primary)
-                    }
+                let words = VStack(alignment: .leading, spacing: 2) {
+                    Text(goal.type_label).font(.caption).foregroundStyle(.secondary)
+                    Text(goal.summary).foregroundStyle(.primary)
                 }
-                .disabled(!canEdit)
+                if goal.form.type == "race" {
+                    NavigationLink { RaceView(goal: goal.form, canEdit: canEdit) } label: { words }
+                } else {
+                    Button { if canEdit { sheet = .goal(goal.form, new: false) } } label: { words }.disabled(!canEdit)
+                }
             }
             if canEdit, list.count < week.max_goals ?? 12 {
                 Button("Add Goal", systemImage: "plus") {
@@ -307,7 +309,7 @@ private struct PlanItemSheet: View {
     }
 }
 
-private struct GoalSheet: View {
+struct GoalSheet: View {
     @Environment(\.storeSave) private var save
     @Environment(\.dismiss) private var dismiss
     @State var goal: GoalForm

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable private var feedback = FeedbackCenter.shared
     @AppStorage(DailyCalories.key) private var countsCalories = true
+    @AppStorage(Evening.key) private var evening = Evening.standard
 
     var body: some View {
         NavigationStack {
@@ -20,6 +21,10 @@ struct SettingsView: View {
                     NavigationLink { CalendarSettingsView { await AppServices.sync.run(refreshingLists: false) } } label: {
                         Label("Calendar & Reminders", systemImage: "calendar")
                     }
+                    Picker(selection: $evening) {
+                        Text("Off").tag(0)
+                        ForEach(17...22, id: \.self) { Text("\($0 - 12) PM").tag($0) }
+                    } label: { Label("Tonight Starts", systemImage: "moon.stars") }
                 }
                 Section {
                     Toggle(isOn: $countsCalories) { Label("Active Calories from Health", systemImage: "flame") }

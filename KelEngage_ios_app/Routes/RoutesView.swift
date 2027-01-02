@@ -57,7 +57,7 @@ struct RoutesList: View {
     }
 }
 
-private struct RouteRow: View {
+struct RouteRow: View {
     let route: SavedRoute
 
     var body: some View {

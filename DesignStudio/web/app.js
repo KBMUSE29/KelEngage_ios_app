@@ -949,7 +949,7 @@ const COMMANDS = {
   play: ['Play Flow', () => startPlay()], flow: ['Flow Lines', () => { shownFlow = null; flowMode = { selected: 'all', all: 'off', off: 'selected' }[flowMode]; toast({ selected: 'Flow lines: for what’s selected', all: 'Flow lines: all', off: 'Flow lines: off' }[flowMode]); render(); }],
   dark: ['Dark Appearance', () => { D.dark = !D.dark; render(); saveSoon(); }], largeText: ['Large Text', () => { D.big = !D.big; render(); saveSoon(); }], notes: ['Hide or Show Notes and Comments', () => { D.hideNotes = !D.hideNotes; render(); saveSoon(); }],
   original: ['Show Original', () => { showOriginal = !showOriginal; $('#hint').textContent = showOriginal ? 'The app as it is today. Press Original again to go back to your design.' : ''; render(); }], panels: ['Hide or Show Side Panels', () => { document.body.classList.toggle('nopanels'); overlay(); }],
-  tidy: ['Tidy Up the Canvas', tidyUp], focusHere: ['Show Only This Feature', () => { const g = new Set([...sel].map(id => (byId.get(id) || at.get(id)?.screen)?.group).filter(Boolean)); if (focused[T]) focusOn(null); else if (g.size) focusOn([...g]); else pickFeature('Show only which feature?', q => focusOn([q])); }], showAll: ['Show All Features', () => focusOn(null)],
+  tidy: ['Tidy Up the Canvas', tidyUp], saveLayout: ['Save This Layout as the Default', () => { saveLayout(); saveSoon(); toast('Saved as the default layout.'); }], useLayout: ['Default Layout', useLayout], focusHere: ['Show Only This Feature', () => { const g = new Set([...sel].map(id => (byId.get(id) || at.get(id)?.screen)?.group).filter(Boolean)); if (focused[T]) focusOn(null); else if (g.size) focusOn([...g]); else pickFeature('Show only which feature?', q => focusOn([q])); }], showAll: ['Show All Features', () => focusOn(null)],
   feature: ['Move to a Feature', () => { const ids = [...new Set([...sel].map(id => (byId.get(id) || at.get(id)?.screen)?.id).filter(Boolean))]; if (ids.length) moveToFeature(ids); else toast('Select one or more screens first.'); }],
   newScreen: ['New Screen', () => { const k = T === 'iphone' ? ['phone', 'sheet', 'cover', 'dialog', 'widget'] : T === 'watch' ? ['watch'] : ['face', 'comp']; if (k.length === 1) newScreen(k[0], blank(k[0])); else chooser('New…', k.map(x => [KINDS[x], '', () => x === 'face' ? newFace() : newScreen(x, blank(x))])); }],
   newFace: ['New Watch Face', () => newFace()], newFunc: ['New Complication Function', () => funcForm()], ideas: ['Ask Claude for Complication Ideas', attempt(() => askIdeas())],
@@ -1025,7 +1025,8 @@ faceEvents(); organizeEvents();
   if (isNew) for (const [t] of TABS) { T = t; drawn.forEach(n => n.node.remove()); drawn.clear(); for (const s of shown()) { const node = screenNode(s); $('#screens').append(node); drawn.set(s.id, { key: '', node, height: node.offsetHeight }); } tidy(t); }
   T = 'iphone'; drawn.forEach(n => n.node.remove()); drawn.clear();
   if (older || taken) {
-    for (const [t] of TABS) { setTab(t); for (const id of added) { const s = byId.get(id); if (s?.tab === t) placeNew(s); } unstack(); render(); cams[t] = null; }
+    for (const [t] of TABS) { setTab(t); for (const id of added) { const s = byId.get(id); if (s?.tab === t) placeNew(s); } unstack(); render(); if (list?.some(b => b.layout)) { tidy(t); render(); } cams[t] = null; }
+    if (list?.some(b => b.layout)) saveLayout();
   }
   setTab('iphone');
   try { const v = JSON.parse(sessionStorage.getItem('view')); sessionStorage.removeItem('view'); if (v) { Object.assign(cams, v.cams); sideTab = v.sideTab; setTab(v.T); } } catch {}

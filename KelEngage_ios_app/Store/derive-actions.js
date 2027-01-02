@@ -230,7 +230,7 @@ var KEPhone = {
         id: t.id, title: NA.plainText(t.title || ''), due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : null,
         minutes: typeof t.minutes === 'number' && t.minutes > 0 ? t.minutes : null, places: NA.placesOf(t),
         repeat: t.repeat ? NA.fmtRepeat(t.repeat) : null, project: p ? p.name || '' : null, hidden_until: t.hidden_until || null,
-        next: NA.checkNext(t) || null, quick: NA.isQuick(t), soon: NA.isDueSoon(t, today), priority: KEPhone.priority(S, t)
+        next: NA.checkNext(t) || null, quick: NA.isQuick(t), soon: NA.isDueSoon(t, today), priority: KEPhone.priority(S, t), pinned: NA.isPinned(S, t.id)
       };
     }
     var snap = NA.snapshot(S, today, 3, null);
@@ -292,7 +292,9 @@ var KEPhone = {
       done: st.done, total: st.total, last_done: last || null, last_ago: last ? NA.daysBetween(last, today) : null,
       minutes_left: NA.timeLeft(S, p.id).minutes || null, time_left: NA.timeLeftLabel(S, p.id) || '', time_done: NA.timeDoneLabel(S, p.id) || '',
       plan: NA.planOf(S, p.id).map(function (t, i) {
+        var w = t.status === 'waiting' ? NA.activeWaiting(S).filter(function (x) { return x.task_id === t.id; })[0] : null, days = w && w.since ? NA.daysBetween(w.since.slice(0, 10), today) : 0;
         return {
+          waiting: w && w.person ? 'Waiting on ' + w.person + (days > 0 ? ', ' + days + (days === 1 ? ' day' : ' days') : '') : null, pinned: NA.isPinned(S, t.id),
           id: t.id, n: i + 1, title: NA.plainText(t.title || ''), status: t.status || 'queued',
           minutes: t.minutes > 0 ? t.minutes : null, places: NA.fmtPlaces(t) || '', checklist: NA.checkCount(t) || '', took: NA.estTookLabel(t) || '', next: t.status === 'done' ? null : NA.checkNext(t) || null
         };

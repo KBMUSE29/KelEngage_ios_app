@@ -67,24 +67,15 @@ private struct ActionsPage: View {
     static let few = 5
 
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
-    /// Every word, in any order, as Engage web searches.
-    private func matches(_ text: String?...) -> Bool {
-        let all = text.compactMap { $0 }.joined(separator: " ")
-        return search.split(separator: " ").allSatisfy { all.localizedStandardContains($0) }
-    }
 
     var body: some View {
         let open = projects.lists?.active ?? [], people = waitingOn
         List {
             if lists.read_only { ReadOnlyBanner() }
             if isSearching {
-                let found = open.filter { matches($0.name, $0.line) }, waits = people.filter { matches($0.person, $0.task, $0.project) }
-                let todos = ordered.filter { matches($0.title) }
-                if found.isEmpty && waits.isEmpty && todos.isEmpty { Text("Nothing matches “\(search)”.").foregroundStyle(.secondary) }
-                if !todos.isEmpty { Section("To-dos") { LeavingForEach(items: todos) { ActionRow(item: $0) } } }
-                if !found.isEmpty { Section("Projects") { ForEach(found) { projectRow($0, open) } } }
-                if !waits.isEmpty { Section("Waiting") { ForEach(waits) { WaitingRow(row: $0, soon: false) } } }
+                SearchSections(words: search)
             } else {
+                SwipeTip()
                 if showsAll, !lists.all_todos.isEmpty {
                     Section { TodoFilterRow(todos: lists.all_todos, filter: $filter).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 }
@@ -105,16 +96,18 @@ private struct ActionsPage: View {
             StoreFooter()
         }
         .listSectionSpacing(.compact)
-        .searchable(text: $search, prompt: "Search actions")
+        .searchable(text: $search, prompt: "Search everything")
         .onChange(of: copy.revision, initial: true) { projects.update(copy: copy); waiting.update(copy: copy) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis.circle") {
-                    Picker("Sort To-Dos", selection: $dueFirst) {
-                        Text("Soonest Due First").tag(true)
-                        Text("My Order").tag(false)
+                    if lists.all_todos.count > 1 {
+                        Picker("Sort To-Dos", selection: $dueFirst) {
+                            Text("Soonest Due First").tag(true)
+                            Text("My Order").tag(false)
+                        }
+                        .pickerStyle(.inline)
                     }
-                    .pickerStyle(.inline)
                     if save != nil {
                         Button("New Project", systemImage: "folder.badge.plus") { sheet = .project }
                     }
@@ -344,7 +337,6 @@ struct ActionRow: View {
     let item: ActionsLists.Item
     var showsProject = false
     @Environment(\.isCrossedOut) private var isCrossedOut
-    @Environment(\.storeSave) private var save
     private var priority: Priority { Priority(saved: item.priority) }
 
     var body: some View {
@@ -363,10 +355,8 @@ struct ActionRow: View {
             .opensTask(item.id)
         }
         .checkOffSwipe(item.id, isDone: isCrossedOut)
-        .contextMenu {
-            // A project's steps go by their plan's order instead.
-            if let save, item.project == nil, !isCrossedOut { PriorityMenu(priority: priority) { save.run(.taskPriority(item.id, $0), undo: .taskPriority(item.id, priority)) } }
-        }
+        // A project's steps go by their plan's order, so they have no priority or day of their own.
+        .modifier(TaskMenu(id: item.id, title: item.title, due: item.due, minutes: item.minutes, isStep: item.project != nil, isPinned: item.pinned == true, priority: item.project == nil ? priority : nil, isOff: isCrossedOut))
     }
 }
 
@@ -403,6 +393,17 @@ struct ReadOnlyBanner: View {
     }
 }
 
+/// "Up to date", and when it isn't, how old the lists are.
+struct Freshness: View {
+    let at: Date
+    static func isFresh(_ at: Date, now: Date = .now) -> Bool { now.timeIntervalSince(at) < 600 }
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            if Self.isFresh(at) { Text("Up to date") } else { Text("Updated \(at, format: .relative(presentation: .named)). Pull down to refresh.").foregroundStyle(.orange) }
+        }
+    }
+}
+
 struct StoreFooter: View {
     @Environment(StoreCopy.self) private var copy
     /// False on screens with nothing to swipe (Body, Mind, Briefing): they only say when the copy was updated.
@@ -412,14 +413,10 @@ struct StoreFooter: View {
         Section {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                if !saves {
-                    EmptyView()
-                } else if copy.isSwitched {
-                    Text("Swipe right to check off. Waiting items: swipe for Received, Nudged and Snooze.")
-                } else {
+                if saves, !copy.isSwitched {
                     Text("Read only on iPhone for now: make changes in Kel Engage on claude.ai, or add a to-do from Today.")
                 }
-                if let at = copy.updatedAt { Text("Updated \(at, format: .relative(presentation: .named)).") }
+                if let at = copy.updatedAt { Freshness(at: at) }
                 if let problem = copy.problem { Text(problem).foregroundStyle(.orange) }
             }
         }
@@ -441,6 +438,9 @@ enum DayText {
         let lower = text.lowercased()
         return lower.prefix(1).uppercased() + lower.dropFirst()
     }
+
+    /// "1 hr 15 min".
+    static func time(_ m: Int) -> String { m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) hr" : "\(m / 60) hr \(m % 60) min" }
 
     static func minutes(_ m: Double) -> String {
         m >= 60 ? (m.truncatingRemainder(dividingBy: 60) == 0 ? "\(Int(m / 60)) h" : String(format: "%.1f h", m / 60)) : "\(Int(m)) min"

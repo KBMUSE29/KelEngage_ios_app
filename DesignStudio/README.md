@@ -17,6 +17,7 @@ That builds it, puts it in `~/Applications` and opens it. It needs Xcode's comma
 | Find something | ⌘K, or the search bar: features, screens, any words on a screen, and commands. Return zooms to it. |
 | Work on one feature | Click its name on its border, or press F with something selected. Show All brings the rest back. Drag the name to move all its screens; right-click it to rename. Move to a Feature is in the Edit panel. |
 | Clean up | Tidy Up lines screens up by feature, with linked screens close together. Undo puts them back. |
+| Keep a layout | ⌘K › Save This Layout as the Default. ⌘K › Default Layout puts the screens back where it has them. |
 | Change something | Click it, then use the Edit panel. Double-click words to type over them. |
 | Move it | Drag, on the same screen or to another. ⌥-drag copies. ⌘-drag places it anywhere. |
 | Cut, copy, paste | ⌘X or ⌘C, point where it goes, ⌘V. |
@@ -60,7 +61,7 @@ because the app hides them until you pull down.
 2. Build them in the apps. Draw each screen as built in `web/screens.js` and raise `SEED_VERSION`.
 3. Run the checks below, then `DesignStudio/build.sh --install`.
 4. `node DesignStudio/markup.js done …` lists what's finished, by the ids `read` printed; run it alone for how. List only what is really
-   built. For something unclear or partly done, use `ask:` and leave its comment out.
+   built. For something unclear or partly done, use `ask:` and leave its comment out. Add `layout` to tidy the canvas and keep that as the default layout.
 
 Studio then saves a version, shows those screens as built, resolves the comments and clears the drawings. It does this when it opens, or in a
 few seconds if it's open and idle. Anything Kel changed after `read` is left alone. Never edit `design.json` by hand.

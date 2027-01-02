@@ -117,6 +117,8 @@ struct NoticePlanTests {
         #expect(found.map(\.id) == ["kel.due.2026-12-23", "kel.due.2026-12-24"])
         #expect(found[0].title == "Due tomorrow: 2" && found[0].body == "Task a\nTask b" && found[0].fire == at("2026-12-22", 18))
         #expect(found[1].title == "Due tomorrow" && found[1].body == "Task c")
+        // Only a notice about one thing has buttons.
+        #expect(found[0].task == nil && found[1].task == "c" && found[1].canMove)
         #expect(notices(snapshot(due: [due("a", "2026-12-23")]), now: at("2026-12-22", 19)).isEmpty, "not after its time")
         #expect(notices(snapshot(due: [due("a", "2026-12-23")]), checkedOff: ["a"]).isEmpty)
     }

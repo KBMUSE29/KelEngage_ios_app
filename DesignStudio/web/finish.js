@@ -47,11 +47,13 @@ function placeNew(s) {
 function takeFinished(batches, added = new Set()) {
   const did = { screens: [], comments: 0, marks: 0, asks: 0, kept: [] }, find = id => D.screens.find(s => s.id === id), when = new Date().toISOString();
   for (const b of batches) {
+    // As they stood before this list: clearing one screen changes the links to it in the others.
+    const stood = new Map(D.screens.map(s => [s.id, content(s)]));
     for (const f of b.screens || []) {
       const s = find(f.id), to = f.now || f.id, i = D.base.findIndex(q => q.id === to), built = D.base[i];
       if (!s) continue;
-      const same = built && content(s) === content(built);
-      if (content(s) !== f.was && !same) { did.kept.push(s.name); continue; }
+      const same = built && stood.get(s.id) === content(built);
+      if (stood.get(s.id) !== f.was && !same) { did.kept.push(s.name); continue; }
       if (!built || to !== s.id) {
         const target = built && find(to);
         if (built && !target) continue;

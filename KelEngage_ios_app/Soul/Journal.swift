@@ -163,6 +163,9 @@ struct JournalWriteView: View {
 
     private var editor: some View {
         Form {
+            if let focus = copy.ask("monthFocus", as: MonthFocus.self), !focus.text.isEmpty {
+                Section("This Month’s Focus") { Text(focus.text).foregroundStyle(.secondary) }
+            }
             Section {
                 TextField("What's on your mind?", text: $draft.text, axis: .vertical)
                     .lineLimit(10...).focused($isTyping).disabled(isSaving || !isLoaded || draft.date != nil)

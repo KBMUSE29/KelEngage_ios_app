@@ -31,7 +31,7 @@ final class Rules {
         ctx.evaluateScript(derive, withSourceURL: deriveURL)
         // Body, Mind and Briefing (derive-body.js) add to KEPhone.
         // Then training, recipe and Card Palace changes (derive-plan.js), the journal (derive-journal.js) Ask Claude (derive-ask.js), Feedback (derive-feedback.js), lessons and songs (derive-soul.js) and the Weekly Review (derive-week.js).
-        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask", "derive-feedback", "derive-soul", "derive-week", "derive-meals", "derive-activity", "derive-tasks"] {
+        for name in ["derive-body", "derive-plan", "derive-journal", "derive-ask", "derive-feedback", "derive-soul", "derive-week", "derive-meals", "derive-activity", "derive-tasks", "derive-now"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "js"), let more = try? String(contentsOf: url, encoding: .utf8) {
                 ctx.evaluateScript(more, withSourceURL: url)
             } else {
@@ -105,6 +105,8 @@ struct ActionsLists: Decodable, Equatable {
         var quick: Bool? = nil
         var soon: Bool? = nil
         var priority: String? = nil
+        /// It's in Next Action.
+        var pinned: Bool? = nil
     }
     struct Todos: Decodable, Equatable { let top: [Item]; let total: Int }
     struct Group: Decodable, Equatable, Identifiable { let id: String; let name: String; let total: Int; let items: [Item] }
@@ -177,6 +179,8 @@ struct ProjectPage: Decodable, Equatable {
         let checklist: String
         let took: String
         var next: String? = nil
+        /// "Waiting on Sam, 10 days".
+        var waiting: String? = nil, pinned: Bool? = nil
     }
     let id: String
     let name: String

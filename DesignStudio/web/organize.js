@@ -89,6 +89,16 @@ function tidyUp() {
   fitTo(shown().map(screenRect));
   toast(less > 1 ? `Tidied. Flow lines are ${less}% shorter.` : 'Tidied by feature.', 'Undo', () => travel(undoStack, redoStack));
 }
+/** Where every screen on every tab is now becomes the layout that Default Layout goes back to. */
+function saveLayout() { D.layout = Object.fromEntries(D.screens.map(s => [s.id, [s.x, s.y]])); }
+/** Puts the screens back where the default layout has them; a screen made since stays, moved only if something covers it. */
+function useLayout() {
+  if (!D.layout) return toast('No default layout is saved yet.');
+  const f = focused[T]; if (f) { focused[T] = null; render(); }
+  edit(() => { for (const s of inTab()) if (D.layout[s.id]) [s.x, s.y] = D.layout[s.id]; unstack(); });
+  focused[T] = f; if (f) render();
+  fitTo(shown().map(screenRect)); toast('Back to the default layout.', 'Undo', () => travel(undoStack, redoStack));
+}
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + heightOf(b) && b.y < a.y + heightOf(a);
 /** Moves screens that cover each other apart, and nothing else more than it must. Says how many there were. */
 function unstack() {

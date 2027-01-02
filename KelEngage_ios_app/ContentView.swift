@@ -31,6 +31,7 @@ struct ContentView: View {
                 SoulView().storeSaving().quickAdd()
             }
         }
+        .tabViewBottomAccessory(isEnabled: FocusTimer.shared.session != nil) { FocusBar() }
         // On the tab view (not one tab) so an upload failure shows wherever Kel is.
         .alert(
             "Upload Failed",
@@ -44,6 +45,7 @@ struct ContentView: View {
             switch sheet {
             case .settings: SettingsView()
             case .feedback: FeedbackSheet()
+            case .search: SearchSheet()
             }
         }
         .task {
@@ -56,6 +58,8 @@ struct ContentView: View {
         .onOpenURL { url in
             guard url.scheme == "kelengage" else { return }
             if url == SoulWidgetState.talkURL || url == SoulWidgetState.writeURL { Task { await AskPrompt.openTalk(AppServices.storeCopy) } }
+            if url == TodayWidgetState.addURL { AppRouter.shared.place = .addTodo }
+            if url == TodayWidgetState.foodURL { AppRouter.shared.place = .meal }
         }
         .onChange(of: scenePhase, initial: true) {
             switch scenePhase {

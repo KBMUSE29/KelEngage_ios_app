@@ -164,8 +164,20 @@ struct SoulView: View {
     /// The Working on list from the store: swipe right when done, left to drop it, or add one.
     @ViewBuilder private func workingOn(_ soul: SoulData) -> some View {
         Section {
+            let month = copy.ask("monthFocus", as: MonthFocus.self)?.id
             ForEach(soul.focus) { item in
-                Text(item.text)
+                let isMonth = item.id == month
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if isMonth { Text("This Month’s Focus").font(.caption.bold()).foregroundStyle(.tint) }
+                        Text(item.text)
+                    }
+                    Spacer(minLength: 4)
+                    if let save {
+                        Button(isMonth ? "Not This Month’s Focus" : "Make This Month’s Focus", systemImage: isMonth ? "star.fill" : "star") { save.run(.monthFocus(item.id, !isMonth)) }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(save.isBusy)
+                    }
+                }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if let save { Button("Done", systemImage: "checkmark") { save.run(.soulFocusSet(item.id, status: "done"), undo: .soulFocusSet(item.id, status: "active")) }.tint(.green) }
                     }
@@ -185,7 +197,7 @@ struct SoulView: View {
         } header: {
             Text("Working On")
         } footer: {
-            if save != nil, !soul.focus.isEmpty { Text("Swipe right when it's done, or left to drop it.") }
+            if save != nil, !soul.focus.isEmpty { Text("Swipe right when it's done, or left to drop it. The star makes one this month’s focus; it shows when you write.") }
         }
     }
 

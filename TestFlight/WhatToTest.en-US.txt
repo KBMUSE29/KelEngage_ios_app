@@ -1,4 +1,15 @@
 New in build 31:
+- Today starts with Now: one thing to do, and why. Start runs a timer that also shows on the Lock Screen. Not Now picks something else. Below it,
+  Then adds up the minutes left and says so when the day is too full.
+- After 8 PM, Today becomes Tonight: move what's open to tomorrow, finish your practice and food log, pick tomorrow's first thing. Change the
+  hour or turn it off in Settings.
+- Touch and hold any to-do for the timer, Do Tomorrow, Next Action, Waiting and Edit.
+- Search everything with the magnifier on Today. Soul is never searched.
+- What Fits? on Today lists your recipes that fit the calories left. Weekly Review has Patterns and one suggestion. Tap a race goal in Training
+  for your longest run, the next long run and a route.
+- New Today widget for the Home Screen: check off, add a to-do or log food. "Due tomorrow" notifications about one thing have buttons.
+- Waiting: Nudge writes the message for you to send. Soul: tap a star to make one thing this month's focus.
+- Please check: add the Today widget and check something off (it takes a few seconds). Start a timer, lock the iPhone and tap 5 More Min.
 - Settings, Setup Guide: every step you have to do by hand, with links and names to copy, and ticks to keep your place. The first part is for
   each iPhone. The rest covers your server, Plaid, Kroger, meal estimates and TestFlight, and what's left before the app could be sold.
 - Your Home, in the same guide: The Home List, chores on a child's iPad, an outdoor camera, and door and leak sensors.

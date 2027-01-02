@@ -345,6 +345,7 @@ struct WeightChart: View {
             Text("No weigh-ins in these \(t.range) days.").foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if !t.weight_month.isEmpty { Text(t.weight_month).font(.headline) }
                 Text(t.weight_summary).font(.subheadline).foregroundStyle(.secondary)
                 Chart {
                     ForEach(t.weight) { p in
@@ -373,7 +374,8 @@ struct CaloriesChart: View {
             Text("No meals logged in these \(t.range) days.").foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Calories" + (t.average_calories.map { " · average \(Num.whole($0)) over \(t.logged_days) days" } ?? "")).font(.subheadline)
+                Text(t.says.calories.isEmpty ? "Calories" : t.says.calories).font(.headline)
+                Text("Calories · \(t.logged_days) \(t.logged_days == 1 ? "day" : "days") logged").font(.subheadline).foregroundStyle(.secondary)
                 Chart {
                     ForEach(t.calories) { p in
                         BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Calories", p.value))
@@ -401,7 +403,8 @@ struct ProteinChart: View {
     var body: some View {
         if !t.protein.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Protein").font(.subheadline)
+                if !t.says.protein.isEmpty { Text(t.says.protein).font(.headline) }
+                Text("Protein").font(.subheadline).foregroundStyle(.secondary)
                 Chart {
                     ForEach(t.protein) { p in BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Protein", p.value)).foregroundStyle(.teal) }
                     if let target = t.protein_target { RuleMark(y: .value("Target", target)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4])) }
@@ -416,14 +419,15 @@ struct ProteinChart: View {
 struct BurnedChart: View {
     let t: TrendsData
     var body: some View {
-        let days = t.calories.filter { $0.burned > 0 }
+        let days = t.active   // every day with exercise, also one with no meals logged
         if days.isEmpty {
             Text("No exercise logged in these \(t.range) days.").foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Calories burned · \(days.count) active \(days.count == 1 ? "day" : "days")").font(.subheadline)
+                Text(t.says.burned).font(.headline)
+                Text("Calories burned").font(.subheadline).foregroundStyle(.secondary)
                 Chart(days) { p in
-                    BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Burned", p.burned)).foregroundStyle(.orange)
+                    BarMark(x: .value("Day", Num.date(p.date), unit: .day), y: .value("Burned", p.value)).foregroundStyle(.orange)
                 }
                 .chartXScale(domain: Num.lastDays(t.range))
                 .frame(height: 160)

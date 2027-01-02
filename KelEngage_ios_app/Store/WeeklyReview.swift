@@ -48,7 +48,9 @@ struct WeeklyReviewView: View {
 private struct WeeklyReviewPage: View {
     @Environment(\.storeSave) private var save
     let review: WeekReview
+    @Environment(StoreCopy.self) private var copy
     @State private var isPlanning = false
+    private struct Suggestion: Decodable { let id: String, text: String, offer: String }
 
     var body: some View {
         List {
@@ -96,10 +98,17 @@ private struct WeeklyReviewPage: View {
                 }
                 if !review.recap.isEmpty { Text(review.recap) }
                 NavigationLink("Everything Done") { HistoryView() }
+                NavigationLink("Patterns") { PatternsView() }
             } header: {
                 Text("Last Week · \(review.count == 1 ? "1 Thing" : "\(review.count) Things") Done")
             } footer: {
                 Text("\(DayText.short(review.from) ?? review.from) to \(DayText.short(review.to) ?? review.to). \(review.ends_today ? "Today still counts. " : "")The smaller number is the week before.")
+            }
+            if let save, let s = copy.ask("weekSuggestion", as: Suggestion?.self) ?? nil {
+                Section("One Suggestion") {
+                    Text(s.text)
+                    Button(s.offer, systemImage: "star") { save.run(.next(s.id, true), undo: .next(s.id, false)) }.disabled(save.isBusy)
+                }
             }
         }
         .sheet(isPresented: $isPlanning) { PlanWeekSheet(review: review) }

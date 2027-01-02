@@ -29,12 +29,14 @@ enum NoticePlan {
         let title: String
         let body: String
         let fire: Date
+        /// The one task it's about, for its buttons; `canMove` when that has a day to change (project steps don't).
+        var task: String? = nil, canMove = false
     }
 
-    static let idPrefix = "kel."
+    static let idPrefix = "kel.", tonightPrefix = "kel.tonight."
     /// The page a tapped notice opens; nil for one that only opens the app.
     static func place(_ id: String) -> AppRouter.Place? {
-        if id.hasPrefix(idPrefix + "due.") { return .todos }
+        if id.hasPrefix(idPrefix + "due.") || id.hasPrefix(tonightPrefix) { return .todos }
         if id.hasPrefix(idPrefix + "week.") || id.hasPrefix(idPrefix + "date.") { return .week }
         if id == VoiceBook.noticeID { return .voice }
         return nil
@@ -69,10 +71,11 @@ enum NoticePlan {
             for (day, items) in Dictionary(grouping: due, by: \.due) {
                 let eve = Days.adding(-1, to: day, calendar: calendar)
                 guard let fire = Days.date(eve, minutes: settings.dueTomorrowTime, calendar: calendar) else { continue }
-                let one = items.count == 1
+                let one = items.count == 1, only = items.first, minutes = one ? snapshot?.todos.first { $0.id == only?.id }?.minutes : nil
                 notices.append(Notice(
                     id: "\(idPrefix)due.\(day)", title: one ? "Due tomorrow" : "Due tomorrow: \(items.count)",
-                    body: items.map(\.title).joined(separator: "\n"), fire: fire))
+                    body: items.map(\.title).joined(separator: "\n") + (minutes.map { "\n\($0) min" } ?? ""), fire: fire,
+                    task: one ? only?.id : nil, canMove: one && only?.project == nil))
             }
         }
 

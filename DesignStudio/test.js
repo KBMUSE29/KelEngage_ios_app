@@ -27,7 +27,7 @@ COMMANDS.undo[1](); ok('typing undoes in one step', E(rowId).el.detail === 'Past
 
 // Reorder, move to another screen, copy, place anywhere
 stage.focus(); click(...mid(rowId)); let i0 = E(rowId).list.indexOf(E(rowId).el); key('ArrowDown'); ok('arrow reorders', E(rowId).list.indexOf(E(rowId).el) === i0 + 1);
-{ const [x, y] = mid(rowId), first = nodeOf(named('today', 'Return library books').id).getBoundingClientRect(); drag(x, y, x, first.top + 2); ok('drag reorders', E(rowId).list.indexOf(E(rowId).el) === i0, E(rowId).list.map(label)); }
+{ const [x, y] = mid(rowId), first = nodeOf(named('today', 'Measure the total length').id).getBoundingClientRect(); drag(x, y, x, first.top + 2); ok('drag reorders', E(rowId).list.indexOf(E(rowId).el) === i0, E(rowId).list.map(label)); }
 { const [x, y] = mid(rowId), r = drawn.get('today-off').node.getBoundingClientRect(); drag(x, y, r.left + r.width / 2, r.top + r.height * .75); ok('drag to another screen', E(rowId).screen.id === 'today-off' && E(rowId).parent?.t === 'section', E(rowId).screen.id); ok('no leftovers after a drag', !document.querySelector('.ghost,.dragging,.drop')); }
 let count = at.size; show('body-meals'); { const t = named('body-meals', 'Meal Plan').id, [x, y] = mid(t), to = mid(named('body-meals', 'Recipes').id); drag(x, y, to[0] - 14, to[1], { altKey: true }); ok('option-drag copies', at.size === count + 1 && E(named('body-meals', 'Recipes').id).list.length === 4, at.size - count); command('undo'); } show('today', 'today-off');
 { const b = named('today', 'Add To-Do').id, [x, y] = mid(b); drag(x, y, x, y + 80, { metaKey: true }); ok('command-drag places anywhere', !!E(b).el.free && !E(b).parent, E(b).el); }
@@ -111,6 +111,12 @@ for (const c of ['help', 'replace', 'newScreen']) { command(c); if (c !== 'newSc
   newScreen('phone', blank('phone')); ok('a new screen covers nothing', !covers(byId.get([...sel][0])).length, covers(byId.get([...sel][0]))); }
 
 // Finished work: ids carry over, and only what Kel hasn't touched since is cleared
+// Two of Kel's own screens that open each other are both taken in, though clearing the first changes the second's link.
+{ let d; edit(() => {
+    for (const [id, to] of [['own1', 'own2'], ['own2', 'own1']]) { const c = clone(byId.get('briefing')); c.id = id; c.name = id; const e = flat(c.els).find(x => x.e.link).e; e.link = to; D.screens.push(c); }
+    const list = ['own1', 'own2'].map(id => ({ id, now: 'briefing', was: content(D.screens.find(s => s.id === id)) }));
+    d = takeFinished([{ screens: list }]);
+  }); ok('linked screens of Kel’s are both taken in', d.kept.length === 0 && !D.screens.some(s => /^own/.test(s.id)), d); COMMANDS.undo[1](); }
 { const from = clone(byId.get('todos')), to = clone(from); let n = 0; flat(to.els).forEach(x => { x.e.id = 'z' + n++; }); const list = flat(to.els).find(x => x.e.t === 'section' && x.e.kids?.length > 2).e, was = flat(from.els).map(x => x.e); list.kids.splice(0, 0, { id: 'zz', t: list.kids[0].t, title: 'New one' }); const last = list.kids.at(-1), lastId = was[flat(to.els).findIndex(x => x.e === last) - 1].id; last.title = 'Other words'; carryIds(from, to);
   ok('parts keep their ids around a new one', flat(to.els).filter(x => was.some(e => e.id === x.e.id)).length === was.length && last.id === lastId && !was.some(e => e.id === list.kids[0].id));
   edit(() => { D.comments.push({ id: 'q1', n: 90, tab: 'iphone', screen: 'mind', x: 9, y: 9, text: 'One' }, { id: 'q2', n: 91, tab: 'iphone', screen: 'mind', x: 9, y: 9, text: 'Two, then more' }); byId.get('mind').notes = 'Bigger'; });
@@ -119,7 +125,8 @@ for (const c of ['help', 'replace', 'newScreen']) { command(c); if (c !== 'newSc
 
 // Saving, undoing everything
 // Features, Tidy Up, search, dragging lines, pictures
-command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l) => l.some((b, j) => j > i && covers(a, b))).length, a = byId.get('briefing'), b = byId.get('actions'); edit(() => { a.x = b.x + 60; a.y = b.y + 60; }); const one = stacked(), was = flowLength(T); command('tidy');
+command('tab1'); focusOn(null); { const stacked = () => shown().filter((a, i, l) => l.some((b, j) => j > i && covers(a, b))).length, a = byId.get('briefing'), b = byId.get('actions'); edit(() => { a.x = b.x + 60; a.y = b.y + 60; for (const id of ['task', 'log-meal', 'training']) byId.get(id).x += 9000; }); const one = stacked(), was = flowLength(T); command('tidy');
+  saveLayout(); { const s = byId.get('actions'), at0 = [s.x, s.y]; edit(() => { s.x += 5000; }); useLayout(); ok('the default layout puts screens back', s.x === at0[0] && s.y === at0[1], [s.x, s.y, at0]); }
   ok('tidy up leaves nothing stacked', one > 0 && stacked() === 0, [one, stacked()]); ok('tidy up shortens the flow', flowLength(T) < was, [was, flowLength(T)]);
   const areas = featuresOf().map(areaOf); ok('feature borders stay apart', !areas.some((p, i) => areas.some((q, j) => j > i && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h))); }
 { const all = drawn.size, b = $('.glabel[data-g="Food"]').getBoundingClientRect(); click(b.left + 6, b.top + 6); ok('a feature’s name shows only it', shown().every(s => s.group === 'Food') && drawn.size < all && !$('#focus').hidden, drawn.size);
